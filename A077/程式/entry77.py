@@ -12,7 +12,8 @@ def q(sheet):
 # ----------------------------------------------------------------------------- presets taken from the old books
 ACCOUNTS = [('台州行', '银行', '公帐（台州银行）'), ('农行', '银行', '公帐（农业银行）'), ('泰隆8796', '银行', '泰隆银行卡 8796'),
             ('现金8424卡', '现金', '私人银行卡 8424（现金日记账）'), ('微信', '微信', ''),
-            ('贺斌代付', '个人代付', '个人先垫付、还没报销的费用：余额为负＝公司欠他；报销时记内部转账')]
+            ('贺斌代付', '个人代付', '个人先垫付、还没报销的费用：余额为负＝公司欠他；报销时记内部转账'),
+            ('邮政', '银行', '公帐（邮政银行）'), ('农商行', '银行', '农商行（公帐、私帐各一个的话再加一行）')]
 SUBJECTS = [
     ('营业外收入', '外卖废料', '收入', '卖废料等'),
     ('营业外收入', '其它收入', '收入', '其他所有收入、补贴'),
@@ -175,7 +176,7 @@ def _jc(ws):
         rows.append((c, n, '客户', None, inv, rate, nt))
     for i, r in enumerate(range(PTY0, PTY1 + 1)):
         code, name, typ, cat, inv, rate, nt = rows[i] if i < len(rows) else (None,) * 7
-        inp(ws, r, 'R', code); inp(ws, r, 'S', name); inp(ws, r, 'T', typ); inp(ws, r, 'U', cat)
+        inp(ws, r, 'R', code); inp(ws, r, 'S', name, '@'); inp(ws, r, 'T', typ); inp(ws, r, 'U', cat)
         inp(ws, r, 'V'); inp(ws, r, 'W'); inp(ws, r, 'X', inv); inp(ws, r, 'Y', rate, '0%')
         for c in ('Z', 'AA', 'AB', 'AC'):
             inp(ws, r, c, None, MONEY)
@@ -222,7 +223,7 @@ def _zj(ws):
                f'IF(AND(N($H{r})<>0,N($I{r})<>0),"收入、支出只填一边",IF(N($H{r})+N($I{r})=0,"缺金额",'
                f'IF(AND($O{r}="内部转账",$J{r}=""),"内部转账要填对方账户",IF(AND($J{r}<>"",$J{r}=$C{r}),"对方账户不能是本账户",'
                f'IF(AND($J{r}<>"",ISNA(MATCH($J{r},{acc},0))),"对方账户不在基础资料",'
-               f'IF(AND($O{r}="往来",$E{r}=""),"往来款要选往来单位",IF(AND($E{r}<>"",ISNA(MATCH($E{r},{pty},0))),"往来单位不在基础资料",'
+               f'IF(AND($O{r}="往来",$E{r}=""),"往来款要选往来单位",IF(AND($E{r}<>"",ISNA(MATCH($E{r}&"",{pty},0))),"往来单位不在基础资料",'
                f'IF(AND($F{r}="",OR($O{r}="费用",$O{r}="税费",$O{r}="制造费用",$O{r}="成本",$O{r}="收入",$O{r}="资产")),"最好选明细科目",'
                f'IF(AND(N($M{r})<0,$Q{r}<>"个人代付"),"余额为负：期初没填或漏记收入","")))))))))))))))))')
         auto(ws, r, 'N', tip)
@@ -242,7 +243,7 @@ def _zj(ws):
 def _xs(ws):
     ws.sheet_properties.tabColor = TAB_PURPLE
     title(ws, f'{CO} 销售对账（应收：产值／送货明细）', 'W')
-    note(ws, 'A～L 列跟产值登记表一样（可以直接粘生产系统导出的产值明细），一行一笔送货。日期填 M 列；没填的话，送货单号是「S＋年月日」（例如 S220310008）就自动按单号算。'
+    note(ws, 'A～L 列跟产值登记表一样（可以直接粘生产系统导出的产值明细），一行一笔送货。日期填 M 列；没填的话按送货单号自动算（S220310008 或钩针机的 220329002 都行，前 6 位数字是年月日）。'
              '「是否含税」填是＝这笔要开发票；税点不填就按往来单位设的税点（只对要开票的算）。退货、对账调整（让价、少收）在 N 列选「退货」或「调整」，金额填正数，会自动从应收里减掉。'
              '收款在资金台帐记（科目选应收账款、往来单位选客户）。灰色列自动。', 'W', height=60)
     ws.freeze_panes = 'B4'
@@ -258,15 +259,17 @@ def _xs(ws):
         inp(ws, r, 'I', None, QTY); inp(ws, r, 'J', None, 'General'); inp(ws, r, 'K'); inp(ws, r, 'L', None, MONEY)
         inp(ws, r, 'M', None, DATE); inp(ws, r, 'N'); inp(ws, r, 'O', None, '0%'); inp(ws, r, 'P')
         has = f'OR($A{r}<>"",N($L{r})<>0,N($I{r})<>0)'
-        from_dn = f'IF(AND(UPPER(LEFT($B{r},1))="S",ISNUMBER(-MID($B{r},2,6))),IFERROR(DATE(2000+MID($B{r},2,2),MID($B{r},4,2),MID($B{r},6,2)),""),"")'
+        d6 = f'MID($B{r}&"",2-ISNUMBER(-LEFT($B{r}&"",1)),6)'     # the 6 date digits after an optional letter
+        from_dn = (f'IF(AND(LEN($B{r}&"")>=9,ISNUMBER(-{d6})),IFERROR(IF(ABS(MID({d6},3,2)-6.5)<6,'
+                   f'DATE(2000+LEFT({d6},2),MID({d6},3,2),MID({d6},5,2)),""),""),"")')
         auto(ws, r, 'Q', f'=IF(NOT({has}),"",IF(ISNUMBER($M{r}),INT($M{r}),IF($M{r}&""<>"",IFERROR(INT(--$M{r}),""),{from_dn})))', DATE)
         auto(ws, r, 'R', f'=IF(ISNUMBER($Q{r}),YEAR($Q{r})*100+MONTH($Q{r}),"")', INT)
         auto(ws, r, 'S', f'=IF(NOT({has}),0,IF(OR($N{r}="退货",$N{r}="调整"),-1,1)*IF(ISNUMBER($L{r}),$L{r},IF($L{r}&""="",N($I{r})*N($J{r}),IFERROR(--$L{r},0))))', MONEY)
-        auto(ws, r, 'T', f'=IF(NOT({has}),"",IF($K{r}<>"",IF(OR($K{r}="是",$K{r}="含税",$K{r}="开票"),"是","否"),IF(IFERROR(INDEX(单位开票,MATCH($A{r},{pty},0)),"")="是","是","否")))')
-        auto(ws, r, 'U', f'=IF($T{r}<>"是",0,IF($O{r}<>"",N($O{r}),N(IFERROR(INDEX(单位税点,MATCH($A{r},{pty},0)),0))))', '0%')
+        auto(ws, r, 'T', f'=IF(NOT({has}),"",IF($K{r}<>"",IF(OR($K{r}="是",$K{r}="含税",$K{r}="开票"),"是","否"),IF(IFERROR(INDEX(单位开票,MATCH($A{r}&"",{pty},0)),"")="是","是","否")))')
+        auto(ws, r, 'U', f'=IF($T{r}<>"是",0,IF($O{r}<>"",N($O{r}),N(IFERROR(INDEX(单位税点,MATCH($A{r}&"",{pty},0)),0))))', '0%')
         auto(ws, r, 'V', f'=IF($T{r}="是",ROUND($S{r}*N($U{r}),2),0)', MONEY)
-        auto(ws, r, 'W', f'=IF(NOT({has}),"",IF($A{r}="","缺客户",IF(ISNA(MATCH($A{r},{pty},0)),"客户不在基础资料",'
-                         f'IF(AND(INDEX(单位类型,MATCH($A{r},{pty},0))<>"客户",INDEX(单位类型,MATCH($A{r},{pty},0))<>"客户+供应商"),"这个单位类型不是客户",'
+        auto(ws, r, 'W', f'=IF(NOT({has}),"",IF($A{r}="","缺客户",IF(ISNA(MATCH($A{r}&"",{pty},0)),"客户不在基础资料",'
+                         f'IF(AND(INDEX(单位类型,MATCH($A{r}&"",{pty},0))<>"客户",INDEX(单位类型,MATCH($A{r}&"",{pty},0))<>"客户+供应商"),"这个单位类型不是客户",'
                          f'IF($Q{r}="","缺日期（M 列填）",IF($S{r}=0,"缺金额",'
                          f'IF(AND(N($I{r})<>0,N($J{r})<>0,ISNUMBER($L{r}),ABS(N($I{r})*N($J{r})-N($L{r}))>1),"数量×单价≠金额","")))))))')
     ws.auto_filter.ref = f'A3:W{XS1}'
@@ -296,11 +299,11 @@ def _cg(ws):
         inp(ws, r, 'F', None, QTY); inp(ws, r, 'G', None, 'General'); inp(ws, r, 'H', None, MONEY); inp(ws, r, 'I'); inp(ws, r, 'J')
         has = f'OR($A{r}<>"",$B{r}<>"",N($H{r})<>0)'
         auto(ws, r, 'K', f'=IF(NOT({has}),0,IF(OR($C{r}="退货",$C{r}="调整"),-1,1)*IF(ISNUMBER($H{r}),$H{r},IF($H{r}&""="",N($F{r})*N($G{r}),IFERROR(--$H{r},0))))', MONEY)
-        auto(ws, r, 'L', f'=IF($B{r}="","",IFERROR(INDEX(供应类别,MATCH($B{r},{pty},0))&"",""))')
+        auto(ws, r, 'L', f'=IF($B{r}="","",IFERROR(INDEX(供应类别,MATCH($B{r}&"",{pty},0))&"",""))')
         auto(ws, r, 'M', f'=IF(ISNUMBER($A{r}),YEAR($A{r})*100+MONTH($A{r}),"")', INT)
-        auto(ws, r, 'N', f'=IF(NOT({has}),"",IF($I{r}<>"",$I{r},IF(IFERROR(INDEX(单位开票,MATCH($B{r},{pty},0)),"")="是","是","否")))')
-        auto(ws, r, 'O', f'=IF(NOT({has}),"",IF(NOT(ISNUMBER($A{r})),"日期没填或不是日期",IF($B{r}="","缺供应商",IF(ISNA(MATCH($B{r},{pty},0)),"供应商不在基础资料",'
-                         f'IF(AND(INDEX(单位类型,MATCH($B{r},{pty},0))<>"供应商",INDEX(单位类型,MATCH($B{r},{pty},0))<>"客户+供应商"),"这个单位类型不是供应商",'
+        auto(ws, r, 'N', f'=IF(NOT({has}),"",IF($I{r}<>"",$I{r},IF(IFERROR(INDEX(单位开票,MATCH($B{r}&"",{pty},0)),"")="是","是","否")))')
+        auto(ws, r, 'O', f'=IF(NOT({has}),"",IF(NOT(ISNUMBER($A{r})),"日期没填或不是日期",IF($B{r}="","缺供应商",IF(ISNA(MATCH($B{r}&"",{pty},0)),"供应商不在基础资料",'
+                         f'IF(AND(INDEX(单位类型,MATCH($B{r}&"",{pty},0))<>"供应商",INDEX(单位类型,MATCH($B{r}&"",{pty},0))<>"客户+供应商"),"这个单位类型不是供应商",'
                          f'IF($K{r}=0,"缺金额",""))))))')
     ws.auto_filter.ref = f'A3:O{CG1}'
     dv_list(ws, '=L_往来', f'B{R0}:B{CG1}')
