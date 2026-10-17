@@ -18,8 +18,17 @@ bad = 0
 try:
     t0 = time.time()
     d = o.open(report)
+    # LibreOffice fills its link cache lazily: recalc, refresh twice, recalc, then read twice and require the same figures
+    snap = lambda: [cell(d, '示范核对', f'D{r}') for r, *_ in rows]
+    d.calculateAll()
     refresh(o, d)
-    print('report opened + links refreshed in', round(time.time() - t0, 1), 's')
+    refresh(o, d)
+    d.calculateAll()
+    first = snap()
+    refresh(o, d)
+    d.calculateAll()
+    rounds = 'stable' if snap() == first else 'CHANGED between reads'
+    print('report opened + links refreshed in', round(time.time() - t0, 1), 's;', rounds)
     for r, label, old, merged_val in rows:
         live = cell(d, '示范核对', f'D{r}')
         same = isinstance(live, float) and isinstance(merged_val, (int, float)) and abs(live - merged_val) < 0.005

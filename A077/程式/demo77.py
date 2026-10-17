@@ -87,6 +87,15 @@ def read22(orig_dir):
         if a in (None, '往来单位') or not isinstance(amt, (int, float)):
             continue
         sales.append([str(a)] + [ws.cell(r, c).value for c in range(2, 12)] + [amt])
+    for row in sales:
+        row.extend([None] * 4)                          # M 日期, N 类型, O 税点, P 备注
+        dn, po = str(row[1] or ''), str(row[2] or '')
+        if dn.startswith('SS') and po.startswith('S') and not po.startswith('SS'):
+            row[1], row[2] = row[2], row[1]               # 送货单号 and 生产单号 were typed in each other's column
+            row[15] = '原表送货单号、生产单号两栏填反了，示范已对调'
+        qty, price, amt = row[8], row[9], row[11]
+        if isinstance(qty, (int, float)) and isinstance(price, (int, float)) and abs(qty * price - amt) > 1 and amt == 50:
+            row[15] = f'最低收费 50（数量×单价＝{qty * price:g}）'
     out['sales'] = sales
     out['sales_total_row'] = wb['产值应收帐']['L433'].value          # her 总计 (skips one 小计)
     out['sales_summary'] = wb['产值应收帐']['P32'].value             # her 烧边、钩边机汇总
@@ -420,7 +429,8 @@ def check_rows(demo):
         rows.append(('section', '二、销售、应收（产值登记表）'))
         rows.append(('3月销售（产值）', round(src['sales_total_row'], 2), '产值应收帐 L433「总计」',
                      f"INDEX('利润表'!${m}$5:${m}$6,1)+INDEX('利润表'!${m}$5:${m}$6,2)",
-                     '张飞那笔 4,860 送货单号 S220413001（4/13），新帐套按单号算到 4 月；旧表总计公式也漏了张飞那一个小计'))
+                     '张飞那笔 4,860 送货单号 S220413001（4/13），新帐套按单号算到 4 月；旧表总计公式也漏了张飞那一个小计。'
+                     '另有 4 行（嘉顺印刷、利兴）送货单号和生产单号两栏填反，新帐套提示「缺日期」，示范已对调（备注有写）'))
         rows.append(('产值汇总（含张飞）', round(src['sales_summary'], 2), '产值应收帐 P32「烧边、钩边机汇总」', "'应收账款'!$F$5", '全年销售（3 月＋4 月那一笔）'))
         rows.append(('需开票（含税）销售', round(src['invoice_summary'], 2), '产值应收帐 U16「需开票汇总」', f"INDEX('发票管理'!$J$5:$J$16,{demo['month']})",
                      '旧汇总把国光(钩边) 22,150 算成要开票（明细行写的是否）、另减国光纱线 148.30；新帐套按每行「是否含税」'))
@@ -476,7 +486,8 @@ def add_check_sheet(wb, demo):
         auto(ws, row, 'D', f'=IFERROR({formula},"取不到")', MONEY)
         auto(ws, row, 'E', f'=IFERROR(ROUND(D{row}-B{row},2),"")', MONEY)
         plain(ws, row, 'F', why, wrap=True)
-        ws.row_dimensions[row].height = 30 if len(why) > 40 or len(label) > 18 else 18
+        lines = max(-(-len(label) // 16), -(-len(where) // 16), -(-len(why) // 30), 1)   # ~CJK characters per line
+        ws.row_dimensions[row].height = max(18, 14 * lines + 4)
         row += 1
     cf_good(ws, f'E5:E{row}', 'AND(ISNUMBER(E5),E5=0)')
     cf_bad(ws, f'E5:E{row}', 'AND(ISNUMBER(E5),E5<>0)')
