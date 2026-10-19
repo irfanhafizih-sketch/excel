@@ -188,3 +188,12 @@ def cf_bad(ws, sqref, formula):
 
 def cf_good(ws, sqref, formula):
     ws.conditional_formatting.add(sqref, FormulaRule(formula=[formula], fill=GOOD_FILL, font=GOOD_FONT))
+
+
+FILL_REMIND = fill('FFFCE4D6')
+FONT_REMIND = Font(color='FFC55A11')
+
+
+def cf_remind(ws, sqref, formula):
+    """orange: reminders and 注意 (things to look at, not errors)."""
+    ws.conditional_formatting.add(sqref, FormulaRule(formula=[formula], fill=FILL_REMIND, font=FONT_REMIND))
