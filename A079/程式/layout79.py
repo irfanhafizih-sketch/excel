@@ -82,7 +82,7 @@ ZJc = dict(date='A', store='B', acct='C', cat='D', party='E', ch='F', bd0='G', b
            bal='S', tip='T', type='U', ym='V', net='W', s1='X', s2='Y', s3='Z', a1='AA', a2='AB', a3='AC', peer_ok='AD', fee_n='AE', pst='AF')
 
 # ---- 收银汇总（系统导出整张贴，A..BE；右边是自动的）
-SK1 = 1203
+SK1 = 1603                # 三家店一年约 1300 行（每天一行，加上每次贴的标题、表头、合计）
 SK_LAST_PASTE = 'BE'
 SK_EMPTY_COL = 58        # BF: always empty (missing headers point here)
 SKc = dict(is_hdr='BG', store='BH', date='BI', ym='BJ', use='BK', g0='BL')          # BL..BX: 13 channels
@@ -91,7 +91,7 @@ SK_POS_ROW = 2           # row 2 holds the header positions (from the first head
 SK_POS0 = 'CE'           # positions CE2.. (labels on row 1); CD2 = index of the first header row
 
 # ---- 购销进货（系统《供应商应付款明细报表》整张贴 A..L；N 门店、O 入账日期 手填）
-JH1 = 2003
+JH1 = 3003                # 三家店一年约 2700 行（每月每店一张，约 70 个供应商小计）
 JH_LAST_PASTE = 'L'
 JH_EMPTY_COL = 13        # M
 JHc = dict(store_in='N', date_in='O', is_hdr='P', batch='Q', pend='R', store='S', kind='T', use='U', code='V', sup='W', amt='X', d='Y', ym='Z',
@@ -100,7 +100,7 @@ JH_POS0 = 'AH'           # AG2 = first header row, AH2.. positions
 JH_FIELDS = ['行号', '供应商', '供应商名称', '单号', '单据金额', '已付金额', '应付款日期']
 
 # ---- 联营结算（系统《供应商结算》整张贴 A..AR）
-LY1 = 803
+LY1 = 1203                # 三家店一年约 1100 行（每 10 天结算一次）
 LY_LAST_PASTE = 'AR'
 LY_EMPTY_COL = 45        # AS
 LYc = dict(is_hdr='AU', store='AV', d0='AW', d1='AX', ym='AY', key='AZ', use='BA', code='BB', sup='BC', sales='BD', comm='BE',

@@ -7,7 +7,7 @@
 from rbase79 import *
 
 QD_COLS = 18             # per store: 12 months, POS<年初, POS<本月, 到账<年初, 到账<本月, 到账本月, 手续费本月
-N_EXP, N_INC = 30, 8     # 利润表 slots per 收支类别 type (more go to an 其他 line)
+N_EXP, N_INC = 24, 6     # 利润表 slots per 收支类别 type: the preset categories + a few spare (more go to an 其他 line)
 EXPK = ['exp_' + str(i) for i in range(1, N_EXP + 1)]
 INCK = ['inc_' + str(i) for i in range(1, N_INC + 1)]
 
@@ -123,7 +123,7 @@ def build_kd(ws, r):
             helper(ws, rr, 'J', g(f'SUMIFS({kc("delta")},{kc("store")},$C{rr},{kc("kind")},"漏录进货",{kc("ym")},$D{rr})'), MONEY)
             helper(ws, rr, 'K', f'=$E{rr}+$F{rr}-$G{rr}-$H{rr}+$I{rr}', MONEY)
             helper(ws, rr, 'L', g(f'SUMIFS({sk("rev")},{sk("store")},$C{rr},{sk("ym")},$D{rr})-SUMIFS({ly("sales")},{ly("store")},$C{rr},{ly("ym")},$D{rr})'), MONEY)
-            helper(ws, rr, 'M', g(f'IF(COUNTIFS({yk("store")},$C{rr},{yk("ym")},$D{rr},{yk("dup")},0)>0,1,0)'), INT)
+            helper(ws, rr, 'M', g(f'IF(AND($D{rr}>=开账月,COUNTIFS({yk("store")},$C{rr},{yk("ym")},$D{rr},{yk("dup")},0)>0),1,0)'), INT)
             helper(ws, rr, 'N', f'=IF($M{rr}=1,SUMIFS({yk("amt")},{yk("store")},$C{rr},{yk("ym")},$D{rr},{yk("dup")},0),0)', MONEY)
             helper(ws, rr, 'O', f'=IF(ISNUMBER({margin}),$L{rr}*(1-{margin}),$K{rr})', MONEY)
             helper(ws, rr, 'P', f'=IF({m}>选月,$P{rr - 1},IF($M{rr}=1,$N{rr},$P{rr - 1}+$K{rr}-$O{rr}))', MONEY)
@@ -175,17 +175,17 @@ def build_ad(ws, r):
             return (f'=IF({c("act")}=0,0,{c("base")}+{c("mdep")}*MAX(0,MIN({X},{c("end")})-{c("s0")}+1)*({c("n")}>0)'
                     f'+IF(AND({c("n")}>0,{c("last")}<={X},{c("last")}<={c("di")}),{c("adj")},0))')
         f.update({
-            'cumA': cumf('年初序-1'), 'cumM': cumf('本月序'),
+            'cumA': cumf('年初点'), 'cumM': cumf('本月序'),
             'dep_m': f'=IF({c("act")}=0,0,IF(AND({c("n")}>0,{c("s0")}<=本月序,{c("end")}>=本月序),{c("mdep")},0)'
                      f'+IF(AND({c("n")}>0,{c("last")}=本月序,{c("last")}<={c("di")}),{c("adj")},0))',
             'dep_y': f'={c("cumM")}-{c("cumA")}',
-            'heldA': f'=IF(AND({c("act")}=1,{c("acq")}<=年初序-1,{c("di")}>年初序-1),1,0)',
+            'heldA': f'=IF(AND({c("act")}=1,{c("acq")}<=年初点,{c("di")}>年初点),1,0)',
             'heldM': f'=IF(AND({c("act")}=1,{c("acq")}<=本月序,{c("di")}>本月序),1,0)',
             'disp_ym': f'=IF(AND({c("act")}=1,{c("di")}<{FAR}),INT({c("di")}/12)*100+MOD({c("di")},12)+1,0)',
             'disp_pl': f'=IF({c("disp_ym")}=0,0,{c("disp_amt")}-({c("cost")}-{c("cum_disp")}))',
-            'dispA': f'=IF(AND({c("act")}=1,{c("di")}<=年初序-1),{c("disp_amt")},0)',
+            'dispA': f'=IF(AND({c("act")}=1,{c("di")}<=年初点),{c("disp_amt")},0)',
             'dispM': f'=IF(AND({c("act")}=1,{c("di")}<=本月序),{c("disp_amt")},0)',
-            'newA': f'=IF(AND({c("act")}=1,{c("acq")}>=开账月序,{c("acq")}<=年初序-1),{c("cost")},0)',
+            'newA': f'=IF(AND({c("act")}=1,{c("acq")}>=开账月序,{c("acq")}<=年初点),{c("cost")},0)',
             'newM': f'=IF(AND({c("act")}=1,{c("acq")}>=开账月序,{c("acq")}<=本月序),{c("cost")},0)',
             'show': f'=IF(AND({c("act")}=1,{c("di")}>=年初序,{c("acq")}<=本月序),1,0)',
             'cnt': f'={c("show")}' if i == 0 else f'=${C["cnt"]}{rr - 1}+{c("show")}',

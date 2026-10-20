@@ -1,7 +1,8 @@
 """Build A079-2_报表本.xlsx sheets (ext=True: '[1]Sheet' links to the entry book; ext=False: local refs for testing).
 Every figure is computed from the entry book; each row of the entry book belongs to one store (or is split by weights), so
 every report can be shown per store: 利润表 and 资产负债表 show the three stores and 合计 side by side, the others follow 首页 门店."""
-from openpyxl.styles import Alignment, Font
+from openpyxl.styles import Alignment, Font, Border
+from openpyxl.formatting.rule import FormulaRule
 from rbase79 import *
 from ledger79 import (build_qd, build_kd, build_ad, build_wd, build_md, MDc, md_col, qd_col, qd_rng, qd_month_sum, kd_row, ADc, WDc,
                       EXPK, INCK, st, sel_sum, sel_store)
@@ -76,7 +77,13 @@ PL_LINES = [('sec', '一、营业收入'), ('pos', '收银销售收入（含联�
                                        ('self_sales', '　　　自营商品销售额')]
 
 
-def pl_rows(ws, put_values, label_col='A', r0=5):
+def cf_hide_blank(ws, rr, last_col, label_col='A'):
+    """a spare 收支类别 line (no category yet) looks like an empty row"""
+    ws.conditional_formatting.add(f'{label_col}{rr}:{last_col}{rr}', FormulaRule(formula=[f'${label_col}${rr}=""'], font=Font(color='FFFFFFFF'),
+                                                                              fill=fill('FFFFFFFF'), border=Border()))
+
+
+def pl_rows(ws, put_values, label_col='A', r0=5, last_col='K'):
     """write the 利润表 lines; put_values(row, key, kind) writes the numbers; returns {key: row}"""
     rows = {}
     rr = r0
@@ -91,6 +98,7 @@ def pl_rows(ws, put_values, label_col='A', r0=5):
         if label is None:
             c = auto(ws, rr, label_col, f"='{MD}'!$B${MDc[key]}&\"\"")
             c.alignment = Alignment(indent=1, vertical='center')
+            cf_hide_blank(ws, rr, last_col, label_col)
         elif kind == 'total':
             total(ws, rr, label_col, label)
         else:
@@ -160,7 +168,7 @@ def _mr(ws):
             one = f"INDEX('{MD}'!${md_col(1, m)}${r_}:${md_col(N_ST, 12)}${r_},(选店序-1)*12+1)"
             p(ws, rr, cl, f'=IF({m}>选月,"",IF(选店序=0,{allst},{one}))', MONEY)
         p(ws, rr, 'O', f'=SUM(C{rr}:N{rr})', MONEY)
-    ROWS['mr'] = pl_rows(ws, put)
+    ROWS['mr'] = pl_rows(ws, put, last_col='O')
 
 
 # ===================================================================================== 资金余额表
@@ -210,17 +218,20 @@ def _zy(ws, r):
         auto(ws, rr, 'L', f'=SUM(O{rr}:Q{rr})', MONEY)
         auto(ws, rr, 'M', f'=IF({a}="","",IF({fo}=0,"名称重复了（流水只算在第一个）",IF($B{rr}="个人代付",IF($F{rr}<0,"公司欠他（其他应付款）",IF($F{rr}>0,"他欠公司（其他应收款）","")),'
                           f'IF(AND($F{rr}<0,$B{rr}<>""),"余额为负，请检查",""))))')
-        for k in range(1, N_ST + 1):
-            cf_bad(ws, f'{STC[k - 1]}{rr}', f'AND($B{rr}<>"个人代付",{STC[k - 1]}{rr}<-0.005)')
-    cf_bad(ws, f'M{ZY0}:M{last}', f'LEFT($M{ZY0},2)="名称"')
+    cf_bad(ws, f'F{ZY0}:F{last}', f'AND($B{ZY0}<>"个人代付",$F{ZY0}<-0.005)')
+    cf_bad(ws, f'M{ZY0}:M{last}', f'OR(LEFT($M{ZY0},2)="名称",LEFT($M{ZY0},2)="余额")')
     t = last + 1
     total(ws, t, 'A', '合计'); total(ws, t, 'B'); total(ws, t, 'M')
-    for c_ in 'CDEFGHIJKL':
+    for c_ in 'CDEFGHIJKLOPQRST':
         total(ws, t, c_, f'=SUM({c_}{ZY0}:{c_}{last})', MONEY)
     plain(ws, t + 1, 'A', '其中：货币资金'); plain(ws, t + 2, 'A', '　　　个人代付')
     for c_ in 'CDEFGL':
         auto(ws, t + 1, c_, f'=SUMIFS({c_}{ZY0}:{c_}{last},$B${ZY0}:$B${last},"<>个人代付")', MONEY)
         auto(ws, t + 2, c_, f'=SUMIFS({c_}{ZY0}:{c_}{last},$B${ZY0}:$B${last},"个人代付")', MONEY)
+    cf_bad(ws, f'C{t + 1}:F{t + 1}', f'C{t + 1}<-0.005')
+    plain(ws, t + 3, 'A', '几家店共用的账户，每家店的那一栏是负数＝这家店用了别家店的钱（合计不是负数就没关系；要在店和店之间结算，记内部转账并填对方门店）')
+    ws[f'A{t + 3}'].font = F_NOTE
+    ws.merge_cells(f'A{t + 3}:M{t + 3}')
     for c_ in 'OPQU':
         ws.column_dimensions[c_].hidden = True
     for c_ in 'RST':
@@ -234,12 +245,13 @@ def _zy(ws, r):
         nm(f'zy_bal{k}A', rg(hid[('A', k)]))
     ROWS['zy_total'] = t
     # 资金流向（本月，按类型，每家店）
-    r0 = t + 4
+    r0 = t + 5
     section(ws, r0, '本月资金流向（收入为正、支出为负；按收支类别的类型）')
     heads(ws, r0 + 1, 'A', ['类型', ''])
     store_heads(ws, r0 + 1, ['C', 'D', 'E', 'F'])
     types = ['收银到账', '收入', '费用', '付款', '收款', '预收款', '资产购置', '资产处置', '借入', '还款', '往来', '股东投入', '分红', '待查']
     rr = r0 + 2
+    ROWS['zy_flow0'] = rr
     for ty in types:
         plain(ws, rr, 'A', ty)
         for k in range(1, N_ST + 1):
@@ -307,7 +319,7 @@ def _bs(ws, r):
     hv('cash', '货币资金（非个人代付账户）', lambda k, d: f'SUMIFS(zy_bal{k}{d},zy_type,"<>个人代付")')
     hv('df_pos', '个人代付账户：他欠公司', lambda k, d: f'SUMIFS(zy_bal{k}{d},zy_type,"个人代付",zy_bal{k}{d},">0")')
     hv('df_neg', '个人代付账户：公司欠他', lambda k, d: f'-SUMIFS(zy_bal{k}{d},zy_type,"个人代付",zy_bal{k}{d},"<0")')
-    hv('pend', '待到账营业款（期初＋到账渠道收银－已到账）', lambda k, d: f'N({qc("待到账营业款", k)})+{pos_cum(k, d, "到账")}-{arr_cum(k, d)}')
+    hv('pend', '待到账营业款（期初＋到账渠道收银－已到账）', lambda k, d: f'N({qc("待到账营业款", k)})+{pos_cum(k, d, "到账")}-({arr_cum(k, d)})')
     for t, lab in (('ar', '应收'), ('ap', '应付'), ('ot', '其他往来')):
         hv(f'{t}_pos', f'{lab}（按单位，正数）', lambda k, d, t=t: f'SUMIF({w(f"{t}{k}{d}")},">0")')
         hv(f'{t}_neg', f'{lab}（按单位，负数取正）', lambda k, d, t=t: f'-SUMIF({w(f"{t}{k}{d}")},"<0")')
@@ -332,7 +344,9 @@ def _bs(ws, r):
     hv('dc_cash', '待查：资金流水类别没选或不对', lambda k, d: f'-{zs(k, "待查", d)}')
     hv('dc_tr', '待查：内部转账对方账户没填或不对', lambda k, d: f'-SUMIFS({zj("a" + str(k))},{zj("type")},"内部转账",{zj("peer_ok")},0,{zj("ym")},{X(d)})')
     hv('dc_party', '待查：往来单位没选或不在表里', lambda k, d: f'u_ar{k}{d}-u_ap{k}{d}+u_ot{k}{d}')
-    hv('dc', '待查合计（正＝其他应收，负＝其他应付）', lambda k, d: f'{HC[(d, k)]}{H["dc_cash"]}+{HC[(d, k)]}{H["dc_tr"]}+{HC[(d, k)]}{H["dc_party"]}')
+    all_cum = lambda k, d: (f'SUM({qd_rng(k, 12)})' if d == 'A' else f'SUM({qd_rng(k, 13)})+SUMPRODUCT({qd_month_sum(k)})')
+    hv('dc_mode', '待查：收银渠道的处理方式没选', lambda k, d: f'{all_cum(k, d)}-' + '-'.join(pos_cum(k, d, m_) for m_ in CH_MODES))
+    hv('dc', '待查合计（正＝其他应收，负＝其他应付）', lambda k, d: '+'.join(f'{HC[(d, k)]}{H[x]}' for x in ('dc_cash', 'dc_tr', 'dc_party', 'dc_mode')))
     for item, key in (('预付账款', 'qc_pre'), ('其他应收款', 'qc_or'), ('应付职工薪酬', 'qc_wage'), ('应交税费', 'qc_tax'), ('其他应付款', 'qc_op')):
         hv(key, f'期初余额：{item}', lambda k, d, item=item: f'N({qc(item, k)})')
     re_open = lambda k: r.at(QC, f'${"JKL"[k - 1]}${QC_RE}')
@@ -459,13 +473,24 @@ def _qdv(ws, r):
         auto(ws, rr, 'G', '=' + sel(17), MONEY)
         auto(ws, rr, 'H', f'=D{rr}+{to}*E{rr}-F{rr}', MONEY)
         auto(ws, rr, 'I', f'=IF({to},E{rr}*C{rr},0)', MONEY)
-    last = r0 + N_CH - 1
+    # 开账时待到账（期初余额，不分渠道）
+    ro = r0 + N_CH
+    qc_pend = lambda k: f"N({r.at(QC, '$' + 'CDE'[k - 1] + '$' + str(QC0 + [x[0] for x in QC_ITEMS].index('待到账营业款')))})"
+    plain(ws, ro, 'A', '开账时待到账（期初余额，不分渠道）')
+    ws.merge_cells(f'A{ro}:C{ro}')
+    sel_qc = f'IF(选店序=0,{"+".join(qc_pend(k) for k in range(1, N_ST + 1))},CHOOSE(MAX(1,选店序),{",".join(qc_pend(k) for k in range(1, N_ST + 1))}))'
+    auto(ws, ro, 'D', '=' + sel_qc, MONEY)
+    for c_ in 'EFGI':
+        auto(ws, ro, c_, 0, MONEY)
+    auto(ws, ro, 'H', f'=D{ro}', MONEY)
+    last = ro
     t = last + 1
     total(ws, t, 'A', '合计'); total(ws, t, 'B'); total(ws, t, 'C')
     for c_ in 'DEFGHI':
         total(ws, t, c_, f'=SUM({c_}{r0}:{c_}{last})', MONEY)
     ws.column_dimensions['K'].hidden = True
     ROWS['qdv_total'] = t
+    ROWS['qdv_first'] = r0
     # 各店月末未到账
     r1 = t + 2
     section(ws, r1, '各店月末未到账（到账的渠道）')
@@ -479,9 +504,20 @@ def _qdv(ws, r):
             pos = f'(INDEX(qd_mode,{i})="到账")*(INDEX({qd_rng(k, 13)},{i})+INDEX({qd_month_sum(k)},{i}))'
             auto(ws, rr, 'BCD'[k - 1], f'={pos}-INDEX({qd_rng(k, 15)},{i})-INDEX({qd_rng(k, 16)},{i})', MONEY)
         auto(ws, rr, 'E', f'=SUM(B{rr}:D{rr})', MONEY)
+    rr = r1 + 2 + N_CH
+    plain(ws, rr, 'A', '开账时待到账（期初余额）')
+    for k in range(1, N_ST + 1):
+        auto(ws, rr, 'BCD'[k - 1], f'={qc_pend(k)}', MONEY)
+    auto(ws, rr, 'E', f'=SUM(B{rr}:D{rr})', MONEY)
+    rr += 1
+    total(ws, rr, 'A', '合计（＝资产负债表待到账营业款）')
+    for c_ in 'BCDE':
+        total(ws, rr, c_, f'=SUM({c_}{r1 + 2}:{c_}{rr - 1})', MONEY)
     ROWS['qdv_store0'] = r1 + 2
+    ROWS['qdv_store_total'] = rr
     # 每天：应到、实到（前 8 个渠道）
-    r2 = r1 + N_CH + 3
+    r2 = rr + 2
+    ROWS['qdv_daily0'] = r2 + 3
     section(ws, r2, '本月每天的应到（收银）、实到（资金流水收银到账，含手续费）')
     head(ws, r2 + 1, 'A', '日期')
     nch = 8
@@ -753,6 +789,8 @@ def _fyf(ws):
         for m in range(1, 14):
             cl = CL(2 + m)
             put(ws, rr, cl, f"='{MR}'!{cl}{src}", MONEY)
+        if key in EXPK:
+            cf_hide_blank(ws, rr, 'O')
         rr += 1
     rr += 1
     section(ws, rr, '本年各店对比（1～首页月份）')
@@ -767,6 +805,8 @@ def _fyf(ws):
         put(ws, rr, 'A', f"='{LR}'!A{src}&\"\"")
         for j, c_ in enumerate('CDEF'):
             put(ws, rr, c_, f"='{LR}'!{STY[j]}{src}", MONEY)
+        if key in EXPK:
+            cf_hide_blank(ws, rr, 'F')
         rr += 1
     rr += 1
     section(ws, rr, '报销人员（首页选的门店）')
@@ -985,7 +1025,7 @@ def _home(ws, r):
     checks = [('资产负债表核对（期末，三家店）应为 0', f"=ABS('{BSH}'!C{bsck})+ABS('{BSH}'!D{bsck})+ABS('{BSH}'!E{bsck})", MONEY),
               ('资产负债表核对（年初，三家店）应为 0', f"=ABS('{BSH}'!G{bsck})+ABS('{BSH}'!H{bsck})+ABS('{BSH}'!I{bsck})", MONEY),
               ('待查金额（期末，三家店）', f"='{BSH}'!F{bs['or_dc']}+'{BSH}'!F{bs['op_dc']}", MONEY),
-              ('收银月末未到账（三家店）', f"=SUM('{QD_V}'!E{ROWS['qdv_store0']}:E{ROWS['qdv_store0'] + N_CH - 1})", MONEY),
+              ('收银月末未到账（三家店，含开账时的）', f"='{QD_V}'!E{ROWS['qdv_store_total']}", MONEY),
               ('进销存核对（应为 0）', f"='{JXC}'!I{ROWS['jxc_check']}", MONEY),
               ('资金流向核对（应为 0）', f"=ABS('{ZY}'!F{ROWS['zy_flow_check']})", MONEY),
               ('资金账户名称重复', '=SUMPRODUCT((zy_name<>"")*(zy_first=0))', INT)]

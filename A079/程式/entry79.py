@@ -283,7 +283,7 @@ def _wl(ws):
     ws.freeze_panes = 'C4'
     widths(ws, {'A': 10, 'B': 30, 'C': 8, 'D': 8, 'E': 8, 'F': 9, 'G': 10, 'H': 13, 'I': 24, 'J': 28})
     heads(ws, 3, 'A', ['编码', '名称', '类型', '经营方式', '账期(天)', '约定扣点率', '联系人', '电话', '备注', '问题提示'])
-    rows = [(s[0], s[1], '供应商', s[2], None) for s in SUPPLIERS] + [(p[0], p[1], p[2], p[3], p[4]) for p in EXTRA_PARTIES]
+    rows = [(s[0], s[1], '供应商', s[2], s[3]) for s in SUPPLIER_ROWS] + [(p[0], p[1], p[2], p[3], p[4]) for p in EXTRA_PARTIES]
     for i, r in enumerate(range(R0, WL1 + 1)):
         p = rows[i] if i < len(rows) else (None,) * 5
         inp(ws, r, 'A', p[0], '@'); inp(ws, r, 'B', p[1]); inp(ws, r, 'C', p[2]); inp(ws, r, 'D', p[3])
@@ -417,7 +417,9 @@ def _zj(ws):
         bal = (f'INDEX(账户期初,MATCH($C{r},账户,0))+SUMIFS($L$4:$L{r},$C$4:$C{r},$C{r})-SUMIFS($M$4:$M{r},$C$4:$C{r},$C{r})'
                f'+SUMIFS($M$4:$M{r},$O$4:$O{r},$C{r},{tr})-SUMIFS($L$4:$L{r},$O$4:$O{r},$C{r},{tr})')
         auto(ws, r, 'S', f'=IF($C{r}="","",IFERROR({bal},""))', MONEY)
-        auto(ws, r, 'U', f'=IF($C{r}="","",IF(ISNA(MATCH($C{r},账户,0)),"",IF($D{r}="","待查",IFERROR(INDEX(类别类型,MATCH($D{r},类别,0))&"","待查"))))')
+        rawt = f'INDEX(类别类型,MATCH($D{r},类别,0))'
+        auto(ws, r, 'U', f'=IF($C{r}="","",IF(ISNA(MATCH($C{r},账户,0)),"",IF($D{r}="","待查",IFERROR(IF(AND({rawt}="收银到账",ISNA(MATCH($F{r},渠道,0))),'
+                         f'"待查",{rawt}&""),"待查"))))')
         auto(ws, r, 'V', '=' + ymf(f'$A{r}'), INT)
         auto(ws, r, 'W', f'=IF($U{r}="",0,N($L{r})-N($M{r}))', MONEY)
         d0 = f'IF(ISNUMBER($G{r}),$G{r},DATE(YEAR($A{r}),MONTH($A{r}),1))'
@@ -451,8 +453,8 @@ def _zj(ws):
             (f'AND($O{r}<>"",{t}<>"内部转账")', '填了对方账户的话，类别要选内部转账'),
             (f'AND($P{r}<>"",ISNA(MATCH($P{r},门店,0)))', '对方门店不对'),
             (f'AND($P{r}<>"",{t}<>"内部转账")', '对方门店只在内部转账（店间结算）填'),
-            (f'AND({t}="收银到账",$F{r}="")', '收银到账要选收银渠道'),
-            (f'AND($F{r}<>"",ISNA(MATCH($F{r},渠道,0)))', '收银渠道不对（从下拉选）'),
+            (f'AND(IFERROR({rawt},"")="收银到账",$F{r}="")', '收银到账要选收银渠道（这笔先算待查）'),
+            (f'AND($F{r}<>"",ISNA(MATCH($F{r},渠道,0)))', '收银渠道不对（从下拉选；收银到账的这笔先算待查）'),
             (f'AND(N($N{r})<>0,{t}<>"收银到账")', '手续费只在收银到账填'),
             (f'AND($N{r}<>"",NOT(ISNUMBER($N{r})))', '手续费要填数字'),
             (f'AND(OR({t}="付款",{t}="收款",{t}="往来",{t}="借入",{t}="还款"),$E{r}="")', '付款、收款、往来、借款要选往来单位'),
@@ -460,7 +462,8 @@ def _zj(ws):
             (f'AND(ISNUMBER($H{r}),ISNUMBER($G{r}),$H{r}<$G{r})', '营业日期止早于起'),
             (f'AND($F{r}<>"",{t}<>"收银到账")', '注意：填了收银渠道，但类别不是收银到账'),
             (f'AND($B{r}="",{t}<>"收银到账",{t}<>"内部转账")', '注意：门店没选，按公共比例分到各店'),
-            (f'AND({t}="收银到账",$B{r}="",ROUND($X{r}+$Y{r}+$Z{r},6)<>1)', '注意：营业日期里没有这个渠道的收银，按公共比例分'),
+            (f'AND({t}="收银到账",$B{r}="",IFERROR(SUMIFS({chcol},收银日期,">="&{d0},收银日期,"<="&{d1}),0)=0)',
+             '注意：营业日期里没有这个渠道的收银，按公共比例分'),
             (f'AND({t}="收入",N($M{r})<>0)', '注意：收入类别记在支出（退款可以，其他请看一下）'),
             (f'AND({t}="费用",N($L{r})<>0)', '注意：费用类别记在收入（退回可以，其他请看一下）'),
             (f'AND(N($S{r})<0,IFERROR(INDEX(账户类型,MATCH($C{r},账户,0)),"")<>"个人代付")', '注意：余额为负：期初没填或漏记收入'),

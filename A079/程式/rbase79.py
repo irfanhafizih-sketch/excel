@@ -118,6 +118,7 @@ def home_names(ws, r):
         ('月末', '=EOMONTH(DATE(选年,选月,1),0)', DATE), ('年初日', '=DATE(选年,1,1)', DATE),
         ('开账日', f'=N({jc(SET["open"])})', DATE), ('开账月', '=IF(开账日>0,YEAR(开账日)*100+MONTH(开账日),0)', INT),
         ('开账月序', f'=N({jc(SET["open"], "C")})', INT), ('本月序', '=选年*12+选月-1', INT), ('年初序', '=选年*12', INT),
+        ('年初点', '=MAX(年初序-1,开账月序-1)', INT),
         ('c_le', '="<="&本月', None), ('c_lty', '="<"&年初月', None), ('c_gey', '=">="&年初月', None), ('c_ltm', '="<"&本月', None),
         ('公司名称', f'={jc(SET["name"])}&""', None), ('制表', f'={jc(SET["maker"])}&""', None),
         ('联营总额', f'=IF({jc(SET["ly"])}="{LY_MODES[1]}",0,1)', INT), ('月份名', '=选年&"年"&选月&"月"', None),
