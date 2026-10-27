@@ -223,9 +223,10 @@ def _dz(ws, r):
         k = MAP0 + i
         auto(ws, row, 'A', f'=IF({jc}$B${k}="","",{jc}$B${k})')
         auto(ws, row, 'B', f'=IF(A{row}="","",{jc}$C${k})')
-        for m in range(12):
+        for m in range(12):          # a name used again further down counts once (two codes can share a name)
             c = get_column_letter(3 + m)
-            auto(ws, row, c, f'=IF($A{row}="",0,SUMIFS({zw("net")},{zw("cat")},$A{row},{zw("ym")},{ymc(c)},{zw("store")},{crit}))', MONEY)
+            auto(ws, row, c, f'=IF(OR($A{row}="",COUNTIF($A$5:$A{row - 1},$A{row})>0),0,'
+                             f'SUMIFS({zw("net")},{zw("cat")},$A{row},{zw("ym")},{ymc(c)},{zw("store")},{crit}))', MONEY)
         auto(ws, row, 'O', f'=SUM(C{row}:N{row})', MONEY)
     r_other = 6 + (MAP1 - MAP0 + 1)          # 46
     auto(ws, r_other, 'A', '其他未归类'); auto(ws, r_other, 'B', '其他费用')
