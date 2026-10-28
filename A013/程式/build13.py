@@ -1,6 +1,8 @@
 """Build both A013 deliverables: a merged copy (entry + report sheets, local refs) is recalculated in LibreOffice to check
 every formula, then the computed values are written into the real (linked) books so they open with numbers.
-usage: build13.py <输出资料夹> <recalc.py>"""
+usage: build13.py <输出资料夹> <recalc.py> [<上传资料夹>]
+       with the folder of the 2026-10-27 uploads (A013/原版/: her 财务范本, 拉货统计表, 金鼎应收款明细表), her data is moved in
+       first (migrate13.py) and checked against her book and 金鼎's monthly statements."""
 import json
 import os
 import re
@@ -119,4 +121,12 @@ def main(outdir, recalc, fill=None, fill_report=None, merged_name='_merged_recal
 
 
 if __name__ == '__main__':
+    if len(sys.argv) > 3:
+        import migrate13
+        moved = []
+
+        def fill(wb):
+            moved[:] = [migrate13.fill(wb, sys.argv[3])]
+        info = main(sys.argv[1], sys.argv[2], fill=fill)
+        sys.exit(0 if migrate13.verify(info['src'], moved[0]) else 1)
     main(sys.argv[1], sys.argv[2])
