@@ -12,6 +12,8 @@ from presets84 import *
 
 DATE_CN = 'yyyy"年"m"月"d"日"'
 NUM = '#,##0.####;[Red]-#,##0.####;"-"'
+GEN = 'General'                          # 数量、单价、长度、平方数：填 0 就显示 0
+MONEY0 = '#,##0.00;[Red]-#,##0.00;0.00'  # 销售、采购的金额：填 0 就显示 0.00
 FILL_CALC = fill('FFE2EFDA')             # formula by default, can be typed over (平方数、金额)
 USE_FMT = '"计入";"计入";"不算"'
 
@@ -258,24 +260,23 @@ def _pt(ws, kind):
     ws.sheet_properties.tabColor = TAB_GRAY
     title(ws, f'{CO} · {"客户" if kh else "供应商"}（录入本）', C['tip'])
     note(ws, ('一个客户一行，名称用平常记账的简称（销售明细、资金台帐、对账单都用它）。开票名称＝发票上的全称：贴进来的销项发票按「购方名称」'
-              '对客户，先对开票名称，再对简称，再看全称里有没有简称；对不上的在【销项发票】手选。结算方式（月结、季结）只是记一下，不追帐期。'
-              '默认要发票：这个客户不要发票就选「否」，销售明细「是否需要发票」空着就按这里（不要票的销售不进发票汇总）。'
+              '对客户，先对开票名称，再对简称，再看全称里有没有简称；对不上的在【销项发票】手选。'
+              '默认要发票：空着＝不要发票，要开票的客户选「是」；销售明细「是否需要发票」空着就按这里（不要票的销售不进发票汇总）。'
               '期初应收、期初未开票＝开账那天他欠的钱、还没开的票。' if kh else
               '一个供应商一行，名称用平常记账的简称（采购明细、资金台帐、对账单都用它）。开票名称＝发票上的全称：贴进来的进项发票按「销方名称」'
-              '对供应商，先对开票名称，再对简称，再看全称里有没有简称；对不上的在【进项发票】手选。默认要发票：这家不开票就选「否」，'
+              '对供应商，先对开票名称，再对简称，再看全称里有没有简称；对不上的在【进项发票】手选。默认要发票：空着＝不要发票，要票的供应商选「是」；'
               '采购明细「是否需要发票」空着就按这里（不要票的采购不进发票汇总）。期初应付、期初未收票＝开账那天欠他的钱、还没来的票。'),
          C['tip'], height=64)
     ws.freeze_panes = 'B4'
     for k, h in zip(PT_KEYS, heads_):
         head(ws, 3, C[k], h, helper=k in PT_HIDDEN)
     ws.row_dimensions[3].height = 44
-    widths(ws, {'A': 16, 'B': 30, 'C': 9, 'D': 10, 'E': 14, 'F': 14, 'G': 10, 'H': 14, 'I': 22, 'J': 22, 'K': 14, 'L': 14, 'M': 34,
-                'N': 20, 'O': 6, 'P': 6})
+    widths(ws, {'A': 16, 'B': 30, 'C': 11, 'D': 14, 'E': 14, 'F': 10, 'G': 24, 'H': 14, 'I': 14, 'J': 34, 'K': 20, 'L': 6, 'M': 6})
     pre = CUSTOMERS if kh else SUPPLIERS
     for r in range(R0, PT1 + 1):
-        p = pre[r - R0] if r - R0 < len(pre) else (None,) * 4
+        p = pre[r - R0] if r - R0 < len(pre) else (None,) * 3
         for k in PT_INPUT:
-            v = {'name': p[0], 'inv_name': p[1], 'settle': p[2], 'need': p[3]}.get(k)
+            v = {'name': p[0], 'inv_name': p[1], 'need': p[2]}.get(k)
             inp(ws, r, C[k], v, MONEY if k in ('open', 'inv0') else None)
     xs = lambda k: f"{q(XS)}${XSc[k]}${R0}:${XSc[k]}${XS1}"
     cg = lambda k: f"{q(CG)}${CGc[k]}${R0}:${CGc[k]}${CG1}"
@@ -294,7 +295,7 @@ def _pt(ws, kind):
         auto(ws, r, C['bal'], f'=IF({n}="","",ROUND({bal},2))', MONEY)
         auto(ws, r, C['ninv'], f'=IF({n}="","",ROUND({ninv},2))', MONEY)
         helper(ws, r, C['nm_u'], f'=IF({n}="","",IF({tr(C["inv_name"] + str(r))}="",{tr(n)},{tr(C["inv_name"] + str(r))}))')
-        helper(ws, r, C['need_u'], f'=IF({tr(C["need"] + str(r))}="否",0,1)', INT)
+        helper(ws, r, C['need_u'], f'=IF({tr(C["need"] + str(r))}="是",1,0)', INT)
         helper(ws, r, C['len'], f'=LEN({tr(n)})', INT)
         rng_ = lambda c: f'${C[c]}${R0}:${C[c]}${PT1}'
         auto(ws, r, C['tip'], codechain([
@@ -304,7 +305,6 @@ def _pt(ws, kind):
             (f'AND({tr(C["need"] + str(r))}<>"",{tr(C["need"] + str(r))}<>"是",{tr(C["need"] + str(r))}<>"否")', '默认要发票填 是 或 否'),
             (f'AND({C["inv_name"]}{r}="",LEN({tr(n)})<2)', '注意：名称只有一个字，发票的全称可能对错（填开票名称就不会）'),
         ], empty_if=f'{n}=""'))
-    dv(ws, ','.join(SETTLE), f'{C["settle"]}{R0}:{C["settle"]}{PT1}')
     dv(ws, '是,否', f'{C["need"]}{R0}:{C["need"]}{PT1}')
     tip_rules(ws, C['tip'], R0, PT1)
     for k in PT_HIDDEN:
@@ -324,25 +324,26 @@ def _datechecks(C, r, before_msg):
 def _xs(ws):
     C = XSc
     last = list_sheet(ws, XS_COLS, C, XS_INPUT, XS_HIDDEN, XS1, f'{CO} · 销售明细（一笔一行，往下接着填）',
-                      '照原来的格式：日期、客户、规格、数量、单价，金额（绿格）自动＝数量×单价，也可以直接改填。客户从下拉选（先在【客户】表加）。'
+                      '照原来的格式：日期、客户、规格、数量、单价，金额（绿格）自动＝数量×单价，也可以直接改填；送的、不收钱的，单价或金额填 0（照样列在对账单上）。'
+                      '客户名称要跟【客户】表的一样（新客户先在【客户】表加上；对不上右边提示红字）。'
                       '是否需要发票：这笔要开票选「是」、不要选「否」，空着＝按【客户】的默认；不要票的不进发票汇总。'
                       '收款记在【资金台帐】（客户栏选这个客户），一次收好几笔货款合在一起记一行就行：应收按客户算总数，不用一笔对一笔。'
                       '不要在中间插行（右边藏着公式），在下面空行接着填。', {'date': 15, 'cus': 14, 'spec': 34, 'qty': 9, 'price': 11, 'amt': 13,
                                                                      'inv': 10, 'note': 22, 'tip': 40},
-                      'C4', TAB_BLUE, fmts={'date': DATE_CN, 'qty': NUM, 'price': NUM})
+                      'C4', TAB_BLUE, fmts={'date': DATE_CN, 'qty': GEN, 'price': GEN})
     for r in range(R0, XS1 + 1):
         c = lambda k: f'{C[k]}{r}'
-        calc_cell(ws, r, C['amt'], f'=IF(OR(NOT(ISNUMBER({c("qty")})),NOT(ISNUMBER({c("price")}))),"",ROUND({c("qty")}*{c("price")},2))', MONEY)
+        calc_cell(ws, r, C['amt'], f'=IF(OR(NOT(ISNUMBER({c("qty")})),NOT(ISNUMBER({c("price")}))),"",ROUND({c("qty")}*{c("price")},2))', MONEY0)
         f = {
             'date_u': f'=IF(ISNUMBER({c("date")}),INT({c("date")}),0)',
             'cus_i': '=' + idx(c('cus'), '客户'),
             'amt_u': f'=IF(ISNUMBER({c("amt")}),{c("amt")},0)',
             'inv_u': f'=IF({c("cus_i")}=0,0,IF({tr(c("inv"))}="否",0,IF({tr(c("inv"))}="是",1,INDEX(客户要票,{c("cus_i")}))))',
-            'ok': f'=IF(AND({c("date_u")}>=开账日,{c("cus_i")}>0,{c("amt_u")}<>0),1,0)',
+            'ok': f'=IF(AND({c("date_u")}>=开账日,{c("cus_i")}>0,ISNUMBER({c("amt")})),1,0)',
             'tip': codechain(_datechecks(C, r, '（开账以前的，不算：开账那天的欠款填在【客户】期初应收）') + [
-                (f'{tr(c("cus"))}=""', '没选客户'),
-                (f'{c("cus_i")}=0', '客户不在【客户】表（先把这个客户加进去，不然应收、对账单都没有它）'),
-                (f'{c("amt_u")}=0', '没有金额（填数量、单价，或者直接填金额）'),
+                (f'{tr(c("cus"))}=""', '没填客户'),
+                (f'{c("cus_i")}=0', '客户不在【客户】表（名称要跟【客户】表一样；新客户先加进去，不然应收、对账单都没有它）'),
+                (f'NOT(ISNUMBER({c("amt")}))', '没有金额（填数量、单价，或者直接填金额；不收钱的填 0）'),
                 (f'AND(ISNUMBER({c("qty")}),ISNUMBER({c("price")}),ABS({c("amt_u")}-ROUND(N({c("qty")})*N({c("price")}),2))>0.005)',
                  '注意：金额≠数量×单价（手改过的）'),
                 (f'AND({tr(c("inv"))}<>"",{tr(c("inv"))}<>"是",{tr(c("inv"))}<>"否")', '是否需要发票填 是 或 否'),
@@ -352,7 +353,6 @@ def _xs(ws):
         put(ws, r, C, f, XS_HIDDEN, {'date_u': DATE, 'amt_u': MONEY})
     finish(ws, C, XS_HIDDEN, C['tip'], XS1, last)
     print_to_last(ws, [C['date'], C['cus'], C['spec']], C['err'], last, XS1)
-    dv(ws, '=L_客户', f'{C["cus"]}{R0}:{C["cus"]}{XS1}', warn=True)
     dv(ws, '是,否', f'{C["inv"]}{R0}:{C["inv"]}{XS1}')
 
 
@@ -370,18 +370,19 @@ def _cg(ws):
     last = list_sheet(ws, CG_COLS, C, CG_INPUT, CG_HIDDEN, CG1, f'{CO} · 采购明细（一笔一行，往下接着填）',
                       '照原来的格式：日期、供应商、长度、宽度、厚度、单价、型号。平方数（绿格）自动＝长度×宽度÷1000（宽度按毫米：600＝0.6 米，'
                       '600*5＝5 条 600 宽，1000+2000＝两种宽度加起来），金额（绿格）自动＝平方数×单价；宽度认不出来，或者实际不一样，就直接在绿格改填。'
-                      '是否需要发票：这笔要票选「是」、不要选「否」，空着＝按【供应商】的默认；不要票的不进发票汇总。付款记在【资金台帐】（供应商栏选这家）。'
+                      '送的、不要钱的，单价或金额填 0。供应商名称要跟【供应商】表的一样（新供应商先在【供应商】表加上；对不上右边提示红字）。'
+                      '是否需要发票：这笔要票选「是」、不要选「否」，空着＝按【供应商】的默认；不要票的不进发票汇总。付款记在【资金台帐】（供应商栏填这家）。'
                       '不要在中间插行（右边藏着公式），在下面空行接着填。',
                       {'date': 15, 'sup': 12, 'len': 8, 'wid': 13, 'thk': 13, 'sqm': 10, 'price': 9, 'amt': 13, 'model': 14, 'inv': 10,
                        'note': 20, 'tip': 40},
-                      'C4', TAB_BLUE, fmts={'date': DATE_CN, 'len': NUM, 'price': NUM})
+                      'C4', TAB_BLUE, fmts={'date': DATE_CN, 'len': GEN, 'price': GEN})
     for r in range(R0, CG1 + 1):
         c = lambda k: f'{C[k]}{r}'
         w = c('wid')
         t = (f'SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE({w}&""," ",""),"×","*"),"x","*"),"X","*"),'
              f'"＊","*"),"＋","+"),"，",",")')
-        calc_cell(ws, r, C['sqm'], f'={c("sqm_c")}', NUM)
-        calc_cell(ws, r, C['amt'], f'=IF(OR(NOT(ISNUMBER({c("sqm")})),NOT(ISNUMBER({c("price")}))),"",ROUND({c("sqm")}*{c("price")},2))', MONEY)
+        calc_cell(ws, r, C['sqm'], f'={c("sqm_c")}', GEN)
+        calc_cell(ws, r, C['amt'], f'=IF(OR(NOT(ISNUMBER({c("sqm")})),NOT(ISNUMBER({c("price")}))),"",ROUND({c("sqm")}*{c("price")},2))', MONEY0)
         f = {
             'w_txt': f'=IF(ISNUMBER({w}),"",{t})',
             'w_mm': f'=IF(ISNUMBER({w}),{w},IF({c("w_txt")}="","",IFERROR({_parse(c("w_txt"))},"")))',
@@ -390,13 +391,13 @@ def _cg(ws):
             'sup_i': '=' + idx(c('sup'), '供应商'),
             'amt_u': f'=IF(ISNUMBER({c("amt")}),{c("amt")},0)',
             'inv_u': f'=IF({c("sup_i")}=0,0,IF({tr(c("inv"))}="否",0,IF({tr(c("inv"))}="是",1,INDEX(供应商要票,{c("sup_i")}))))',
-            'ok': f'=IF(AND({c("date_u")}>=开账日,{c("sup_i")}>0,{c("amt_u")}<>0),1,0)',
+            'ok': f'=IF(AND({c("date_u")}>=开账日,{c("sup_i")}>0,ISNUMBER({c("amt")})),1,0)',
             'tip': codechain(_datechecks(C, r, '（开账以前的，不算：开账那天欠的钱填在【供应商】期初应付）') + [
-                (f'{tr(c("sup"))}=""', '没选供应商'),
-                (f'{c("sup_i")}=0', '供应商不在【供应商】表（先把这家加进去，不然应付、对账单都没有它）'),
-                (f'AND({c("amt_u")}=0,{w}<>"",{c("w_mm")}="",NOT(ISNUMBER({c("sqm")})))',
+                (f'{tr(c("sup"))}=""', '没填供应商'),
+                (f'{c("sup_i")}=0', '供应商不在【供应商】表（名称要跟【供应商】表一样；新供应商先加进去，不然应付、对账单都没有它）'),
+                (f'AND(NOT(ISNUMBER({c("amt")})),{w}<>"",{c("w_mm")}="",NOT(ISNUMBER({c("sqm")})))',
                  '宽度认不出来（只认 600、600*5、1000+2000 这种写法）：请直接填平方数'),
-                (f'{c("amt_u")}=0', '没有金额（填长度、宽度、单价，或者直接填平方数、金额）'),
+                (f'NOT(ISNUMBER({c("amt")}))', '没有金额（填长度、宽度、单价，或者直接填平方数、金额；不要钱的填 0）'),
                 (f'AND(ISNUMBER({c("sqm")}),ISNUMBER({c("sqm_c")}),ABS(N({c("sqm")})-N({c("sqm_c")}))>0.005)',
                  '注意：平方数跟长度×宽度算的不一样（手改过的）'),
                 (f'AND(ISNUMBER({c("sqm")}),ISNUMBER({c("price")}),ABS({c("amt_u")}-ROUND(N({c("sqm")})*N({c("price")}),2))>0.005)',
@@ -410,7 +411,6 @@ def _cg(ws):
         put(ws, r, C, f, CG_HIDDEN, {'date_u': DATE, 'amt_u': MONEY, 'w_txt': None, 'w_mm': NUM, 'sqm_c': NUM})
     finish(ws, C, CG_HIDDEN, C['tip'], CG1, last)
     print_to_last(ws, [C['date'], C['sup']], C['err'], last, CG1)
-    dv(ws, '=L_供应商', f'{C["sup"]}{R0}:{C["sup"]}{CG1}', warn=True)
     dv(ws, '是,否', f'{C["inv"]}{R0}:{C["inv"]}{CG1}')
 
 
@@ -419,8 +419,9 @@ def _zj(ws):
     C = ZJc
     last = list_sheet(ws, ZJ_COLS, C, ZJ_INPUT, ZJ_HIDDEN, ZJ1, f'{CO} · 资金台帐（所有账户收支混合登记，一笔一行）',
                       '每一笔：日期、账户（空着＝【基础资料】第一个账户）、摘要、收入或支出（一行只填一边），余额自动接着算（这个账户记到这一行的余额）。'
-                      '后面分类：收客户的钱选「客户」（一次收好几笔货款记一行就行，冲这个客户的应收），付供应商的钱选「供应商」（冲应付）；'
-                      '其他的选「费用项目」（房租、工资、运费……）。客户退款记支出、供应商退款记收入，照样选客户、供应商。'
+                      '后面分类：收客户的钱在「客户」栏填客户（一次收好几笔货款记一行就行，冲这个客户的应收），付供应商的钱在「供应商」栏填供应商（冲应付），'
+                      '名称要跟【客户】【供应商】表的一样（对不上提示红字）；其他的选「费用项目」（房租、工资、运费……）。'
+                      '客户退款记支出、供应商退款记收入，照样填客户、供应商。'
                       '账户之间倒钱（取现、微信提到公户）在转出的账户记一行支出，「对方账户」选转进去的账户，不用再记一行。'
                       '标题行可以筛选（按客户、供应商、费用项目、账户查）。不要在中间插行，在下面空行接着填。',
                       {'date': 15, 'acct': 11, 'memo': 26, 'inc': 13, 'out': 13, 'bal': 14, 'cus': 13, 'sup': 13, 'item': 11, 'peer': 11,
@@ -466,8 +467,6 @@ def _zj(ws):
     finish(ws, C, ZJ_HIDDEN, C['tip'], ZJ1, last)
     print_to_last(ws, [C['date'], C['memo'], C['inc'], C['out']], C['err'], last, ZJ1)
     dv(ws, '=L_账户', f'{C["acct"]}{R0}:{C["acct"]}{ZJ1}')
-    dv(ws, '=L_客户', f'{C["cus"]}{R0}:{C["cus"]}{ZJ1}', warn=True)
-    dv(ws, '=L_供应商', f'{C["sup"]}{R0}:{C["sup"]}{ZJ1}', warn=True)
     dv(ws, '=L_项目', f'{C["item"]}{R0}:{C["item"]}{ZJ1}', warn=True)
     dv(ws, '=L_账户', f'{C["peer"]}{R0}:{C["peer"]}{ZJ1}')
 
@@ -495,12 +494,11 @@ def _fp(ws, kind):
              f'对不上的在「对应{party}」手选。作废的票不算，红字发票（负数）照算。'
              f'发票汇总只比「需要发票」的{"销售" if xx else "采购"}，不要票的{"销售" if xx else "采购"}不进汇总。', C['tip'], height=64)
     ws.freeze_panes = 'A4'
-    c3 = ws.cell(3, 1, '↓ 从这一格开始贴导出的整张表（A～AD，带表头）')
+    c3 = ws.cell(3, 1, f'↓ 从这一格开始贴导出的整张表（A～{FP_LAST}，带表头）')
     c3.font = F_NOTE
     for c in range(1, CI(FP_LAST) + 1):
         ws.column_dimensions[CL(c)].width = 11
-    for k in ('AE',):
-        ws.column_dimensions[k].width = 2
+    ws.column_dimensions[CL(CI(FP_LAST) + 1)].width = 2          # gap between the pasted table and the columns worked out
     labels = {'pick': f'对应{party}（手选；空＝自动）', 'party': f'对应{party}', 'date_u': '开票日期（认出来的）', 'total': '价税合计',
               'use': '计入', 'tip': '问题提示'}
     for k, h in FP_COLS:

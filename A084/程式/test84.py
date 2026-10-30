@@ -44,21 +44,21 @@ def tx(v):
 
 
 # ============================================================================= the made-up books
-CUS = [  # name, 开票名称, 结算方式, 默认要发票, 期初应收, 期初未开票, 联系人, 电话
-    ('山东千为', '山东千为新材料有限公司', '月结', None, 50000, 8000, '张经理', '13800000001'),
-    ('临沂鑫源', None, '季结', '否', 12000, None, None, None),
-    ('青岛宏达', '青岛宏达橡塑制品有限公司', '现结', '是', None, None, None, None),
-    ('散客', None, '现结', '否', None, None, None, None),
-    ('济南重工', None, '月结', None, -3000, None, '王工', None),        # 开账时预收 3000
-    None,                                                               # an empty line in the list
-    ('潍坊恒信', '潍坊恒信工贸有限公司', '季结', None, None, None, None, None),
-    ('淄博旧客户', None, None, None, None, None, None, None),            # nothing happens
+CUS = [  # name, 开票名称, 默认要发票（空＝不要）, 期初应收, 期初未开票, 联系人  (how each one pays: see gen())
+    ('山东千为', '山东千为新材料有限公司', '是', 50000, 8000, '张经理'),     # 月结
+    ('临沂鑫源', None, '否', 12000, None, None),                          # 季结
+    ('青岛宏达', '青岛宏达橡塑制品有限公司', '是', None, None, None),        # 现结
+    ('散客', None, None, None, None, None),                               # 现结; 默认要发票空着＝不要
+    ('济南重工', None, '是', -3000, None, '王工'),                         # 月结; 开账时预收 3000
+    None,                                                                 # an empty line in the list
+    ('潍坊恒信', '潍坊恒信工贸有限公司', '是', None, None, None),           # 季结
+    ('淄博旧客户', None, None, None, None, None),                          # nothing happens
 ]
 SUP = [
-    ('欧通', '江苏欧通输送带有限公司', '月结', None, 30000, 5000, '李总', '13900000002'),
-    ('华南', None, '季结', '否', None, None, None, None),
-    ('恒力橡胶', None, '月结', None, None, None, None, None),
-    ('小五金店', None, '现结', '否', 800, None, None, None),
+    ('欧通', '江苏欧通输送带有限公司', '是', 30000, 5000, '李总'),          # 月结
+    ('华南', None, '否', None, None, None),                               # 季结
+    ('恒力橡胶', None, '是', None, None, None),                           # 月结
+    ('小五金店', None, None, 800, None, None),                            # 现结; 空着＝不要票
 ]
 ACC_OPEN = {'公户': 200000, '老板私户': 50000, '现金': 3000}
 ACC_NO = {'公户': '6228 0000 1234 5678'}
@@ -80,6 +80,8 @@ SALES_SPECIAL = [
     (D(2026, 1, 10), '济南重工', '输送带 5000*600*4', 3, 980, None, None, None, None),
     (D(2026, 2, 3), '济南重工', '包边条', 200, 3.2, None, None, None, None),
     (D(2026, 3, 30), '潍坊恒信', 'PVC绿带 1200*3000', 5, 456.5, None, None, None, None),
+    (D(2026, 2, 14), '山东千为', '样品 硅胶条', 2, 0, None, None, '送的样品', None),                          # 单价 0 → 金额 0，照样算
+    (D(2026, 3, 5), '济南重工', '补发包边条', 50, 3.2, 0, None, '质量问题补发，不收钱', '注意：金额≠数量×单价'),  # 金额直接填 0
 ]
 SALES_BAD = [
     ('2026年1月12日', '山东千为', '日期是打的字', 1, 100, None, None, None, '日期不对'),
@@ -101,6 +103,8 @@ PUR_SPECIAL = [
     (D(2026, 2, 2), '小五金店', None, None, None, None, None, 350, '刀片', None, '直接填金额', None),
     (D(2026, 2, 6), '恒力橡胶', 30, ' 600 x 2 ', '2.0', None, 50, 1790, None, None, None, '注意：金额≠平方数×单价'),
     (D(2026, 3, 1), '欧通', 10, 60, '3.0', None, 40, None, None, None, None, '注意：平方数不到 1'),
+    (D(2026, 1, 20), '欧通', 20, 600, '3.0', None, 0, None, '样品', None, '欧通送的样品', None),               # 单价 0 → 金额 0
+    (D(2026, 3, 2), '恒力橡胶', 10, 600, '2.0', None, 55, 0, None, None, '质量问题换货，不要钱', '注意：金额≠平方数×单价'),
 ]
 PUR_BAD = [
     (D(2026, 2, 10), '欧通', 100, '1.2米', '3.0', None, 40, None, None, None, None, '宽度认不出来'),
@@ -197,7 +201,7 @@ def jx_paste(clean):
 
 def gen():
     """the same made-up books every time (random goods rows from a fixed seed + the special rows); customers and suppliers pay
-    the way their 结算方式 says: 月结 = next month for last month, 季结 = after the quarter, 现结 = the same day. Sorted by date."""
+    月结 (next month for last month), 季结 (after the quarter) or 现结 (the same day), see the notes on CUS / SUP. Sorted by date."""
     rnd = random.Random(84)
     sales, pur, cash = list(SALES_SPECIAL), list(PUR_SPECIAL), list(CASH_SPECIAL)
     if not CLEAN:
@@ -297,7 +301,7 @@ def fill_entry(wb, clean=None):
             for k in PT_INPUT:
                 ws.cell(r, ci(PTc[k])).value = None
             if p:
-                put(ws, r, PTc, dict(zip(['name', 'inv_name', 'settle', 'need', 'open', 'inv0', 'contact', 'phone'], p)))
+                put(ws, r, PTc, dict(zip(['name', 'inv_name', 'need', 'open', 'inv0', 'contact'], p)))
     ws = wb[XS]
     for i, (d, c, sp, q, p, a, inv, note, _) in enumerate(X['sales']):
         put(ws, R0 + i, XSc, dict(date=d, cus=c, spec=sp, qty=q, price=p, amt=a, inv=inv, note=note))
@@ -374,7 +378,7 @@ def model():
     M = {}
     cus_names = [p[0] if p else None for p in CUS] + [None] * (PT1 - R0 + 1 - len(CUS))
     sup_names = [p[0] if p else None for p in SUP] + [None] * (PT1 - R0 + 1 - len(SUP))
-    need = lambda p: 0 if (p and tx(p[3]) == '否') else 1
+    need = lambda p: 1 if (p and tx(p[2]) == '是') else 0
     cus_need = [need(p) for p in CUS]
     sup_need = [need(p) for p in SUP]
     acc_names = [a[0] for a in PRE_ACC]
@@ -388,8 +392,8 @@ def model():
         ci_ = match_first(cus_names, c)
         du = dnum(d)
         amt_u = amt if isnum(amt) else 0
-        inv_u = 0 if ci_ == 0 else (0 if tx(inv) == '否' else 1 if tx(inv) == '是' else cus_need[ci_ - 1] if ci_ <= len(CUS) else 1)
-        ok = bool(du and du >= OPEN and ci_ > 0 and amt_u != 0)
+        inv_u = 0 if ci_ == 0 else (0 if tx(inv) == '否' else 1 if tx(inv) == '是' else cus_need[ci_ - 1] if ci_ <= len(CUS) else 0)
+        ok = bool(du and du >= OPEN and ci_ > 0 and isnum(amt))          # 0 counts (单价、金额 can be 0)
         xs.append(dict(i=i + 1, date=du, p=ci_, amt=amt, amt_u=amt_u, inv_u=inv_u, ok=ok, spec=sp, qty=q, price=p, note=note, hint=hint))
     # 采购明细
     cg = []
@@ -401,8 +405,8 @@ def model():
         si = match_first(sup_names, s)
         du = dnum(d)
         amt_u = amt if isnum(amt) else 0
-        inv_u = 0 if si == 0 else (0 if tx(inv) == '否' else 1 if tx(inv) == '是' else sup_need[si - 1] if si <= len(SUP) else 1)
-        ok = bool(du and du >= OPEN and si > 0 and amt_u != 0)
+        inv_u = 0 if si == 0 else (0 if tx(inv) == '否' else 1 if tx(inv) == '是' else sup_need[si - 1] if si <= len(SUP) else 0)
+        ok = bool(du and du >= OPEN and si > 0 and isnum(amt))
         cg.append(dict(i=i + 1, date=du, p=si, amt_u=amt_u, inv_u=inv_u, ok=ok, len=ln, wid=w, thk=t, sqm=sqm, price=p, model=mo, note=note,
                        hint=hint))
     # 资金台帐
@@ -531,8 +535,8 @@ def party_figs(M, kind, i, d0, d1):
     F = [f for f in M['xx' if kh else 'jx'] if f.get('data') and f['party'] == i]
     tr_ = [x for x in T if x['ok'] and x['p'] == i]
     inp = lambda d: d0 <= d <= d1
-    o = (p[4] or 0) if p else 0
-    inv0_ = (p[5] or 0) if p else 0
+    o = (p[3] or 0) if p else 0
+    inv0_ = (p[4] or 0) if p else 0
     f = {}
     f['bal0'] = xr(o + sum(x['amt_u'] for x in tr_ if x['date'] < d0) - sum(cashv(z) for z in Z if z['date'] < d0))
     f['tr'] = sum(x['amt_u'] for x in tr_ if inp(x['date']))
@@ -554,12 +558,10 @@ def party_figs(M, kind, i, d0, d1):
     f['sqm'] = 0 if kh else sum(x['sqm'] for x in tr_ if inp(x['date']) and isnum(x['sqm']))
     name = p[0] if p else ''
     f['name'] = name
-    f['settle'] = (p[2] or '') if p else ''
-    f['contact'] = (p[6] or '') if p else ''
-    f['phone'] = (p[7] or '') if p else ''
+    f['contact'] = (p[5] or '') if p else ''
     f['act'] = bool(name) and (abs(f['bal0']) > 0.005 or f['tr'] != 0 or f['cash'] != 0 or abs(f['bal1']) > 0.005)
     f['act_inv'] = bool(name) and (abs(f['inv0']) > 0.005 or f['need'] != 0 or f['invd'] != 0 or abs(f['inv1']) > 0.005)
-    f['need_u'] = 0 if (p and tx(p[3]) == '否') else 1
+    f['need_u'] = 1 if (p and tx(p[2]) == '是') else 0
     return f
 
 
@@ -664,7 +666,7 @@ def check_view(wb, M, name, chk):
         H = ROWS[f'hz_{kind}']
         cols = H['cols']
         act = [f for f in figs[kind] if f['act']]
-        keys = ['name', 'settle', 'bal0', 'tr', 'cash', 'bal1', 'cnt', 'last_tr', 'last_cash', 'contact', 'phone'] + ([] if kind == 'kh' else ['sqm'])
+        keys = ['name', 'bal0', 'tr', 'cash', 'bal1', 'cnt', 'last_tr', 'last_cash', 'contact'] + ([] if kind == 'kh' else ['sqm'])
         got = [tuple(v(sh, f'{cols[k]}{H["list0"] + n}') for k in keys) for n in range(len(act) + 1)]
         want = [tuple(f[k] for k in keys) for f in act] + [tuple('' for _ in keys)]
         chk(f'[{name}] {sh} 每一行（{len(act)} 个）', got, want)

@@ -72,24 +72,22 @@ def build_hz(ws, r, kind):
     who = '客户' if kh else '供应商'
     p = 'khd' if kh else 'gyd'
     if kh:
-        cols = [('A', '序号', 5, INT, 'K'), ('B', '客户', 16, None, 'name'), ('C', '结算方式', 8, None, 'settle'),
-                ('D', '期初未收', 13, MONEY, 'bal0'), ('E', '本期销售', 13, MONEY, 'tr'), ('F', '本期收款', 13, MONEY, 'cash'),
-                ('G', '期末未收（负数＝客户预付）', 15, MONEY, 'bal1'), ('H', '本期销售笔数', 8, INT, 'cnt'),
-                ('I', '最近一次销售', 13, DATE, 'last_tr'), ('J', '最近一次收款', 13, DATE, 'last_cash'), ('K', '联系人', 10, None, 'contact'),
-                ('L', '电话', 14, None, 'phone')]
+        cols = [('A', '序号', 5, INT, 'K'), ('B', '客户', 16, None, 'name'),
+                ('C', '期初未收', 13, MONEY, 'bal0'), ('D', '本期销售', 13, MONEY, 'tr'), ('E', '本期收款', 13, MONEY, 'cash'),
+                ('F', '期末未收（负数＝客户预付）', 15, MONEY, 'bal1'), ('G', '本期销售笔数', 8, INT, 'cnt'),
+                ('H', '最近一次销售', 13, DATE, 'last_tr'), ('I', '最近一次收款', 13, DATE, 'last_cash'), ('J', '联系人', 10, None, 'contact')]
     else:
-        cols = [('A', '序号', 5, INT, 'K'), ('B', '供应商', 16, None, 'name'), ('C', '结算方式', 8, None, 'settle'),
-                ('D', '期初未付', 13, MONEY, 'bal0'), ('E', '本期采购', 13, MONEY, 'tr'), ('F', '本期付款', 13, MONEY, 'cash'),
-                ('G', '期末未付（负数＝我们预付）', 15, MONEY, 'bal1'), ('H', '本期平方数', 10, QTY, 'sqm'), ('I', '本期采购笔数', 8, INT, 'cnt'),
-                ('J', '最近一次采购', 13, DATE, 'last_tr'), ('K', '最近一次付款', 13, DATE, 'last_cash'), ('L', '联系人', 10, None, 'contact'),
-                ('M', '电话', 14, None, 'phone')]
+        cols = [('A', '序号', 5, INT, 'K'), ('B', '供应商', 16, None, 'name'),
+                ('C', '期初未付', 13, MONEY, 'bal0'), ('D', '本期采购', 13, MONEY, 'tr'), ('E', '本期付款', 13, MONEY, 'cash'),
+                ('F', '期末未付（负数＝我们预付）', 15, MONEY, 'bal1'), ('G', '本期平方数', 10, QTY, 'sqm'), ('H', '本期采购笔数', 8, INT, 'cnt'),
+                ('I', '最近一次采购', 13, DATE, 'last_tr'), ('J', '最近一次付款', 13, DATE, 'last_cash'), ('K', '联系人', 10, None, 'contact')]
     last = cols[-1][0]
     hid = CL(CI(last) + 2)
     title(ws, f'{"应收" if kh else "应付"}账款汇总（按{who}，期间在【首页】改）', last)
     note(ws, (f'每个有往来的{who}一行：期初未{"收" if kh else "付"}＝起始日以前{"欠我们" if kh else "欠他"}的（含【{who}】表的期初），'
               f'本期{"销售" if kh else "采购"}＝【{"销售明细" if kh else "采购明细"}】，本期{"收款" if kh else "付款"}＝【资金台帐】{who}栏选了他的'
               f'（一次{"收" if kh else "付"}好几笔记一行就行，按{who}算总数，不用一笔对一笔），期末＝期初＋本期{"销售" if kh else "采购"}－本期'
-              f'{"收款" if kh else "付款"}。{"月结、季结" if kh else "结算方式"}只是显示，不另外算帐期。要看明细、打给{who}核对，到【{who}对账单】选他。'),
+              f'{"收款" if kh else "付款"}。要看明细、打给{who}核对，到【{who}对账单】选他。'),
          last, height=48)
     ws.merge_cells(f'A3:{last}3')
     plain(ws, 3, 'A', '="期间："&期间&"（在【首页】改起止日期）"').font = F_SECTION

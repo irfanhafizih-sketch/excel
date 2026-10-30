@@ -8,13 +8,12 @@ from rbase84 import *
 PD_COLS = [('i', '序'), ('name', '名称'), ('open', '开账期初'), ('tr0', '起日前交易'), ('cash0', '起日前收付'), ('bal0', '期初余额'),
            ('tr', '本期交易'), ('cash', '本期收付'), ('bal1', '期末余额'), ('inv0', '期初未开票'), ('need', '本期需开票'),
            ('invd', '本期已开票'), ('inv1', '期末未开票'), ('ninv', '本期发票张数'), ('last_inv', '最近开票'), ('cnt', '本期笔数'),
-           ('last_tr', '最近交易'), ('last_cash', '最近收付'), ('settle', '结算方式'), ('contact', '联系人'), ('phone', '电话'),
-           ('sqm', '本期平方数'), ('need_u', '默认要票'), ('act', '列应收应付'), ('act_inv', '列发票'), ('k', '累计'),
-           ('k_inv', '累计·发票'), ('k_nm', '累计·名称'), ('dd', '下拉名称')]
+           ('last_tr', '最近交易'), ('last_cash', '最近收付'), ('contact', '联系人'), ('sqm', '本期平方数'), ('need_u', '默认要票'),
+           ('act', '列应收应付'), ('act_inv', '列发票'), ('k', '累计'), ('k_inv', '累计·发票'), ('k_nm', '累计·名称'), ('dd', '下拉名称')]
 PDc = cols_of(PD_COLS)
 MONEY_KEYS = {'open', 'tr0', 'cash0', 'bal0', 'tr', 'cash', 'bal1', 'inv0', 'need', 'invd', 'inv1'}
 DATE_KEYS = {'last_inv', 'last_tr', 'last_cash'}
-TEXT_KEYS = {'name', 'settle', 'contact', 'phone', 'dd'}
+TEXT_KEYS = {'name', 'contact', 'dd'}
 
 
 def per(rng):
@@ -69,11 +68,9 @@ def build_pd(ws, r, kind):
             'cnt': f'=COUNTIFS({T(pi)},{i},{T("ok")},1,{per(T("date_u"))})',
             'last_tr': f'=_xlfn.MAXIFS({T("date_u")},{T(pi)},{i},{T("ok")},1,{T("date_u")},"<="&止日)',
             'last_cash': f'=_xlfn.MAXIFS({zd},{zi},{i},{r.zj("kind")},{S["kind_no"]},{zd},"<="&止日)',
-            'settle': f'=TRIM(INDEX({P("settle")},{i})&"")',
             'contact': f'=TRIM(INDEX({P("contact")},{i})&"")',
-            'phone': f'=TRIM(INDEX({P("phone")},{i})&"")',
             'sqm': '=0' if kh else f'=SUMIFS({r.cg("sqm")},{r.cg("sup_i")},{i},{r.cg("ok")},1,{per(r.cg("date_u"))})',
-            'need_u': f'=IF(TRIM(INDEX({P("need")},{i})&"")="否",0,1)',
+            'need_u': f'=IF(TRIM(INDEX({P("need")},{i})&"")="是",1,0)',
             'act': (f'=IF(AND({c("name")}<>"",OR(ABS({c("bal0")})>0.005,{c("tr")}<>0,{c("cash")}<>0,ABS({c("bal1")})>0.005)),1,0)'),
             'act_inv': (f'=IF(AND({c("name")}<>"",OR(ABS({c("inv0")})>0.005,{c("need")}<>0,{c("invd")}<>0,ABS({c("inv1")})>0.005)),1,0)'),
             'k': f'={prev("k")}+{c("act")}',
