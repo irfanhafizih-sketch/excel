@@ -1,6 +1,7 @@
 """Build both A087 deliverables: a merged copy (entry + report sheets, local refs) is recalculated in LibreOffice to check
 every formula, then the computed values are written into the real (linked) books so they open with numbers.
-usage: build87.py <输出资料夹> <recalc.py>"""
+With her upload folder (A087/原版/) the 2026 data are moved in first (migrate87) and checked against her books.
+usage: build87.py <输出资料夹> <recalc.py> [<原版资料夹>]"""
 import json
 import os
 import pickle
@@ -22,6 +23,7 @@ from rbase87 import REPORT_SHEETS, PRINT
 from layout87 import ENTRY_SHEETS, ENTRY_FILE, REPORT_FILE
 from inject import inject
 from shared import share
+import migrate87
 
 
 def calc_settings(wb):
@@ -85,14 +87,21 @@ def write_print_areas(path, areas):
     shutil.move(tmp, path)
 
 
-def main(outdir, recalc, fill=None, fill_report=None, merged_name='_merged_recalc.xlsx'):
+def main(outdir, recalc, fill=None, fill_report=None, merged_name='_merged_recalc.xlsx', uploads=None):
     os.makedirs(outdir, exist_ok=True)
     t0 = time.time()
+    data = None
+    if uploads:
+        data = migrate87.read(uploads)
+        print(migrate87.summary(data))
+        fill = lambda wb: migrate87.apply(wb, data)
     merged = os.path.join(outdir, merged_name)
     info = recalc_merged(merged, recalc, fill, fill_report)
     print('recalc:', {k: info.get(k) for k in ('status', 'total_errors', 'total_formulas')}, info.get('error_summary') or info.get('raw'))
     src = load_workbook(merged, data_only=True)
     print('merged loaded', round(time.time() - t0), 's')
+    if data:
+        print('跟她的账比，不一样的：', migrate87.verify(src, data))
 
     entry_path = os.path.join(outdir, ENTRY_FILE)
     wb = build_entry()
@@ -126,4 +135,4 @@ def main(outdir, recalc, fill=None, fill_report=None, merged_name='_merged_recal
 
 
 if __name__ == '__main__':
-    main(sys.argv[1], sys.argv[2])
+    main(sys.argv[1], sys.argv[2], uploads=sys.argv[3] if len(sys.argv) > 3 else None)
