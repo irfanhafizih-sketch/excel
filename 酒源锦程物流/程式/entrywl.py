@@ -212,17 +212,28 @@ def build_entry():
         'L_账户': compact(ZHc['name'], ZH0, f'COUNTIF({J(ZHc["name"], ZH0, ZH1)},"?*")'),
         'L_类别': compact(LBc['name'], LB0, f'COUNTIF({J(LBc["name"], LB0, LB1)},"?*")'),
     })
+    names.update(PARTY_NAMES)
     for k, v in names.items():
         wb.defined_names[k] = DefinedName(k, attr_text=v)
     return wb
+
+
+def route_formula(r):
+    """第几条线路（0＝没有）：终点、起点含关键词（空＝都算）、客户一样（空＝所有客户）、起用日期到了的，取最下面那一条。
+    用 LOOKUP(2,1/(…),线路序)：WPS 在 SUMPRODUCT(MAX(…)) 里面不会把 SEARCH(线路终点,…) 当成一整列算（只取同一行那一格），
+    2026-11 她的档里茅台物流去酒庄被带成「到301」的 110 元、回扣 20；LOOKUP 在 WPS、Excel、LibreOffice 都一样。"""
+    c = lambda k: f'{YSc[k]}{r}'
+    cond = (f'(线路有效=1)*(((线路终点="")+ISNUMBER(SEARCH(线路终点,{tr(c("dst"))})))>0)'
+            f'*(((线路起点="")+ISNUMBER(SEARCH(线路起点,{tr(c("src"))})))>0)'
+            f'*(((线路客户="")+(线路客户={tr(c("cus"))}))>0)*(线路起用<=N({c("du")}))')
+    return f'=IF({c("ok")}=0,0,IFERROR(LOOKUP(2,1/({cond}),线路序),0))'
 
 
 # ===================================================================== 运费明细
 def _ys(ws):
     C = YSc
     last = table(ws, YS_COLS, C, YS_HIDDEN,
-                 '运费明细表（运输收入台账）· 一趟一行；淡绿格是自动带的（线路运价、上一趟的司机、车辆的公司），可以直接改；'
-                 '客户＝司机单上的「供应商」，终点＝「酒企名称」',
+                 '运费明细表（运输收入台账）· 一趟一行；淡绿格是自动带的（线路运价、上一趟的司机、车辆的公司），可以直接改',
                  TAB_ORANGE, 'D4',
                  {'seq': 5, 'date': 10, 'plate': 10, 'driver': 8, 'goods': 9, 'sg': 8, 'st': 8, 'sn': 9, 'rg': 8, 'rt': 8, 'rn': 9,
                   'price': 8, 'basis': 8, 'amt': 11, 'wage': 9, 'cus': 22, 'src': 15, 'dst': 13, 'rbr': 8, 'rb': 9, 'co': 9,
@@ -278,9 +289,7 @@ def _ys(ws):
             'drv_i': f'=IF({ok}=0,0,{idx(c("driver"), "驾驶员")})',
             'cus_i': f'=IF({ok}=0,0,{idx(c("cus"), "单位")})',
             'co_i': f'=IF({ok}=0,0,{idx(c("co"), "公司简称")})',
-            'route_i': (f'=IF({ok}=0,0,SUMPRODUCT(MAX((线路有效=1)*(((线路终点="")+ISNUMBER(SEARCH(线路终点,{tr(c("dst"))})))>0)'
-                        f'*(((线路起点="")+ISNUMBER(SEARCH(线路起点,{tr(c("src"))})))>0)'
-                        f'*(((线路客户="")+(线路客户={tr(c("cus"))}))>0)*(线路起用<=N({du}))*线路序)))'),
+            'route_i': route_formula(r),
             'qty': (f'=IF(ISNUMBER({c("basis")}),{c("basis")},IF({tr(c("basis"))}="发货量",IF(ISNUMBER({c("sn")}),{c("sn")},""),'
                     f'IF({tr(c("basis"))}="收货量",IF(ISNUMBER({c("rn")}),{c("rn")},""),"")))'),
             'key': f'=IF({ym}>0,{du}*10000+ROW(),"")',
@@ -319,6 +328,7 @@ def _ys(ws):
     dv(ws, '=L_驾驶员', f'{C["driver"]}{R0}:{C["driver"]}{YS1}')
     dv(ws, ','.join(BASIS), f'{C["basis"]}{R0}:{C["basis"]}{YS1}', msg='选发货量或收货量；要按别的吨数算就直接填数字')
     dv(ws, '=L_公司', f'{C["co"]}{R0}:{C["co"]}{YS1}')
+    dv(ws, '=L_客户', f'{C["cus"]}{R0}:{C["cus"]}{YS1}', msg=MSG_PARTY)
     finish(ws, C, YS_HIDDEN, YS1, last)
 
 
@@ -380,6 +390,7 @@ def _fy(ws):
     dv(ws, '=L_驾驶员', f'{C["driver"]}{R0}:{C["driver"]}{FY1}')
     dv(ws, '=L_车牌', f'{C["plate"]}{R0}:{C["plate"]}{FY1}')
     dv(ws, '=L_公司', f'{C["co"]}{R0}:{C["co"]}{FY1}')
+    dv(ws, '=L_供应商', f'{C["payee"]}{R0}:{C["payee"]}{FY1}', msg=MSG_PARTY)
     finish(ws, C, FY_HIDDEN, FY1, last)
 
 
@@ -387,7 +398,7 @@ def _fy(ws):
 def _zj(ws):
     C = ZJc
     last = table(ws, ZJ_COLS, C, ZJ_HIDDEN,
-                 '资金台帐（原来的备用金表）· 所有账户混在一起登记，结余是这个账户记到这一行的余额；收支类别会按后面填的客户／供应商／'
+                 '资金台帐· 所有账户混在一起登记，结余是这个账户记到这一行的余额；收支类别会按后面填的客户／供应商／'
                  '司机自动带（淡绿，可以改）',
                  TAB_BLUE, 'D4',
                  {'seq': 5, 'date': 10, 'summ': 22, 'acct': 13, 'inc': 11, 'exp': 11, 'bal': 12, 'cat': 11, 'cus': 20, 'sup': 16,
@@ -470,7 +481,50 @@ def _zj(ws):
     dv(ws, '=L_车牌', f'{C["plate"]}{R0}:{C["plate"]}{ZJ1}')
     dv(ws, '=L_公司', f'{C["co"]}{R0}:{C["co"]}{ZJ1}')
     dv(ws, '=L_账户', f'{C["opp"]}{R0}:{C["opp"]}{ZJ1}')
+    dv(ws, '=L_客户', f'{C["cus"]}{R0}:{C["cus"]}{ZJ1}', msg=MSG_PARTY)
+    dv(ws, '=L_供应商', f'{C["sup"]}{R0}:{C["sup"]}{ZJ1}', msg=MSG_PARTY)
+    zj_balance(ws)
     finish(ws, C, ZJ_HIDDEN, ZJ1, last)
+
+
+N_ZH_ = ZH1 - ZH0 + 1
+
+
+def zj_balance(ws):
+    """第 2 行：D2 是看得见的账户（筛选后），G2 是它的结余。AH 每一行看不看得见（SUBTOTAL 103，筛掉、隐藏的行是 0）；
+    AI～AL 一个账户一行（看得见的行、全部的行、算不算、结余），AM 截止到第几行：只按账户筛选（这个账户的行都看得见）算到最后，
+    还筛了别的（日期等，有账户的行被筛掉）算到最后一个看得见的行。没有筛选＝全部账户的余额。"""
+    C, A_ = ZJc, ZJ_ACC
+    rz = lambda k: f'${C[k]}${R0}:${C[k]}${ZJ1}'
+    for r in range(R0, ZJ1 + 1):
+        helper(ws, r, C['vis'], f'=SUBTOTAL(103,{C["ok"]}{r})', INT)
+    for k, lab in (('nvis', '账户：看得见的行'), ('nall', '账户：全部的行'), ('sel', '算这个账户'), ('bal', '结余（到截止那一行）'),
+                   ('misc', '截止')):
+        head(ws, 3, A_[k], lab, helper=True)
+        ws.column_dimensions[A_[k]].width = 8
+        ws.column_dimensions[A_[k]].hidden = True
+    M = lambda key: f'${A_["misc"]}${ZJ_MISC[key]}'
+    rng_ = lambda k: f'${A_[k]}${R0}:${A_[k]}${R0 + N_ZH_ - 1}'
+    helper(ws, ZJ_MISC['lastvis'], A_['misc'], f'=_xlfn.MAXIFS({rz("rno")},{rz("vis")},1,{rz("ok")},1)', INT)
+    helper(ws, ZJ_MISC['nofilter'], A_['misc'], f'=IF(COUNTIFS({rz("vis")},1,{rz("ok")},1)=COUNTIF({rz("ok")},1),1,0)', INT)
+    helper(ws, ZJ_MISC['mixed'], A_['misc'], f'=IF(SUMPRODUCT(({rng_("nvis")}>0)*({rng_("nvis")}<{rng_("nall")}))>0,1,0)', INT)
+    helper(ws, ZJ_MISC['cut'], A_['misc'], f'=IF(OR({M("nofilter")}=1,{M("mixed")}=0),{ZJ1 + 1},{M("lastvis")})', INT)
+    upto = f'{rz("ym")},">0",{rz("rno")},"<="&{M("cut")}'
+    for k in range(1, N_ZH_ + 1):
+        r = R0 + k - 1
+        g = lambda key: f'{A_[key]}{r}'
+        blank = f'INDEX(账户,{k})&""=""'
+        helper(ws, r, A_['nvis'], f'=IF({blank},0,COUNTIFS({rz("acct_i")},{k},{rz("vis")},1))', INT)
+        helper(ws, r, A_['nall'], f'=IF({blank},0,COUNTIF({rz("acct_i")},{k}))', INT)
+        helper(ws, r, A_['sel'], f'=IF({blank},0,IF({M("nofilter")}=1,1,IF({g("nvis")}>0,1,0)))', INT)
+        helper(ws, r, A_['bal'], (f'=IF({g("sel")}=0,0,N(INDEX(账户期初,{k}))+SUMIFS({rz("net")},{rz("acct_i")},{k},{upto})'
+                                  f'-SUMIFS({rz("net")},{rz("opp_i")},{k},{upto}))'), NUM2)
+    n_sel = f'COUNTIF({rng_("sel")},1)'
+    c = ws[f'{C["acct"]}2']
+    c.value = (f'=IF({M("nofilter")}=1,"全部账户",IF({n_sel}=0,"",IF({n_sel}=1,INDEX(账户,MATCH(1,{rng_("sel")},0))&"",'
+               f'{n_sel}&"个账户")))')
+    c.font = F_SUB
+    total(ws, 2, C['bal'], f'=IF({n_sel}=0,"",SUM({rng_("bal")}))', NUM2)
 
 
 # ===================================================================== 工资子表
@@ -623,6 +677,7 @@ def _jc(ws):
     _jc_drivers(ws)
     _jc_routes(ws)
     _jc_parties(ws)
+    party_lists(ws)
     _jc_accounts(ws)
     _jc_categories(ws)
 
@@ -802,6 +857,31 @@ def _jc_parties(ws):
         helper(ws, i, C['err'], err_flag(g('tip')), INT)
     dv(ws, ','.join(DW_TYPES), f'{C["type"]}{DW0}:{C["type"]}{DW1}', warn=False)
     tip_rules(ws, C['tip'], DW0, DW1)
+
+
+MSG_PARTY = '不在清单里：先到【基础资料】⑥往来单位加上（类型选客户、供应商或其他），不然报表找不到它'
+PARTY_NAMES = {
+    'L_客户': f"OFFSET({q(JC)}${JHc['cus_list']}${DW0},0,0,MAX(1,{q(JC)}${JHc['cus_n']}${DW1}),1)",
+    'L_供应商': f"OFFSET({q(JC)}${JHc['sup_list']}${DW0},0,0,MAX(1,{q(JC)}${JHc['sup_n']}${DW1}),1)",
+}
+
+
+def party_lists(ws):
+    """基础资料最右边的隐藏栏：客户、非客户（供应商、其他、类型空着的）按⑥往来单位的顺序排好，给下拉清单 L_客户、L_供应商用
+    （新加的单位自动出现在下拉里）。"""
+    n_, t_ = DWc['name'], DWc['type']
+    for key, lab in (('cus_n', '客户累计'), ('cus_list', '客户清单（下拉）'), ('sup_n', '供应商累计'), ('sup_list', '供应商清单（下拉，含其他）')):
+        helper(ws, 4, JHc[key], lab)
+        ws.column_dimensions[JHc[key]].hidden = True
+    for i in range(DW0, DW1 + 1):
+        k = i - DW0 + 1
+        nm_, ty = tr(f'{n_}{i}'), tr(f'{t_}{i}')
+        for key, cond in (('cus_n', f'{ty}="客户"'), ('sup_n', f'{ty}<>"客户"')):
+            prev = '' if i == DW0 else f'+{JHc[key]}{i - 1}'
+            helper(ws, i, JHc[key], f'=IF(AND({nm_}<>"",{cond}),1,0){prev}', INT)
+        for key, cnt in (('cus_list', 'cus_n'), ('sup_list', 'sup_n')):
+            helper(ws, i, JHc[key], (f'=IFERROR(INDEX(${n_}${DW0}:${n_}${DW1},MATCH({k},${JHc[cnt]}${DW0}:${JHc[cnt]}${DW1},0))&"",'
+                                     f'"")'))
 
 
 def _jc_accounts(ws):

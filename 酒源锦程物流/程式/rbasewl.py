@@ -6,10 +6,10 @@ from openpyxl.utils import get_column_letter as CL, column_index_from_string as 
 from common import *
 from layoutwl import *
 
-HOME, JSD, JSB, YFD, YH, DC, GZH, LR, NR, RSM = ('首页', '运费结算单', '运费结算表', '应付对账单', '月度汇总表', '单车月度汇总表',
-                                                '司机工资汇总', '月度利润表', '年度利润表', '报表说明')
+HOME, JSD, JSB, YFD, YH, DC, GZH, GZN, LR, NR, RSM = ('首页', '运费结算单', '运费结算表', '应付对账单', '月度汇总表', '单车月度汇总表',
+                                                     '司机工资汇总', '司机工资年度汇总', '月度利润表', '年度利润表', '报表说明')
 TD, JD, LB = '车次底稿', '对账底稿', '列表'
-VISIBLE = [HOME, JSD, JSB, YFD, YH, DC, GZH, LR, NR, RSM]
+VISIBLE = [HOME, JSD, JSB, YFD, YH, DC, GZH, GZN, LR, NR, RSM]
 HIDDEN = [TD, JD, LB]
 REPORT_SHEETS = VISIBLE + HIDDEN
 D0 = 6                                        # first data row of the hidden 底稿 sheets (header on row 5)

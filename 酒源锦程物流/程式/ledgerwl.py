@@ -227,16 +227,32 @@ def build_lb(ws, r):
         ws[f'{lbc("df")}{x}'] = (f'=IF({g("dname")}="",0,IF(OR({g("d_n")}>0,ABS({g("dadv")})+ABS({g("dre")})+ABS({g("d_wage")})'
                                  f'+ABS({g("db0")})+ABS({g("db1")})>0.005),1,0))')
         ws[f'{lbc("dwf")}{x}'] = f'=IF(INDEX({r.dr("warn")},{i})&""<>"",1,0)'
+        # 司机工资年度汇总: every month of 选年 — 趟数、应发、个税、实发 (工资计算), 预支、报销 (entry), 月末欠款; 12 adjacent columns each
+        for key, gk in (('yn', 'n'), ('yg', 'wage'), ('yt', 'tax'), ('dw', 'netw')):
+            for m in range(1, 13):
+                mo = f'((选年-YEAR(开账))*12+{m}-MONTH(开账))'
+                ws[f'{lbc(f"{key}{m}")}{x}'] = (f'=IF(OR({g("dname")}="",{mo}<0,{mo}>={NM}),0,INDEX({gj(gk)},{(i - 1) * NM}+{mo}+1))')
         for m in range(1, 13):
-            mo = f'((选年-YEAR(开账))*12+{m}-MONTH(开账))'
-            ws[f'{lbc(f"dw{m}")}{x}'] = (f'=IF(OR({g("dname")}="",{mo}<0,{mo}>={NM}),0,INDEX({gj("netw")},{(i - 1) * NM}+{mo}+1))')
-        ws[f'{lbc("df12")}{x}'] = f'=IF({g("dname")}="",0,IF(SUMPRODUCT(ABS({LBX["dw1"]}{x}:{LBX["dw12"]}{x}))>0.005,1,0))'
-    for k in ('df', 'dwf', 'df12'):
+            ws[f'{lbc(f"ya{m}")}{x}'] = f'={nz}-SUMIFS({zj("net")},{zd},{zj("ym")},选年*100+{m}))'
+        for m in range(1, 13):
+            ws[f'{lbc(f"yr{m}")}{x}'] = f'={nz}SUMIFS({fy("reimb")},{fd},{fy("ym")},选年*100+{m}))'
+        ws[f'{lbc("yb0")}{x}'] = (f'={nz}N(INDEX({r.dr("open")},{i}))-SUMIFS({zj("net")},{zd},{zj("ym")},">0",{zj("ym")},"<"&年初键)'
+                                  f'-SUMIFS({fy("reimb")},{fd},{fy("ym")},">0",{fy("ym")},"<"&年初键)'
+                                  f'-SUMIFS({gj("netw")},{gj("drv_i")},{i},{gj("mk")},"<"&年初键))')
+        for m in range(1, 13):
+            prev = LBX['yb0'] if m == 1 else LBX[f'yb{m - 1}']
+            ws[f'{lbc(f"yb{m}")}{x}'] = f'={prev}{x}+{LBX[f"ya{m}"]}{x}-{LBX[f"yr{m}"]}{x}-{LBX[f"dw{m}"]}{x}'
+        span = lambda key: f'SUMPRODUCT(ABS({LBX[key + "1"]}{x}:{LBX[key + "12"]}{x}))'
+        ws[f'{lbc("yf")}{x}'] = (f'=IF({g("dname")}="",0,IF({span("yn")}+{span("yg")}+{span("dw")}+{span("ya")}+{span("yr")}'
+                                 f'+ABS({g("yb0")})+{span("yb")}>0.005,1,0))')
+    for k in ('df', 'dwf', 'yf'):
         _cum(ws, k + 'c', k, N_DR)
     for k, lab in ([('dname', '驾驶员'), ('dgm', '工资计算行')] + [('d_' + k, k) for k in DK] +
                    [('db0', '月初欠款'), ('dadv', '本月预支'), ('dpay', '其中发工资'), ('dre', '本月报销'), ('db1', '月末欠款'),
-                    ('dlim', '额度'), ('dwarn', '预警'), ('df', '列出'), ('dwf', '有预警'), ('df12', '全年列出'), ('dfc', '列出累计'),
-                    ('dwfc', '预警累计'), ('df12c', '全年累计')] + [(f'dw{m}', f'{m}月实发') for m in range(1, 13)]):
+                    ('dlim', '额度'), ('dwarn', '预警'), ('df', '列出'), ('dwf', '有预警'), ('yf', '全年列出'), ('dfc', '列出累计'),
+                    ('dwfc', '预警累计'), ('yfc', '全年累计'), ('yb0', '年初欠款')] +
+                   [(f'{key}{m}', f'{m}月{lab}') for key, lab in (('yn', '趟数'), ('yg', '应发'), ('yt', '个税'), ('dw', '实发'),
+                                                                 ('ya', '预支'), ('yr', '报销'), ('yb', '月末欠款')) for m in range(1, 13)]):
         _name(ws, k, N_DR, lab)
     # ---- accounts: balance at month end
     for i in range(1, N_ZH + 1):

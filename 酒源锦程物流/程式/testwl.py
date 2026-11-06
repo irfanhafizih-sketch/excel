@@ -21,7 +21,7 @@ import buildwl
 import presetswl
 from layoutwl import *
 import rbasewl
-from rbasewl import HOME, JSD, JSB, YFD, YH, DC, GZH, LR, NR
+from rbasewl import HOME, JSD, JSB, YFD, YH, DC, GZH, GZN, LR, NR
 import reportwl
 from entrywl import MSGS
 
@@ -310,6 +310,7 @@ def make(clean):
         dict(date=D(10, 24), acct='建行3733', exp=200, cat='收运费', cus=CUS_H, summ='退客户'),
         dict(date=D(10, 28), acct='建行3733', exp=40000, drv='程超', summ='预支（超过额度）'),
         dict(date=D(10, 28), acct='微信（酒源）', exp=46420.66, drv='王超', summ='预支（接近额度）'),
+        dict(date=D(10, 31), acct='建行3733', exp=500, cat='内部转账', opp='微信（酒源）', summ='月底转微信'),
     ]
     if not clean:
         cash += [dict(date=D(10, 26), acct='建行3733', exp=999, summ='不知道是什么'),                       # 没选类别（待查）
@@ -355,18 +356,29 @@ VIEWS = [
     dict(name='2026年9月 合计', home=dict(B=2026, D=9), jsd=dict(H2=CUS_Y),
          yfd=dict(B2='修理厂（待确认）', E2=dt.datetime(2026, 8, 1), G2=dt.datetime(2026, 10, 31))),
     dict(name='2026年10月 锦程物流', home=dict(B=2026, D=10, F='锦程物流'),
-         jsd=dict(E3='锦程物流', B2=dt.datetime(2026, 10, 1), E2=dt.datetime(2026, 10, 31), H3=1000, J3=2500),
-         yfd=dict(B2='小斯修车', E2=dt.datetime(2026, 8, 1), G2=dt.datetime(2026, 10, 31))),
+         jsd=dict(Q4='锦程物流', B2=dt.datetime(2026, 10, 1), E2=dt.datetime(2026, 10, 31), Q5=1000, Q6=2500),
+         yfd=dict(B2='小斯修车', E2=dt.datetime(2026, 8, 1), G2=dt.datetime(2026, 10, 31)),
+         zjhide=lambda z: z.get('acct') != '微信（酒源）'),
     dict(name='2026年8月 酒源物流', home=dict(B=2026, D=8, F='酒源物流'),
-         jsd=dict(B3='渝D51559', H2=CUS_Y, B2=dt.datetime(2026, 8, 15), E2=dt.datetime(2026, 10, 15)), yfd=dict()),
+         jsd=dict(Q3='渝D51559', H2=CUS_Y, B2=dt.datetime(2026, 8, 15), E2=dt.datetime(2026, 10, 15)), yfd=dict(),
+         zjhide=lambda z: z.get('acct') != '建行3733' or z['date'] > dt.datetime(2026, 9, 30)),
 ]
 
 
-def fill_view(view):
+def zj_hidden(view, data):
+    """资金台帐 rows hidden in this view (like a filter: the row-2 balance only looks at the rows you can see)"""
+    h = view.get('zjhide')
+    return {R0 + i for i, z in enumerate(data['cash']) if h and h(z)}
+
+
+def fill_view(view, data=None):
     def f(wb):
         for sh, cells in ((HOME, view['home']), (JSD, view['jsd']), (YFD, view['yfd'])):
             for k, v in cells.items():
                 wb[sh][f'{k}4' if sh == HOME else k] = v
+        if data is not None:
+            for r in zj_hidden(view, data):
+                wb[ZJ].row_dimensions[r].hidden = True
     return f
 
 
@@ -831,6 +843,56 @@ def model(data, view):
         DG[i] = dict(name=T(d[0]), g=g, b0=b0, adv=adv, re=re_, b1=b1, lim=lim, warn=warn, flag=flag, wy=wy,
                      flag12=1 if sum(abs(x) for x in wy) > 0.005 else 0)
     E['DG'] = DG
+    # 司机工资年度汇总: months shown = 开账 .. the month of the last record (参照日), in the selected year
+    dus = [x['du'] for x in Y + F + Z if x['du']]
+    ref = max(dus) if dus else dt.date.today()
+    first_m = 1 if year > opn.year else (opn.month if year == opn.year else 13)
+    last_m = 12 if year < ref.year else (ref.month if year == ref.year else 0)
+    yk0 = year * 100 + 1
+    GN = {}
+    for i, d in drv.items():
+        v = {k: [] for k in ('yn', 'yg', 'yt', 'dw', 'ya', 'yr', 'yb')}
+        for k in range(1, 13):
+            mo = (year - opn.year) * 12 + k - opn.month
+            g = grid[(i, mo)] if 0 <= mo < NM else None
+            for key, gk in (('yn', 'n'), ('yg', 'wage'), ('yt', 'tax'), ('dw', 'netw')):
+                v[key].append(g[gk] if g else 0)
+            v['ya'].append(-sum(z['net'] for z in Z if z['drv_i'] == i and z['typ'] == T_DRV and z['ym'] == year * 100 + k))
+            v['yr'].append(sum(N(f['reimb']) for f in F if f['di'] == i and f['ym'] == year * 100 + k))
+        b0 = N(d[7]) - sum(z['net'] for z in Z if z['drv_i'] == i and z['typ'] == T_DRV and 0 < z['ym'] < yk0) - \
+            sum(N(f['reimb']) for f in F if f['di'] == i and 0 < f['ym'] < yk0) - \
+            sum(grid[(i, j)]['netw'] for j in range(NM) if grid[(i, j)]['mk'] < yk0)
+        bal = b0
+        for k in range(12):
+            bal = bal + v['ya'][k] - v['yr'][k] - v['dw'][k]
+            v['yb'].append(bal)
+        flag = 1 if (sum(abs(x) for key in ('yn', 'yg', 'dw', 'ya', 'yr', 'yb') for x in v[key]) + abs(b0)) > 0.005 else 0
+        GN[i] = dict(name=T(d[0]), v=v, flag=flag)
+    E['GN'] = GN
+    E['GN_months'] = (first_m, last_m)
+    # 资金台帐 row 2: the account(s) you can see and their balance
+    hid = zj_hidden(view, data)
+    okz = [z for z in Z if z['ok']]
+    vis = [z for z in okz if z['r'] not in hid]
+    nofilter = len(vis) == len(okz)
+    sel_acc, mixed = [], False
+    for i, a in acc.items():
+        if not T(a[0]):
+            continue
+        nv = sum(1 for z in vis if z['ai'] == i)
+        na = sum(1 for z in okz if z['ai'] == i)
+        if nofilter or nv > 0:
+            sel_acc.append(i)
+        if nv > 0 and nv < na:
+            mixed = True
+    cut = ZJ1 + 1 if (nofilter or not mixed) else max([z['r'] for z in vis] or [0])
+    zbal = lambda i: N(acc[i][3]) + sum(z['net'] for z in Z if z['ai'] == i and z['ym'] > 0 and z['r'] <= cut) - \
+        sum(z['net'] for z in Z if z['oi'] == i and z['ym'] > 0 and z['r'] <= cut)
+    E['ZJ2'] = dict(D='全部账户' if nofilter else ('' if not sel_acc else (T(acc[sel_acc[0]][0]) if len(sel_acc) == 1 else
+                                                                             f'{len(sel_acc)}个账户')),
+                    G='' if not sel_acc else sum(zbal(i) for i in sel_acc))
+    E['plists'] = ([T(p[0]) for i, p in sorted(par.items()) if T(p[0]) and T(p[1]) == '客户'],
+                   [T(p[0]) for i, p in sorted(par.items()) if T(p[0]) and T(p[1]) != '客户'])
     # customers (运费结算表)
     yk0 = year * 100 + 1
     JB = {}
@@ -873,9 +935,9 @@ def model(data, view):
     j = view['jsd']
     cname = j.get('H2')
     csel = (pnames.index(T(cname)) + 1 if T(cname) in pnames else -1) if T(cname) else 0
-    jco = j.get('E3')
+    jco = j.get('Q4')
     jcos = (conames.index(T(jco)) + 1 if T(jco) in conames else -1) if T(jco) else 0
-    jp = j.get('B3')
+    jp = j.get('Q3')
     jps = (vplates.index(T(jp)) + 1 if T(jp) in vplates else -1) if T(jp) else 0
     st_ = j['B2'].date() if 'B2' in j else dt.date(year, month, 1)
     en_ = j['E2'].date() if 'E2' in j else (dt.date(year + (month == 12), month % 12 + 1, 1) - dt.timedelta(days=1))
@@ -900,7 +962,7 @@ def model(data, view):
             cof_ = m['companies'][c_ - 1]
             carrier = T(cof_[1]) or T(cof_[0])
     E['JSD'] = dict(lines=lines[:150], total=len(lines), miss=miss, opening=opening, period=period, got=got_,
-                    owe=opening + period - got_, carrier=carrier, cname=T(cname), jps=jps, h3=N(j.get('H3')), j3=N(j.get('J3')))
+                    owe=opening + period - got_, carrier=carrier, cname=T(cname), jps=jps, h3=N(j.get('Q5')), j3=N(j.get('Q6')))
     # ---- 应付对账单
     yv = view['yfd']
     sname = yv.get('B2')
@@ -981,10 +1043,20 @@ def check_entry(wb, E, tag):
     for i, a in E['A'].items():
         got = jc[f'{ZHc["now"]}{ZH0 + i - 1}'].value
         ok(same(got, a), f'{tag} 账户{i} 余额', got, a)
+    # dropdown lists (基础资料, hidden): customers, then everything that isn't a customer
+    for key, lst in zip(('cus_list', 'sup_list'), E['plists']):
+        for k in range(DW1 - DW0 + 1):
+            w = lst[k] if k < len(lst) else ''
+            got = jc[f'{JHc[key]}{DW0 + k}'].value
+            ok(same(got, w), f'{tag} 下拉清单 {key} {k + 1}', got, w)
 
 
 def check_reports(wb, E, tag, view):
     rows = reportwl.ROWS
+    zj = wb[ZJ]
+    for c, k in ((ZJc['acct'], 'D'), (ZJc['bal'], 'G')):
+        got = zj[f'{c}2'].value
+        ok(same(got, E['ZJ2'][k]), f'{tag} 资金台帐第2行 {k}', got, E['ZJ2'][k])
     lr = rows['lr']
     ws = wb[LR]
     labels = [lab for lab, kind, pay in reportwl.LR_ROWS]
@@ -1093,12 +1165,36 @@ def check_reports(wb, E, tag, view):
         for c, w in want.items():
             got = ws[f'{c}{x0 + k}'].value
             ok(same(got, w), f'{tag} 司机工资 {d["name"]} {c}', got, w)
-    g12 = [d for i, d in sorted(E['DG'].items()) if d['flag12']]
-    g0 = rows['gz']['grid0']
-    for k, d in enumerate(g12):
-        for mi in range(12):
-            got = ws.cell(g0 + k, 3 + mi).value
-            ok(same(got, d['wy'][mi]), f'{tag} 司机全年 {d["name"]} {mi + 1}月', got, d['wy'][mi])
+    # 司机工资年度汇总
+    ws = wb[GZN]
+    gn = rows['gn']
+    fm, lm = E['GN_months']
+    shown = lambda k: fm <= k <= lm
+    listed = [d for i, d in sorted(E['GN'].items()) if d['flag']]
+
+    def gn_rows(x0, name, vals, tag2):
+        if name is not None:
+            ok(same(ws[f'A{x0}'].value, name), f'{tag} 年度 {tag2} 名字', ws[f'A{x0}'].value, name)
+        for j, key in enumerate(gn['items']):
+            x = x0 + j
+            disp = []
+            for k in range(1, 13):
+                w = vals[key][k - 1] if shown(k) else ''
+                disp.append(w)
+                got = ws.cell(x, 2 + k).value
+                ok(same(got, w), f'{tag} 年度 {tag2} {key} {k}月', got, w)
+            if key == 'yb':
+                w = disp[min(12, lm) - 1] if lm >= fm else ''
+            else:
+                w = sum(N(z) for z in disp)
+            got = ws[f'O{x}'].value
+            ok(same(got, w), f'{tag} 年度 {tag2} {key} 全年', got, w)
+    tot = {key: [sum(d['v'][key][k] for d in E['GN'].values()) for k in range(12)] for key in gn['items']}
+    gn_rows(gn['tot0'], '合计', tot, '合计')
+    for k, d in enumerate(listed):
+        gn_rows(gn['grid0'] + k * gn['nb'], d['name'], d['v'], d['name'])
+    x = gn['grid0'] + len(listed) * gn['nb']
+    ok(same(ws[f'A{x}'].value, ''), f'{tag} 年度 列完以后空白', ws[f'A{x}'].value, '')
     # 运费结算单
     ws = wb[JSD]
     J = E['JSD']
@@ -1113,27 +1209,23 @@ def check_reports(wb, E, tag, view):
             ok(same(got, w), f'{tag} 结算单 第{k + 1}条 {c}', got, w)
     xt = 7 + n
     tj = sum(y['amt'] for y in J['lines'])
-    ok(same(ws[f'A{xt}'].value, '合计'), f'{tag} 结算单 合计行', ws[f'A{xt}'].value, '合计')
     tg, th = sum(N(y['sn']) for y in J['lines']), sum(N(y['rn']) for y in J['lines'])
-    ok(same(ws[f'G{xt}'].value, tg), f'{tag} 结算单 发货合计', ws[f'G{xt}'].value, tg)
-    ok(same(ws[f'H{xt}'].value, th), f'{tag} 结算单 收货合计', ws[f'H{xt}'].value, th)
-    ok(same(ws[f'J{xt}'].value, tj), f'{tag} 结算单 运费合计', ws[f'J{xt}'].value, tj)
-    ok(same(ws[f'C{xt + 2}'].value, cn_upper(tj)), f'{tag} 结算单 大写', ws[f'C{xt + 2}'].value, cn_upper(tj))
-    ok(same(ws[f'B{xt + 4}'].value, J['opening']), f'{tag} 结算单 期初', ws[f'B{xt + 4}'].value, J['opening'])
-    ok(same(ws[f'E{xt + 4}'].value, '' if J['jps'] > 0 else J['got']), f'{tag} 结算单 本期收款', ws[f'E{xt + 4}'].value, J['got'])
-    ok(same(ws[f'J{xt + 4}'].value, J['owe']), f'{tag} 结算单 累计欠款', ws[f'J{xt + 4}'].value, J['owe'])
-    ok(same(ws[f'B{xt + 5}'].value, J['h3']), f'{tag} 结算单 上期开票', ws[f'B{xt + 5}'].value, J['h3'])
-    ok(same(ws[f'J{xt + 5}'].value, J['h3'] + J['j3']), f'{tag} 结算单 累计开票', ws[f'J{xt + 5}'].value, J['h3'] + J['j3'])
-    ok(same(ws[f'A{xt + 7}'].value, '托运单位（签章）：'), f'{tag} 结算单 签章', ws[f'A{xt + 7}'].value, '托运单位（签章）：')
-    ok(same(ws['B5'].value, J['carrier']), f'{tag} 结算单 承运方', ws['B5'].value, J['carrier'])
-    want = (J['cname'] or '全部客户') + f'；共{J["total"]}条'
-    if J['miss']:
-        want += f'（另有{J["miss"]}趟没有运费单价，没列出来，先在录入本补上）'
-    if J['jps'] > 0:
-        want += '（按车牌选的：期初和收款不分车，不算）'
-    ok(same(ws['B4'].value, want), f'{tag} 结算单 托运方', ws['B4'].value, want)
-    ok(same(ws[f'A{xt + 8}'].value, '日期：'), f'{tag} 结算单 日期行', ws[f'A{xt + 8}'].value, '日期：')
-    ok(same(ws[f'A{xt + 9}'].value, ''), f'{tag} 结算单 日期行以后空白', ws[f'A{xt + 9}'].value, '')
+    sign_d = '日期：' + '\u3000' * 6
+    want = {f'C{xt}': f'合计（共{n}条）', f'G{xt}': tg, f'H{xt}': th, f'J{xt}': tj,
+            f'A{xt + 2}': '运费合计（大写）', f'C{xt + 2}': cn_upper(tj),
+            f'A{xt + 4}': '期初累计欠款', f'C{xt + 4}': J['opening'], f'D{xt + 4}': '本期收款金额',
+            f'F{xt + 4}': '' if J['jps'] > 0 else J['got'], f'H{xt + 4}': '累计欠款金额', f'J{xt + 4}': J['owe'],
+            f'A{xt + 5}': '上期开票金额', f'C{xt + 5}': J['h3'], f'D{xt + 5}': '本期开票金额', f'F{xt + 5}': J['j3'],
+            f'H{xt + 5}': '累计开票金额', f'J{xt + 5}': J['h3'] + J['j3'],
+            f'A{xt + 7}': '托运单位（签章）：', f'F{xt + 7}': '承运单位（签章）：', f'A{xt + 8}': sign_d, f'F{xt + 8}': sign_d,
+            f'A{xt + 9}': '', f'C{xt + 9}': '', f'J{xt + 9}': '', f'A{xt + 1}': '', f'C{xt + 3}': '',
+            'B4': J['cname'] or '全部客户', 'B5': J['carrier'],
+            'P9': f'明细共{J["total"]}条' + ('：只列了前150条，请缩短日期范围分批结算' if J['total'] > 150 else ''),
+            'P10': f'另有{J["miss"]}趟没有运费单价（没列出来），先在录入本【运费明细】补上' if J['miss'] else '',
+            'P11': '按车牌选的：期初累计欠款、本期收款不分车，没算' if J['jps'] > 0 else ''}
+    for ref, w in want.items():
+        got = ws[ref].value
+        ok(same(got, w), f'{tag} 结算单 {ref}', got, w)
     # 应付对账单
     ws = wb[YFD]
     Y_ = E['YFD']
@@ -1187,7 +1279,7 @@ def run(recalc, outdir, clean, reuse):
     for n_, view in enumerate(VIEWS):
         path = os.path.join(outdir, f'_testwl_view{n_ + 1}.xlsx')
         if not reuse:
-            info = buildwl.recalc_merged(path, recalc, lambda wb: fill(wb, data), fill_view(view))
+            info = buildwl.recalc_merged(path, recalc, lambda wb: fill(wb, data), fill_view(view, data))
             print(view['name'], 'recalc:', {k: info.get(k) for k in ('status', 'total_errors', 'total_formulas')},
                   info.get('error_summary') or '')
             ok(info.get('total_errors') == 0, f'{view["name"]} 公式错误', info.get('total_errors'), 0)

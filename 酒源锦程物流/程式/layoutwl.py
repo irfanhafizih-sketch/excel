@@ -44,7 +44,7 @@ def cols_of(spec, start=1):
 YS_COLS = [('seq', '序号'), ('date', '日期'), ('plate', '车牌号'), ('driver', '驾驶员'), ('goods', '货物名称'),
            ('sg', '发货毛重'), ('st', '发货皮重'), ('sn', '发货净重'), ('rg', '收货毛重'), ('rt', '收货皮重'), ('rn', '收货净重'),
            ('price', '运费单价'), ('basis', '运费重量'), ('amt', '运费'), ('wage', '司机工资（这一趟）'),
-           ('cus', '客户（单据上的“供应商”）'), ('src', '起点'), ('dst', '终点（酒企名称）'), ('rbr', '回扣单价（元/吨）'),
+           ('cus', '客户'), ('src', '起点'), ('dst', '终点'), ('rbr', '回扣单价（元/吨）'),
            ('rb', '回扣'), ('co', '公司（承运方）'), ('note', '备注'), ('got', '已收（按先后自动分）'), ('due', '未收'),
            ('tip', '问题提示'),
            ('ok', '用'), ('du', '日期值'), ('ym', '年月'), ('rno', '行号'), ('plate_i', '车辆序'), ('vt', '车辆类型'),
@@ -78,12 +78,15 @@ ZJ_COLS = [('seq', '序号'), ('date', '日期'), ('summ', '摘要'), ('acct', '
            ('plate', '车牌号'), ('co', '公司'), ('opp', '对方账户（内部转账）'), ('note', '备注'), ('tip', '问题提示'),
            ('ok', '用'), ('du', '日期值'), ('ym', '年月'), ('rno', '行号'), ('acct_i', '账户序'), ('opp_i', '对方账户序'),
            ('cat_i', '类别序'), ('typ', '类型'), ('pl', '利润表行'), ('cus_i', '客户序'), ('sup_i', '单位序'), ('drv_i', '司机序'),
-           ('plate_i', '车辆序'), ('co_i', '公司序'), ('net', '净收入'), ('wg', '发工资'), ('err', '错')]
+           ('plate_i', '车辆序'), ('co_i', '公司序'), ('net', '净收入'), ('wg', '发工资'), ('err', '错'), ('vis', '看得见（筛选）')]
 ZJc = cols_of(ZJ_COLS)
 ZJ_INPUT = ['date', 'summ', 'acct', 'inc', 'exp', 'cat', 'cus', 'sup', 'drv', 'plate', 'co', 'opp', 'note']
 ZJ_CALC = ['cat', 'co']
 ZJ_HIDDEN = ['ok', 'du', 'ym', 'rno', 'acct_i', 'opp_i', 'cat_i', 'typ', 'pl', 'cus_i', 'sup_i', 'drv_i', 'plate_i', 'co_i', 'net', 'wg',
-             'err']
+             'err', 'vis']
+# 第 2 行「结余」：筛选后看得见的账户的余额（隐藏栏，一个账户一行，从第 4 行起）
+ZJ_ACC = dict(zip(['nvis', 'nall', 'sel', 'bal', 'misc'], _letters(5, len(ZJ_COLS) + 1)))
+ZJ_MISC = dict(lastvis=R0, nofilter=R0 + 1, mixed=R0 + 2, cut=R0 + 3)      # rows of the 'misc' column
 
 # 收支类别的类型（决定这一行怎么记）
 TYPES = ['收运费', '支付回扣', '付欠款', '司机往来', '费用', '其他收入', '往来', '内部转账']
@@ -152,7 +155,8 @@ ZH_TYPES = ['银行', '微信', '现金', '个人代付']
 LB0, LB1 = J0, J0 + 79                         # 收支类别 80
 LBc = _block(['name', 'type', 'pl', 'note', 'tip'])
 # hidden helper lists right of the blocks (dropdowns): 计薪方式／运费重量…; misc cells
-JHc = dict(zip(['pl_list', 'misc'], _letters(2, _next[0])))
+JHc = dict(zip(['pl_list', 'misc', 'cus_n', 'cus_list', 'sup_n', 'sup_list'], _letters(6, _next[0])))
+# cus_n／sup_n：客户、非客户（供应商、其他）的累计个数；cus_list／sup_list：排好的名称（下拉清单 L_客户、L_供应商，新加的单位自动出现）
 # misc: 5 开账日, 6 最后一趟的日期, 7 最后记录日
 
 # 利润表的行（资金台帐费用、其他收入类别选「利润表项目」；司机费用各栏固定对到这些行）

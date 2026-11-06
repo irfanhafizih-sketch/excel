@@ -4,14 +4,14 @@ together when 首页 picks 锦程物流), 司机工资汇总 (按趟 or 保底+�
 ext=True reads the entry book through an external link ('[1]表名'!), ext=False reads local sheets (merged copy)."""
 from openpyxl.workbook.defined_name import DefinedName
 from openpyxl.worksheet.datavalidation import DataValidation
-from openpyxl.styles import Font, Alignment
+from openpyxl.styles import Font, Alignment, Border, Side
 from rbasewl import *
 from layoutwl import _letters
 import ledgerwl
 import guidewl
 
 TABS = {HOME: TAB_NAVY, JSD: TAB_PURPLE, JSB: TAB_PURPLE, YFD: TAB_PURPLE, YH: TAB_GREEN, DC: TAB_GREEN, GZH: TAB_GREEN,
-        LR: TAB_BLUE, NR: TAB_BLUE, RSM: TAB_GRAY}
+        GZN: TAB_GREEN, LR: TAB_BLUE, NR: TAB_BLUE, RSM: TAB_GRAY}
 F_SONG = Font(name='宋体', size=11)
 F_SONG_B = Font(name='宋体', size=11, bold=True)
 F_SONG_T = Font(name='宋体', size=18, bold=True)
@@ -41,6 +41,7 @@ def build_report(wb, ext=True):
     build_yh(s[YH], r)
     build_dc(s[DC], r)
     build_gz(s[GZH], r)
+    build_gn(s[GZN], r)
     build_nr(s[NR], r)
     build_home(s[HOME], r)
     guidewl.report_guide(s[RSM])
@@ -247,45 +248,126 @@ def build_nr(ws, r):
 
 # ===================================================================================== 运费结算单
 JSD_COLS = ['日期', '车牌号', '客户', '起运地', '到达地', '货物名称', '发货数量', '收货数量', '运费单价', '运费合计']
+JSD_W = dict(zip('ABCDEFGHIJ', [16, 11, 28, 12, 12, 18, 12, 12, 10, 14]))
+JSD_AL = dict(zip('ABCDEFGHIJ', ['center'] * 6 + ['right'] * 4))
+# her original 运费结算单 (原版 2026-11-04): colours, fonts, borders
+J_NAVY, J_BLUE, J_LBL, J_VAL, J_ZEBRA, J_LINE, J_AMT = 'FF1F4E79', 'FF4472C4', 'FFD9E2F3', 'FFFFF2CC', 'FFF2F7FD', 'FFB4C6E7', 'FF417FF9'
+J_SIDE = Side(style='thin', color=J_LINE)
+J_BOX = Border(left=J_SIDE, right=J_SIDE, top=J_SIDE, bottom=J_SIDE)
+JF = Font(name=FONT, size=10)
+JF_LBL = Font(name=FONT, size=10, bold=True, color=J_NAVY)
+JF_WHITE = Font(name=FONT, size=10, color='FFFFFFFF')
+JF_HEAD = Font(name=FONT, size=10, bold=True, color='FFFFFFFF')
+J_MONEY = '#,##0.00;-#,##0.00;0.00'
+J_QTY = '#,##0.0000;-#,##0.0000;""'
+J_PRICE = '#,##0.00;-#,##0.00;""'
+PAD = '　'                                    # 全形空格：「日期：」补到跟「托运单位（签章）：」一样长，看起来靠左
+SIGN_L, SIGN_R, SIGN_D = '托运单位（签章）：', '承运单位（签章）：', '日期：' + PAD * 6
+JSD_IN = dict(plate='Q3', co='Q4', inv0='Q5', inv1='Q6')       # 选填（右边，不印出来）
+# the totals block that follows the last line: kind (column K) -> blocks (first col, last col, fill, font)
+J_BLOCKS = {
+    2: [('A', 'F', J_VAL, None), ('G', 'G', J_VAL, None), ('H', 'H', J_VAL, None), ('I', 'I', J_VAL, None), ('J', 'J', J_VAL, 'black')],
+    3: [('A', 'B', J_LBL, 'label'), ('C', 'J', J_VAL, None)],
+    4: [('A', 'A', J_LBL, 'label'), ('B', 'C', J_VAL, None), ('D', 'D', J_LBL, 'label'), ('E', 'G', J_VAL, None),
+        ('H', 'H', J_LBL, 'label'), ('I', 'J', J_VAL, 'black')],
+    6: [('A', 'E', None, 'bold'), ('F', 'J', None, 'bold')],
+}
+J_BLOCKS[5] = J_BLOCKS[4]
+J_BLOCKS[7] = J_BLOCKS[6]
+
+
+def jsd_cell(ws, ref, value=None, fill_=None, font=None, al='center', fmt=None, border=True):
+    c = ws[ref]
+    if value is not None:
+        c.value = value
+    c.font = font or JF
+    if fill_:
+        c.fill = fill(fill_)
+    c.alignment = Alignment(horizontal=al, vertical='center', shrink_to_fit=True)
+    if border:
+        c.border = J_BOX
+    if fmt:
+        c.number_format = fmt
+    return c
+
+
+def jsd_merged(ws, rng_, value=None, fill_=None, font=None, al='center', fmt=None):
+    """merged cell: every cell of the range gets the border (and fill), the value sits in the first one"""
+    ws.merge_cells(rng_)
+    first = rng_.split(':')[0]
+    for row in ws[rng_]:
+        for c in row:
+            jsd_cell(ws, c.coordinate, value if c.coordinate == first else None, fill_, font, al, fmt)
+    return ws[first]
+
+
+def jsd_formats(ws, x0, x1):
+    """borders and fills of the lines and of the totals block (conditional formatting on the kind in column K): a block of
+    several cells only has its outer border, so it looks like one merged cell (the block moves with the last line, so it can't be
+    merged). The rules don't overlap (one kind per row), LibreOffice and WPS show them the same way."""
+    K = f'$K{x0}'
+    rng_ = lambda cols: ' '.join(f'{c}{x0}:{c}{x1}' for c in cols)
+    fonts = {None: None, 'label': Font(color=J_NAVY), 'black': Font(color='FF000000'), 'bold': Font(bold=True)}
+    cols = 'ABCDEFGHIJ'
+    ws.conditional_formatting.add(rng_(cols), FormulaRule(formula=[f'AND({K}=1,MOD(ROW(),2)=0)'], border=J_BOX, fill=fill(J_ZEBRA)))
+    ws.conditional_formatting.add(rng_(cols), FormulaRule(formula=[f'AND({K}=1,MOD(ROW(),2)=1)'], border=J_BOX))
+    done = set()
+    for kind, blocks in J_BLOCKS.items():
+        key = id(blocks)
+        if key in done:
+            continue
+        done.add(key)
+        kinds = [k for k, b in J_BLOCKS.items() if b is blocks]
+        cond = f'{K}={kinds[0]}' if len(kinds) == 1 else 'OR(' + ','.join(f'{K}={k}' for k in kinds) + ')'
+        groups = {}
+        for c1, c2, fl, fo in blocks:
+            for c in cols[cols.index(c1):cols.index(c2) + 1]:
+                sides = 'tb' + ('l' if c == c1 else '') + ('r' if c == c2 else '')
+                groups.setdefault((sides, fl, fo), []).append(c)
+        for (sides, fl, fo), cs in groups.items():
+            b = Border(left=J_SIDE if 'l' in sides else None, right=J_SIDE if 'r' in sides else None, top=J_SIDE, bottom=J_SIDE)
+            ws.conditional_formatting.add(rng_(cs), FormulaRule(formula=[cond], border=b, fill=fill(fl) if fl else None, font=fonts[fo]))
 
 
 def build_jsd(ws, r):
+    """her original 运费结算单 (screenshot): title, dates and customer, 托运方 (name only), 承运方, the lines, then 合计, 大写,
+    欠款, 开票 and 签章 right under the last line. 车牌、公司、开票金额 and the hints are on the right (not printed)."""
     ys, zj = r.ys, r.zj
     ws.sheet_view.showGridLines = False
-    widths(ws, dict(zip('ABCDEFGHIJ', [16, 12, 26, 15, 12, 10, 12, 10, 9, 13])))
-    ws.merge_cells('A1:J1')
-    c = ws['A1']
-    c.value = '运费结算单'
-    c.font, c.alignment = F_SONG_T, A_HEAD
-    ws.row_dimensions[1].height = 34
-    for cc, t in [('A2', '开始日期'), ('D2', '结束日期'), ('G2', '客户'), ('A3', '车牌号'), ('D3', '公司（承运方）'),
-                  ('G3', '上期开票金额'), ('I3', '本期开票金额')]:
-        ws[cc] = t
-        ws[cc].font = F_SONG_B
-    inp(ws, 2, 'B', None, YMD)
-    inp(ws, 2, 'E', None, YMD)
-    ws.merge_cells('H2:J2')
-    inp(ws, 2, 'H')
-    inp(ws, 3, 'B')
-    inp(ws, 3, 'E')
-    inp(ws, 3, 'H', None, NUM2)
-    inp(ws, 3, 'J', None, NUM2)
-    for x, lab in ((4, '托运方'), (5, '承运方')):
-        ws[f'A{x}'] = lab
-        ws[f'A{x}'].font = F_SONG_B
-        ws.merge_cells(f'B{x}:J{x}')
-        ws[f'B{x}'].font = F_SONG
-    for i, h in enumerate(JSD_COLS):
-        cc = ws.cell(6, 1 + i, h)
-        cc.font, cc.alignment, cc.border = F_SONG_B, A_HEAD, BORDER
-    ws.row_dimensions[6].height = 22
+    widths(ws, JSD_W)
     S = f"'{JSD}'!"
+    # ---- header
+    jsd_merged(ws, 'A1:J1', '运费结算单', J_NAVY, Font(name=FONT, size=16, bold=True, color='FFFFFFFF'))
+    ws.row_dimensions[1].height = 32
+    for ref, lab in (('A2', '开始日期'), ('D2', '结束日期'), ('G2', '客户')):
+        jsd_cell(ws, ref, lab, J_LBL, JF_LBL)
+    jsd_merged(ws, 'B2:C2', None, J_VAL, JF, fmt=YMD)
+    jsd_merged(ws, 'E2:F2', None, J_VAL, JF, fmt=YMD)
+    jsd_merged(ws, 'H2:J2', None, J_VAL, Font(name=FONT, size=10, bold=True))
+    for x, lab in ((4, '托运方'), (5, '承运方')):
+        jsd_cell(ws, f'A{x}', lab, J_BLUE, JF_WHITE)
+        jsd_merged(ws, f'B{x}:J{x}', None, 'FFFFFFFF', JF, al='left')
+    for i, h in enumerate(JSD_COLS):
+        jsd_cell(ws, f'{CL(1 + i)}6', h, J_BLUE, JF_HEAD)
+    for x, h in ((2, 22), (3, 18), (4, 22), (5, 22), (6, 24)):
+        ws.row_dimensions[x].height = h
+    # ---- 选填 and hints (right of the hidden helper columns, outside the print area)
+    widths(ws, {'P': 14, 'Q': 20, 'R': 44})
+    jsd_merged(ws, 'P2:R2', '选填（右边这几格和下面的提示都不印出来）', J_LBL, JF_LBL)
+    for ref, lab, note_, fmt in (('3', '车牌号', '空着＝全部车（按车牌选的，期初欠款、本期收款不分车，不算）', None),
+                                 ('4', '公司（承运方）', '空着＝全部；锦程两台车合在一起出单就选锦程物流', None),
+                                 ('5', '上期开票金额', '印在下面「上期开票金额」', J_MONEY),
+                                 ('6', '本期开票金额', '印在下面「本期开票金额」；累计开票＝上期＋本期', J_MONEY)):
+        jsd_cell(ws, f'P{ref}', lab, J_LBL, JF_LBL)
+        jsd_cell(ws, f'Q{ref}', None, J_VAL, JF, fmt=fmt)
+        jsd_cell(ws, f'R{ref}', note_, None, F_NOTE, al='left', border=False)
+    IN = lambda k: f'{S}${JSD_IN[k][0]}${JSD_IN[k][1:]}'
     items = [
         ('结算客户', f'=IF(TRIM({S}$H$2&"")="",0,IFERROR(MATCH({esc(tr(S + "$H$2"))},lb_pn,0),-1))', INT),
         ('结算客户lo', '=IF(结算客户=0,0,结算客户)', INT), ('结算客户hi', '=IF(结算客户=0,99999,结算客户)', INT),
-        ('结算公司', f'=IF(TRIM({S}$E$3&"")="",0,IFERROR(MATCH({esc(tr(S + "$E$3"))},lb_co,0),-1))', INT),
+        ('结算公司', f'=IF(TRIM({IN("co")}&"")="",0,IFERROR(MATCH({esc(tr(IN("co")))},lb_co,0),-1))', INT),
         ('结算公司lo', '=IF(结算公司=0,0,结算公司)', INT), ('结算公司hi', '=IF(结算公司=0,999,结算公司)', INT),
-        ('结算车', f'=IF(TRIM({S}$B$3&"")="",0,IFERROR(MATCH({esc(tr(S + "$B$3"))},lb_vn,0),-1))', INT),
+        ('结算车', f'=IF(TRIM({IN("plate")}&"")="",0,IFERROR(MATCH({esc(tr(IN("plate")))},lb_vn,0),-1))', INT),
         ('结算车lo', '=IF(结算车=0,0,结算车)', INT), ('结算车hi', '=IF(结算车=0,99999,结算车)', INT),
         ('结算起', f'=IF(ISNUMBER({S}$B$2),INT({S}$B$2),月初)', YMD),
         ('结算止', f'=IF(ISNUMBER({S}$E$2),INT({S}$E$2),月末)', YMD),
@@ -293,6 +375,8 @@ def build_jsd(ws, r):
         ('结算行数', f'=MIN({N_JSD},结算总数)', INT),
         ('结算没运费', '=SUM(td_miss)', INT),
         ('结算末行', '=6+结算行数+9', INT),
+        ('结算上期开票', f'=N({IN("inv0")})', NUM2),
+        ('结算本期开票', f'=N({IN("inv1")})', NUM2),
     ]
     hidden_names(ws, items, 'Y', 'Z')
     yc = lambda rng, lo, hi: f'{rng},">="&{lo},{rng},"<="&{hi}'
@@ -310,13 +394,30 @@ def build_jsd(ws, r):
                         'MATCH(SMALL(td_sk,1),td_sk,0))),"")))'), None),
     ]
     hidden_names(ws, more, 'W', 'X')
-    ws['B4'] = (f'=IF(TRIM({S}$H$2&"")="","全部客户",TRIM({S}$H$2&""))&"；共"&结算总数&"条"'
-                f'&IF(结算总数>结算行数,"（只列了前{N_JSD}条，请缩短日期范围分批结算）","")'
-                f'&IF(结算没运费>0,"（另有"&结算没运费&"趟没有运费单价，没列出来，先在录入本补上）","")'
-                f'&IF(结算车>0,"（按车牌选的：期初和收款不分车，不算）","")')
+    ws['B4'] = f'=IF(TRIM({S}$H$2&"")="","全部客户",TRIM({S}$H$2&""))'
     ws['B5'] = '=结算承运方'
+    # ---- hints
+    jsd_merged(ws, 'P8:R8', '提示（不印出来）', J_LBL, JF_LBL)
+    hints = [
+        ('="明细共"&结算总数&"条"&IF(结算总数>结算行数,"：只列了前' + str(N_JSD) + '条，请缩短日期范围分批结算","")', F_PLAIN),
+        ('=IF(结算没运费>0,"另有"&结算没运费&"趟没有运费单价（没列出来），先在录入本【运费明细】补上","")', F_WARN),
+        ('=IF(结算车>0,"按车牌选的：期初累计欠款、本期收款不分车，没算","")', F_WARN),
+        ('=IF(结算客户<0,"客户不在录入本【基础资料】⑥往来单位",IF(结算公司<0,"公司不在【基础资料】②公司",'
+         'IF(结算车<0,"车牌号不在【基础资料】③车辆","")))', F_WARN),
+    ]
+    for j, (f, fo) in enumerate(hints):
+        jsd_merged(ws, f'P{9 + j}:R{9 + j}', f, None, fo, al='left')
+    jsd_merged(ws, 'P14:R17', ('开始、结束日期空着＝首页选的那个月；客户空着＝全部客户。明细最多 ' + str(N_JSD) +
+                                   ' 条，合计、大写、欠款、开票和签章跟在最后一条下面；打印范围自动算到「日期」那一行，只印左边 A～J。'
+                                   '没有运费单价的车次不列出来（上面会提示几趟）。'), FILL_NOTE.fgColor.rgb, F_NOTE, al='left')
+    for row in ws['P14:R17']:
+        for cc in row:
+            cc.alignment = Alignment(horizontal='left', vertical='top', wrap_text=True)
+    # ---- lines and the totals block (kind in K: 1 line, 2 合计, 3 大写, 4 欠款, 5 开票, 6 签章, 7 日期)
     E = lambda k, t: f'INDEX({ys(k)},MAX(1,{t}))'
-    tot_g, tot_h, tot_j = 'SUM($M$7:$M$200)', 'SUM($N$7:$N$200)', 'SUM($O$7:$O$200)'
+    x0, x1 = 7, 6 + N_JSD + 11
+    tot_g, tot_h, tot_j = f'SUM($M${x0}:$M${x1})', f'SUM($N${x0}:$N${x1})', f'SUM($O${x0}:$O${x1})'
+    fmts = {'A': YMD, 'C': J_MONEY, 'F': J_MONEY, 'G': J_QTY, 'H': J_QTY, 'I': J_PRICE, 'J': J_MONEY}
     for k in range(1, N_JSD + 12):
         x = 6 + k
         K, T = f'$K{x}', f'$L{x}'
@@ -326,39 +427,41 @@ def build_jsd(ws, r):
         helper(ws, x, 'M', f'=IF({K}=1,N({E("sn", T)}),0)', '0.00')
         helper(ws, x, 'N', f'=IF({K}=1,N({E("rn", T)}),0)', '0.00')
         helper(ws, x, 'O', f'=IF({K}=1,N({E("amt", T)}),0)', '0.00')
-        # a label can't run on into the next cell (it holds a formula), so every label and value sits in a cell wide enough
+        num_ = lambda key: f'IF(ISNUMBER({E(key, T)}),{E(key, T)},"")'
+        # a value can't run on into the next cell (it holds a formula), so every label and value sits in a cell wide enough
+        ch = lambda *v: f'=CHOOSE({K}+1,"",' + ','.join(v) + ')'
         cells = {
-            'A': f'=CHOOSE({K}+1,"",{E("date", T)},"合计","运费合计（大写金额）","期初累计欠款","上期开票金额","托运单位（签章）：","日期：")',
-            'B': f'=CHOOSE({K}+1,"",{E("plate", T)}&"","","",结算期初,N({S}$H$3),"","")',
-            'C': f'=CHOOSE({K}+1,"",{E("cus", T)}&"","",{upper(tot_j)},"","","","")',
-            'D': f'=CHOOSE({K}+1,"",{E("src", T)}&"","","","本期收款金额","本期开票金额","承运单位（签章）：","日期：")',
-            'E': f'=CHOOSE({K}+1,"",{E("dst", T)}&"","","",IF(结算车>0,"",结算收款),N({S}$J$3),"","")',
-            'F': f'=IF({K}=1,{E("goods", T)}&"","")',
-            'G': f'=CHOOSE({K}+1,"",IF(ISNUMBER({E("sn", T)}),{E("sn", T)},""),{tot_g},"","累计欠款金额","累计开票金额","","")',
-            'H': f'=CHOOSE({K}+1,"",IF(ISNUMBER({E("rn", T)}),{E("rn", T)},""),{tot_h},"","","","","")',
-            'I': f'=IF({K}=1,IF(ISNUMBER({E("price", T)}),{E("price", T)},""),"")',
-            'J': f'=CHOOSE({K}+1,"",IF(ISNUMBER({E("amt", T)}),{E("amt", T)},""),{tot_j},"",结算欠款,N({S}$H$3)+N({S}$J$3),"","")',
+            'A': ch(E('date', T), '""', '"运费合计（大写）"', '"期初累计欠款"', '"上期开票金额"', f'"{SIGN_L}"', f'"{SIGN_D}"'),
+            'B': f'=IF({K}=1,{E("plate", T)}&"","")',
+            'C': ch(f'{E("cus", T)}&""', '"合计（共"&结算行数&"条）"', upper(tot_j), '结算期初', '结算上期开票', '""', '""'),
+            'D': ch(f'{E("src", T)}&""', '""', '""', '"本期收款金额"', '"本期开票金额"', '""', '""'),
+            'E': f'=IF({K}=1,{E("dst", T)}&"","")',
+            'F': ch(f'{E("goods", T)}&""', '""', '""', 'IF(结算车>0,"",结算收款)', '结算本期开票', f'"{SIGN_R}"', f'"{SIGN_D}"'),
+            'G': ch(num_('sn'), tot_g, '""', '""', '""', '""', '""'),
+            'H': ch(num_('rn'), tot_h, '""', '"累计欠款金额"', '"累计开票金额"', '""', '""'),
+            'I': f'=IF({K}=1,{num_("price")},"")',
+            'J': ch(num_('amt'), tot_j, '""', '结算欠款', '结算上期开票+结算本期开票', '""', '""'),
         }
-        fmts = {'A': YMD, 'B': NUM2, 'E': NUM2, 'G': '#,##0.00##', 'H': '#,##0.00##', 'I': '#,##0.00##', 'J': NUM2}
         for cc, f in cells.items():
             cell = ws[f'{cc}{x}']
             cell.value = f
-            cell.font = F_SONG
+            cell.font = Font(name=FONT, size=10, color=J_AMT) if cc == 'J' else JF
+            cell.alignment = Alignment(horizontal=JSD_AL[cc], vertical='center', shrink_to_fit=True)
             if cc in fmts:
                 cell.number_format = fmts[cc]
-            cell.alignment = Alignment(vertical='center', shrink_to_fit=True)
-    ws.conditional_formatting.add(f'A7:J{6 + N_JSD + 11}', FormulaRule(formula=['$K7=1'], border=BORDER))
-    ws.conditional_formatting.add(f'A7:J{6 + N_JSD + 11}', FormulaRule(formula=['$K7=2'], border=BORDER, font=Font(bold=True)))
+        ws.row_dimensions[x].height = 20
+    jsd_formats(ws, x0, x1)
     for cc in 'KLMNO':
         ws.column_dimensions[cc].hidden = True
     dv(ws, compact('lb_clist', 'MAX(lb_cfc)'), 'H2')
-    dv(ws, compact('lb_co', f'COUNTIF(lb_co,"?*")'), 'E3')
-    dv(ws, compact('lb_vn', f'COUNTIF(lb_vn,"?*")'), 'B3')
-    landscape(ws, portrait=True)
+    dv(ws, compact('lb_co', f'COUNTIF(lb_co,"?*")'), JSD_IN['co'])
+    dv(ws, compact('lb_vn', f'COUNTIF(lb_vn,"?*")'), JSD_IN['plate'])
+    ws.freeze_panes = 'A7'
+    landscape(ws)
     ws.print_title_rows = '6:6'
     t = ws.title
-    PRINT[t] = f"'{t}'!$A$1:INDEX('{t}'!$J$1:$J${6 + N_JSD + 12},结算末行)"
-    ROWS['jsd'] = dict(line0=7)
+    PRINT[t] = f"'{t}'!$A$1:INDEX('{t}'!$J$1:$J${x1 + 1},结算末行)"
+    ROWS['jsd'] = dict(line0=7, inputs=JSD_IN)
 
 
 # ===================================================================================== 运费结算表（每个客户）
@@ -599,7 +702,7 @@ def build_gz(ws, r):
     listing_head(ws, last, '=公司名&" · 司机工资汇总（"&期间&"）"',
                  '工资：按趟＝运费明细这个月每一趟的司机工资加起来；保底+超趟＝保底工资＋超出保底趟数的趟数×每趟补贴（在【基础资料】④驾驶员或【工资子表】设）；'
                  '再加【工资子表】的其他加减；个税按①设置的起征点估算。司机往来：月末欠款＝月初欠款＋预支（含发工资）－报销（司机费用里他垫付的）－实发工资，'
-                 '正数＝司机欠公司，负数＝公司欠司机；超过额度红色、接近额度橙色。司机不分公司。',
+                 '正数＝司机欠公司，负数＝公司欠司机；超过额度红色、接近额度橙色。司机不分公司。全年 1～12 月的看【司机工资年度汇总】。',
                  '="月份："&期间&"（在【首页】改）"', note_h=52)
     bao = lambda i: f'IF(INDEX(lb_d_method,{i})="保底+超趟",'
     cols = [('A', '序号', 5, INT, 'K', False), ('B', '驾驶员', 9, None, 'dname', False),
@@ -620,29 +723,97 @@ def build_gz(ws, r):
     l1 = list_rows(ws, cols, 'lb_dfc', 'lb_', l0, N_LIST_D, 'U', 6)
     ws.conditional_formatting.add(f'S{l0}:S{l1}', FormulaRule(formula=[f'$S{l0}="超过额度"'], fill=BAD_FILL, font=BAD_FONT))
     ws.conditional_formatting.add(f'S{l0}:S{l1}', FormulaRule(formula=[f'$S{l0}="接近额度"'], fill=FILL_REMIND, font=FONT_REMIND))
-    b0 = l1 + 3
-    section(ws, b0 - 1, '="全年每个月的实发工资（"&选年&"年）"')
-    heads(ws, b0, 'A', ['序号', '驾驶员'] + [f'{m}月' for m in range(1, 13)] + ['全年'], height=22)
-    g0 = b0 + 2
-    g1 = g0 + N_LIST_D - 1
-    total(ws, b0 + 1, 'A')
-    total(ws, b0 + 1, 'B', '合计')
-    for m in range(1, 14):
-        c = CL(2 + m)
-        total(ws, b0 + 1, c, f'=SUM({c}{g0}:{c}{g1})', NUM2)
-    for k in range(1, N_LIST_D + 1):
-        x = g0 + k - 1
-        helper(ws, x, 'U', f'=IFERROR(MATCH({k},lb_df12c,0),0)', INT)
-        i = f'$U{x}'
-        nob(plain(ws, x, 'A', f'=IF({i}=0,"",{k})', INT))
-        nob(plain(ws, x, 'B', f'=IF({i}=0,"",INDEX(lb_dname,{i}))'))
-        for m in range(1, 13):
-            nob(plain(ws, x, CL(2 + m), f'=IF({i}=0,"",INDEX(lb_dw{m},{i}))', NUM2))
-        nob(plain(ws, x, 'O', f'=IF({i}=0,"",SUM(C{x}:N{x}))', NUM2))
-    lined(ws, f'A{g0}:O{g1}', f'$U{g0}>0')
     ws.freeze_panes = 'C7'
     landscape(ws)
-    ROWS['gz'] = dict(list0=l0, grid0=g0, tot=6)
+    ROWS['gz'] = dict(list0=l0, tot=6)
+
+
+# ===================================================================================== 司机工资年度汇总
+GN_ITEMS = [('趟数', 'yn', INT), ('应发工资（含保底、超趟、加减）', 'yg', NUM2), ('个税', 'yt', NUM2), ('实发工资', 'dw', NUM2),
+            ('预支（含发工资）', 'ya', NUM2), ('报销（司机垫付的）', 'yr', NUM2), ('月末欠款（正＝欠公司）', 'yb', NUM2)]
+GN_BAL = 'yb'          # the balance row: 全年 shows the last month's balance, not a sum
+
+
+def build_gn(ws, r):
+    """司机工资年度汇总: 选年 1～12 月 on one page — a 合计 block, then one block per driver (only drivers with numbers this year),
+    rows = 趟数、应发、个税、实发、预支、报销、月末欠款; months before 开账 or after the last record are blank."""
+    last = 'O'
+    nb = len(GN_ITEMS)
+    title(ws, '=公司名&" · 司机工资年度汇总（"&选年&"年）"', last)
+    note(ws, '每个司机一块，1～12 月每个月的趟数、应发工资（按趟，或保底＋超趟，加上【工资子表】的其他加减）、个税、实发工资，'
+             '和司机往来：预支（含发工资）、报销（司机费用里他垫付的）、月末欠款（正数＝司机欠公司，负数＝公司欠司机）。口径跟【司机工资汇总】一样；'
+             '年份在【首页】改，开账以前、最后记录以后的月份空着；全年＝加起来（月末欠款是最后一个月的）。只列今年有数的司机。', last, height=44)
+    c = ws['A3']
+    c.value = '="年份："&选年&"年（在【首页】改）；列了"&MAX(lb_yfc)&"个司机"'
+    c.font = F_SECTION
+    heads(ws, 4, 'A', ['驾驶员', '项目'] + [f'{m}月' for m in range(1, 13)] + ['全年'], height=24)
+    widths(ws, {'A': 10, 'B': 24, **{CL(2 + m): 10 for m in range(1, 13)}, 'O': 12})
+    S = f"'{ws.title}'!"
+    hidden_names(ws, [('工资首月', '=IF(选年>YEAR(开账),1,IF(选年=YEAR(开账),MONTH(开账),13))', INT),
+                      ('工资末月', '=IF(选年<YEAR(参照日),12,IF(选年=YEAR(参照日),MONTH(参照日),0))', INT),
+                      ('工资年块数', '=MAX(lb_yfc)', INT)], 'U', 'V')
+    out = lambda m: f'OR({m}<工资首月,{m}>工资末月)'
+
+    def block(x0, label_f, val):
+        """one block of nb rows from x0: label_f = formula of the name cell; val(key, m) = formula of a month's value"""
+        ws.merge_cells(f'A{x0}:A{x0 + nb - 1}')
+        c = ws[f'A{x0}']
+        c.value = label_f
+        c.font, c.alignment = F_TOTAL, Alignment(horizontal='center', vertical='center', wrap_text=True)
+        for j, (lab, key, fm) in enumerate(GN_ITEMS):
+            x = x0 + j
+            yield x, j, lab, key, fm
+
+    # 合计
+    x0 = 5
+    for x, j, lab, key, fm in block(x0, '合计', None):
+        total(ws, x, 'B', lab)
+        for m in range(1, 13):
+            total(ws, x, CL(2 + m), f'=IF({out(m)},"",SUM(lb_{key}{m}))', fm)
+        if key == GN_BAL:
+            total(ws, x, 'O', f'=IF(工资末月<工资首月,"",INDEX(C{x}:N{x},MIN(12,工资末月)))', fm)
+        else:
+            total(ws, x, 'O', f'=SUM(C{x}:N{x})', fm)
+    for x in range(x0, x0 + nb):
+        ws[f'A{x}'].fill, ws[f'A{x}'].border = FILL_TOTAL, BORDER
+    # one block per listed driver
+    g0 = x0 + nb
+    for k in range(1, N_LIST_D + 1):
+        b0 = g0 + (k - 1) * nb
+        i = f'$S${b0}'
+        helper(ws, b0, 'S', f'=IFERROR(MATCH({k},lb_yfc,0),0)', INT)
+        for x, j, lab, key, fm in block(b0, f'=IF({i}=0,"",INDEX(lb_dname,{i}))', None):
+            helper(ws, x, 'T', k, INT)
+            if j:
+                helper(ws, x, 'S', f'={i}', INT)
+            nob(plain(ws, x, 'B', f'=IF({i}=0,"",{json_str(lab)})'))
+            for m in range(1, 13):
+                nob(plain(ws, x, CL(2 + m), f'=IF(OR({i}=0,{out(m)}),"",INDEX(lb_{key}{m},{i}))', fm))
+            if key == GN_BAL:
+                f = f'=IF(OR({i}=0,工资末月<工资首月),"",INDEX(C{x}:N{x},MIN(12,工资末月)))'
+            else:
+                f = f'=IF({i}=0,"",SUM(C{x}:N{x}))'
+            nob(plain(ws, x, 'O', f, fm))
+            if key in ('dw', GN_BAL):
+                for cc in ['B'] + [CL(2 + m) for m in range(1, 14)]:
+                    ws[f'{cc}{x}'].font = F_TOTAL
+        ws[f'A{b0}'].font = F_TOTAL
+    x1 = g0 + N_LIST_D * nb - 1
+    rng_ = f'A{g0}:O{x1}'
+    ws.conditional_formatting.add(rng_, FormulaRule(formula=[f'AND($S{g0}>0,MOD($T{g0},2)=0)'], border=BORDER, fill=fill('FFF2F7FD')))
+    ws.conditional_formatting.add(rng_, FormulaRule(formula=[f'AND($S{g0}>0,MOD($T{g0},2)=1)'], border=BORDER))
+    for cc in 'ST':
+        ws.column_dimensions[cc].hidden = True
+    ws.freeze_panes = 'C5'
+    landscape(ws)
+    ws.print_title_rows = '4:4'
+    t = ws.title
+    PRINT[t] = f"'{t}'!$A$1:INDEX('{t}'!$O$1:$O${x1 + 1},{g0 - 1}+工资年块数*{nb})"
+    ROWS['gn'] = dict(tot0=x0, grid0=g0, nb=nb, items=[k for _, k, _ in GN_ITEMS])
+
+
+def json_str(t):
+    return '"' + t.replace('"', '""') + '"'
 
 
 # ===================================================================================== 首页
