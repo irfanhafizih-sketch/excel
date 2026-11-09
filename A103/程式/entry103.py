@@ -301,7 +301,7 @@ def _jc(ws):
             (f'{UNc["idx"]}{rr}=0', '结算单位不在【供应商】表'),
         ]))
         if k == 'fuel':
-            t = f'=SUMIFS({ys("ecost")},{ys("t")},1,{ys("ok")},1,{ys("date_u")},"<="&截止)'
+            t = f'=SUMIFS({ys("ecost")},{ys("t")},"<>2",{ys("ok")},1,{ys("date_u")},"<="&截止)'
         elif k == 'elec':
             t = f'=SUMIFS({ys("ecost")},{ys("t")},2,{ys("ok")},1,{ys("date_u")},"<="&截止)'
         elif k in ('toll', 'pay', 'load', 'info'):
@@ -329,7 +329,7 @@ def _jc(ws):
         ok_m = f'SUMPRODUCT(ISNUMBER(FIND(","&ROW($1:$12)&",",{pk}))*1)=LEN({pk})-LEN(SUBSTITUTE({pk},",",""))-1'
         auto(ws, i, HWc['tip'], codechain([
             (wild(a), WILD_MSG),
-            (f'COUNTIF(${HWc["name"]}${HW0}:${HWc["name"]}${HW1},{esc(a)})>1', '货物重复（只认第一个）'),
+            (f'COUNTIF(${HWc["name"]}${HW0}:{HWc["name"]}{i},{esc(a)})>1', '货物重复（只认第一个）'),
             (f'AND({pk}<>"",NOT({ok_m}))', '旺季月份写成 1,2,3,10 这样（1～12，用逗号隔开）'),
             (f'{pk}=""', '注意：没填旺季月份（保本分析的「旺季实际」算不出来）'),
         ], empty_if=f'{a}=""'))
@@ -347,7 +347,7 @@ def _jc(ws):
                                 f'-SUMIFS({zj("net")},{zj("peer_i")},{j},{zj("date_u")},"<="&截止),2))', MONEY)
         auto(ws, i, ACCc['tip'], codechain([
             (wild(a), WILD_MSG),
-            (f'COUNTIF(${ACCc["name"]}${ACC0}:${ACCc["name"]}${ACC1},{esc(a)})>1', '账户名称重复（台帐只算在第一个）'),
+            (f'COUNTIF(${ACCc["name"]}${ACC0}:{ACCc["name"]}{i},{esc(a)})>1', '账户名称重复（台帐只算在第一个）'),
             (notnum(f'{ACCc["open"]}{i}'), '期初余额要填数字'),
             (f'{ACCc["type"]}{i}=""', '注意：类型没选'),
         ], empty_if=f'{a}=""'))
@@ -394,7 +394,7 @@ def _jc(ws):
         helper(ws, i, CATc['pc'], f'={chain(tr(CATc["pl"] + str(i)), PL_ITEMS)}', INT)
         auto(ws, i, CATc['tip'], codechain([
             (wild(a), WILD_MSG),
-            (f'COUNTIF(${CATc["name"]}${CAT0}:${CATc["name"]}${CAT1},{esc(a)})>1', '类别重复（只认第一个）'),
+            (f'COUNTIF(${CATc["name"]}${CAT0}:{CATc["name"]}{i},{esc(a)})>1', '类别重复（只认第一个）'),
             (f'{tc}=0', '类型要选（收运费、付供应商款、费用、其他收入、借款、股东投入、分红、内部转账、往来、卖车收款）'),
             (f'AND({tr(CATc["pl"] + str(i))}<>"",{pc}=0)', '损益表项目从下拉选'),
             (f'AND(OR({tc}=3,{tc}=4),{pc}=0)', '费用、其他收入类要选损益表项目'),
@@ -662,7 +662,7 @@ def _ys(ws):
             (f'AND({t}=3,N({c("ecost")})<>0)', '注意：外协车的油费、电费一般是车主出的'),
             (f'AND({t}<3,N({c("outs")})<>0)', '注意：自己的车填了外协运费'),
             (f'TRIM(INDEX(线路状态,MAX(1,{ri}))&"")="停用"', '注意：这条线路已经停用了'),
-            (f'AND(N({trips})>0,{cap}>0,N({c("tons")})/N({trips})>{cap}*1.3)', '注意：每趟吨数比标准载重多三成以上，看看吨数、趟数'),
+            (f'AND(N({trips})>0,{cap}>0,IF(N({trips})>0,N({c("tons")})/N({trips}),0)>{cap}*1.3)', '注意：每趟吨数比标准载重多三成以上，看看吨数、趟数'),
         ], empty_if=(f'AND({tr(c("date"))}="",{tr(c("route"))}="",{tr(c("vt"))}="",{tr(trips)}="",{tr(c("tons"))}="",'
                      f'{tr(c("outs"))}="")'))
         f['err'] = err_flag(c('tip'))
@@ -832,7 +832,7 @@ def _kh(ws):
         }
         f['tip'] = codechain([
             (wild(n), WILD_MSG),
-            (f'COUNTIF(${C["name"]}${R0}:${C["name"]}${KH1},{esc(n)})>1', '名称重复（只认第一个）'),
+            (f'COUNTIF(${C["name"]}${R0}:{C["name"]}{r},{esc(n)})>1', '名称重复（只认第一个）'),
             (notnum(c('term'), c('open')), NUM_MSG),
         ], empty_if=f'{n}=""')
         put(ws, r, C, f, KH_HIDDEN, {'bal': MONEY, 'od': MONEY})
@@ -877,7 +877,7 @@ def _gy(ws):
         }
         f['tip'] = codechain([
             (wild(n), WILD_MSG),
-            (f'COUNTIF(${C["name"]}${R0}:${C["name"]}${GY1},{esc(n)})>1', '名称重复（只认第一个）'),
+            (f'COUNTIF(${C["name"]}${R0}:{C["name"]}{r},{esc(n)})>1', '名称重复（只认第一个）'),
             (f'AND({tr(c("type"))}<>"",{c("type_i")}=0)', '类型从下拉选'),
             (notnum(c('open')), NUM_MSG),
             (f'{tr(c("type"))}=""', '注意：没选类型（资产负债表按类型放：员工工资＝应付职工薪酬、融资租赁＝长期应付款）'),

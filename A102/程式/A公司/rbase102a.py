@@ -22,6 +22,7 @@ TON = '#,##0.00;[Red]-#,##0.00;"-"'
 PRICE = '#,##0.00##;[Red]-#,##0.00##;"-"'
 RATIO = '#,##0.000;[Red]-#,##0.000;"-"'
 RATE = '0%'
+PCT2 = '0.00%'
 KC_IDX = [ELEM.index(e) + 1 for e in KC_ELEMS]           # 成本要素 that can have a 月末库存
 
 NAMES = {}

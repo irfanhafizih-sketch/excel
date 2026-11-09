@@ -9,6 +9,7 @@ from rbase101 import *
 from calc101 import accd
 
 LOWER = 0.00005
+GEN = "General"
 
 
 # ===================================================================================== 动账源
@@ -158,6 +159,13 @@ def build_ls(ws, r):
     nm('ls_tip', loc(LS, V['tip'], D0, D0 + NL - 1))
     ws.auto_filter.ref = f'A{D0 - 1}:Q{D0 + NL - 1}'
     ws.print_title_rows = f'{D0 - 1}:{D0 - 1}'
+    helper(ws, 2, C['dr'], f'={D0 - 1}+MAX(1,MIN(动账数,{NL}))', INT)        # last row to print
+    PRINT[LS] = f"'{LS}'!$A$1:INDEX('{LS}'!$Q$1:$Q${D0 + NL - 1},'{LS}'!${C['dr']}$2)"
+    ws.page_setup.orientation = 'landscape'
+    ws.page_setup.paperSize = ws.PAPERSIZE_A4
+    ws.page_setup.fitToWidth = 1
+    ws.page_setup.fitToHeight = 0
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
     ROWS['ls_first'] = D0
 
 
@@ -237,13 +245,13 @@ WDc = cols_of(WD_COLS)
 
 def build_wd(ws, r):
     C = WDc
-    ws['A1'] = '仓库底稿（隐藏）：每个商品每个仓库一行，截止日的数量（期初＋采购－销售＋调整，调拨两边都算）；金额＝数量×这个商品截止日的平均成本'
+    ws['A1'] = '仓库底稿（隐藏）：每个仓库每个商品一行，截止日的数量（期初＋采购－销售＋调整，调拨两边都算）；金额＝数量×这个商品截止日的平均成本'
     for k, h in WD_COLS:
         head(ws, 5, C[k], h, helper=True)
     rr = D0
     upto = '"<="&止日'
-    for i in range(1, N_SP + 1):
-        for w in range(1, N_WH + 1):
+    for w in range(1, N_WH + 1):                 # warehouse first: the list on 仓库库存 comes warehouse by warehouse
+        for i in range(1, N_SP + 1):
             c = lambda k: f'{C[k]}{rr}'
             mv = lambda x, wk='wh_i': f'{x("prod_i")},{i},{x(wk)},{w},{x("mv")},1,{x("date_u")},{upto}'
             tzc = lambda wk: f'{r.tz("prod_i")},{i},{r.tz(wk)},{w},{r.tz("ok")},1,{r.tz("date_u")},{upto}'

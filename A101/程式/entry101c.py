@@ -181,7 +181,8 @@ def build_fp(ws, kind):
             f['p_' + k] = f'=IF({c("is_hdr")}=1,{m},{prev})'
         v = lambda k: f'IF({c("p_" + k)}=0,"",INDEX({row(r)},1,{c("p_" + k)}))'
         f.update({
-            'no': f'=IF({c("is_hdr")}=1,"",TRIM(IF({v("no")}&""<>"",{v("no")}&"",{v("code")}&""&{v("no2")}&"")))',
+            'no': (f'=IF({c("is_hdr")}=1,"",IF(TRIM(IF({v("no")}&""<>"",{v("no")}&"",{v("code")}&""&{v("no2")}&""))="","",'
+                   f'"#"&TRIM(IF({v("no")}&""<>"",{v("no")}&"",{v("code")}&""&{v("no2")}&""))))'),
             'other': f'=IF({c("is_hdr")}=1,"",TRIM({v(other)}&""))',
             'amt': f'=IF({c("data")}=0,"",{num(v("amt"))})',
             'tax': f'=IF({c("data")}=0,"",{num(v("tax"))})',

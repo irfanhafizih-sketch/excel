@@ -13,6 +13,17 @@ import entry101b
 import entry101c
 
 
+class CheckedDict(dict):
+    """a dict that refuses to overwrite a key (two defined names with the same name would silently clash)"""
+    def __setitem__(self, k, v):
+        assert k.lower() not in {x.lower() for x in self}, f'name {k} defined twice'
+        super().__setitem__(k, v)
+
+    def update(self, other):
+        for k, v in other.items():
+            self[k] = v
+
+
 # ===================================================================== workbook
 def build_entry():
     MSGS[1:] = []
@@ -38,7 +49,7 @@ def build_entry():
         m.cell(2 + i, 1, t)
     m.column_dimensions['A'].width = 90
     assert len(MSGS) < 399, len(MSGS)
-    names = {'提示': f"{q(MSG)}$A$2:$A$400"}
+    names = CheckedDict({'提示': f"{q(MSG)}$A$2:$A$400"})
     for n_, row in HROW.items():
         names[n_] = f"{q(JC)}${HC}${row}"
     names.update({'仓库': rng(JC, WHc['name'], WH0, WH1), '账户': rng(JC, ACCc['name'], ACC0, ACC1),
@@ -58,6 +69,8 @@ def build_entry():
     names.update({'L_账户': dyn(JC, ACCc['name'], ACC0, ACC1), 'L_类别': dyn(JC, CATc['name'], CAT0, CAT1),
                   'L_仓库': dyn(JC, WHc['name'], WH0, WH1), 'L_商品': dyn(SP, SPc['name'], R0, SP1),
                   'L_客户': dyn(KH, PTc['name'], R0, KH1), 'L_供应商': dyn(GY, PTc['name'], R0, GY1)})
+    low = [k.lower() for k in names]
+    assert len(low) == len(set(low)), 'duplicate name'
     for k, v in names.items():
         wb.defined_names[k] = DefinedName(k, attr_text=v)
     return wb
@@ -322,7 +335,7 @@ def _pt(ws, kind):
             helper(ws, r, C['need_u'], f'=IF({tr(c("need"))}="是",1,0)', INT)
         else:
             helper(ws, r, C['need_u'], f'=IF({tr(c("need"))}="","无票",{tr(c("need"))})', None)
-        helper(ws, r, C['term_u'], f'=IF(AND(ISNUMBER({c("term")}),N({c("term")})>=0),{c("term")},{"客户账期" if kh else "供应商账期"})', INT)
+        helper(ws, r, C['term_u'], f'=IF(AND(ISNUMBER({c("term")}),N({c("term")})>=0),{c("term")},{"客户默认账期" if kh else "供应商默认账期"})', INT)
         helper(ws, r, C['len'], f'=LEN({tr(n)})', INT)
         rr = lambda k: f'${C[k]}${R0}:${C[k]}${r1}'
         nd = tr(c('need'))

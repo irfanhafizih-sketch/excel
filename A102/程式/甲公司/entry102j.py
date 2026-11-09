@@ -122,7 +122,7 @@ def dv(ws, formula1, sqref, warn=False, prompt=None, stop=True):
     return d
 
 
-def list_sheet(ws, spec, cmap, inputs_, hidden, r1, title_text, note_text, widths_, freeze, tab, note_h=64, hdr_h=44, fmts=None):
+def list_sheet(ws, spec, cmap, inputs_, hidden, r1, title_text, note_text, widths_, freeze, tab, note_h=64, hdr_h=58, fmts=None):
     ws.sheet_properties.tabColor = tab
     vis = [k for k, _ in spec if k not in hidden]
     last = cmap[vis[-1]]
@@ -264,7 +264,7 @@ def _jc(ws):
              '收支类别的「类型」决定资金台帐、费用登记怎么算：收付款冲往来单位的货款，往来＝借款、押金（其他应收应付），费用、收入按「利润表项目」进利润表，'
              '增值税冲应交税费，股东＝实收资本，内部转账只在账户之间倒。', 'P', height=78)
     ws.freeze_panes = 'A4'
-    widths(ws, {'A': 46, 'B': 16, 'C': 30, 'D': 14, 'E': 9, 'F': 14, 'G': 18, 'H': 22, 'I': 14, 'J': 28, 'K': 2, 'L': 13, 'M': 10,
+    widths(ws, {'A': 46, 'B': 22, 'C': 30, 'D': 14, 'E': 9, 'F': 14, 'G': 18, 'H': 22, 'I': 14, 'J': 28, 'K': 2, 'L': 13, 'M': 10,
                 'N': 11, 'O': 34, 'P': 30})
     section(ws, 3, '设置', 'A')
     section(ws, 3, '资金账户（最多 20 个）', 'D')
@@ -373,6 +373,18 @@ def _jc(ws):
     tip_rules(ws, CATc['tip'], CAT0, CAT1)
     for c in (HC, CAT_H['ct'], CAT_H['pl_i']):
         ws.column_dimensions[c].hidden = True
+    # row heights: the longest wrapped text of the row (settings label / value, account note, category note)
+    per_line = {'A': 22, 'B': 10, ACCc['note']: 10, CATc['note']: 16}
+    for row in range(5, CAT1 + 1):
+        lines = 1
+        for col_, n in per_line.items():
+            v = ws[f'{col_}{row}'].value
+            if isinstance(v, str) and not v.startswith('='):
+                lines = max(lines, -(-len(v) // n))
+        ws.row_dimensions[row].height = max(16, min(4, lines) * 14 + 2)
+    for col_ in ('B', ACCc['note'], CATc['note']):
+        for row in range(5, CAT1 + 1):
+            ws[f'{col_}{row}'].alignment = A_WRAP
 
 
 # ===================================================================== 往来单位
@@ -384,7 +396,7 @@ def _dw(ws):
                       '空着＝专票（个人＝无票）。税率空着按类型：客户＝【基础资料】的销售税率，运输 9%，个人 0，其他 13%；采购、运费、加工费的税率、票种按这里带出来，'
                       '每一行可以改。账期（月）空着＝默认账期，算逾期用。期初应收／应付＝开账那天的货款余额，期初其他往来＝借款、押金（正＝对方欠我们）。'
                       '右边灰格是记到最后的货款余额（正＝对方欠我们：应收、预付；负＝我们欠对方：应付、预收）。加工厂可以有几个（报表分前 5 个）。',
-                      {'name': 16, 'type': 10, 'full': 28, 'kind': 10, 'rate': 7, 'term': 8, 'open_r': 13, 'open_p': 13, 'open_o': 13,
+                      {'name': 16, 'type': 10, 'full': 28, 'kind': 11, 'rate': 8, 'term': 9, 'open_r': 13, 'open_p': 13, 'open_o': 13,
                        'inv0': 13, 'contact': 10, 'phone': 13, 'note': 24, 'h_bal': 14, 'o_bal': 13, 'ninv': 14, 'tip': 36},
                       'B4', TAB_GRAY, note_h=92, fmts={'open_r': MONEY, 'open_p': MONEY, 'open_o': MONEY, 'inv0': MONEY, 'rate': RATE,
                                                        'term': GEN, 'phone': '@'})
@@ -607,8 +619,8 @@ def _cg(ws):
                       '「运费付给谁」填车队（空着＝矿场包运、跟矿场一起结）、运费单价或直接填运费。入库成本＝金额＋运费，一般计税时专票的税额可以抵扣，'
                       '不算成本。原石进了加工厂的库存（【报表本】按移动加权平均算成本）；欠矿场、车队的钱在资金台帐付（类别：付供应商货款）。'
                       '外购的成品（例如直接买来的机制砂）品种选成品规格，直接进成品库存。不要在中间插行，在下面空行接着填。',
-                      {'date': 16, 'sup': 14, 'pz': 11, 'yard': 11, 'truck': 10, 'no': 11, 'qty': 10, 'price': 9, 'amt': 12, 'kind': 7,
-                       'rate': 7, 'fsup': 12, 'fprice': 8, 'famt': 11, 'fkind': 7, 'note': 16, 'cost': 13, 'ucost': 9, 'tip': 40},
+                      {'date': 16, 'sup': 14, 'pz': 12, 'yard': 12, 'truck': 10, 'no': 11, 'qty': 10, 'price': 9, 'amt': 12, 'kind': 8,
+                       'rate': 7, 'fsup': 12, 'fprice': 9, 'famt': 12, 'fkind': 8, 'note': 16, 'cost': 13, 'ucost': 9, 'tip': 40},
                       'C4', TAB_BLUE, note_h=92, fmts={'date': DATE_CN, 'qty': TON, 'price': MONEY, 'fprice': MONEY, 'truck': '@', 'no': '@'})
     gk_rng = f'${C["gkey"]}${R0}:${C["gkey"]}${CG1}'
     for r in range(R0, CG1 + 1):
@@ -692,10 +704,10 @@ def _cg(ws):
 # ===================================================================== 委外加工
 def _jg(ws):
     C = JGc
-    w = {'date': 16, 'yard': 11, 'no': 11, 'raw': 10, 'qin': 10, 'fee': 12, 'kind': 8, 'note': 16, 'qout': 10, 'loss': 10, 'yld': 8,
-         'upin': 10, 'tip': 40}
+    w = {'date': 16, 'yard': 11, 'no': 11, 'raw': 11, 'qin': 10, 'fee': 12, 'kind': 8, 'note': 16, 'qout': 10, 'loss': 10, 'yld': 8,
+         'upin': 11, 'tip': 40}
     for j in range(1, NOUT + 1):
-        w[f'p{j}'] = 11
+        w[f'p{j}'] = 13
         w[f'q{j}'] = 9
     fm = {'date': DATE_CN, 'qin': TON, 'no': '@'}
     for j in range(1, NOUT + 1):
@@ -802,8 +814,8 @@ def _xs(ws):
                       '「运费付给谁」填车队、运费单价（或直接填运费），运费算营业成本、记欠车队。票种（淡绿）按客户、税率（淡绿）按【基础资料】计税方式带出来，'
                       '可以改；不开票的照样要交增值税（销项税额照算）。成本在【报表本】按发货加工厂这个规格的移动加权平均算。收客户的钱在资金台帐记（收客户货款）。'
                       '不要在中间插行，在下面空行接着填。',
-                      {'date': 16, 'cus': 14, 'pz': 13, 'yard': 11, 'truck': 10, 'no': 11, 'qty': 10, 'price': 9, 'amt': 12, 'deliv': 8,
-                       'fsup': 12, 'fprice': 8, 'famt': 11, 'kind': 8, 'rate': 7, 'note': 16, 'net': 13, 'vat': 11, 'tip': 40},
+                      {'date': 16, 'cus': 14, 'pz': 14, 'yard': 12, 'truck': 10, 'no': 11, 'qty': 10, 'price': 10, 'amt': 12, 'deliv': 8,
+                       'fsup': 12, 'fprice': 9, 'famt': 12, 'kind': 8, 'rate': 7, 'note': 16, 'net': 13, 'vat': 11, 'tip': 40},
                       'D4', TAB_BLUE, note_h=92, fmts={'date': DATE_CN, 'qty': TON, 'fprice': MONEY, 'truck': '@', 'no': '@'})
     gk_rng = f'${C["gkey"]}${R0}:${C["gkey"]}${XS1}'
     for r in range(R0, XS1 + 1):
@@ -1028,7 +1040,7 @@ def _pd(ws):
             'yard_i': f'={yard_of(c("yard"))}',
             'pz_i': '=' + idx(c('pz'), '品种'),
             'kk': f'=IF(AND({c("pz_i")}>0,{c("yard_i")}>0),{c("yard_i")}*100+{c("pz_i")},0)',
-            'ok': f'=IF(AND({c("date_u")}>=开账日,{c("kk")}>0,ISNUMBER({c("qty")})),1,0)',
+            'ok': f'=IF(AND({c("date_u")}>=开账日,{c("kk")}>0,ISNUMBER({c("qty")}),N({c("qty")})>=0),1,0)',
         }
         same = (f'COUNTIFS(${C["kk"]}${R0}:${C["kk"]}${PD1},{c("kk")},${C["date_u"]}${R0}:${C["date_u"]}${PD1},{c("date_u")},'
                 f'${C["ok"]}${R0}:${C["ok"]}${PD1},1)>1')

@@ -72,7 +72,7 @@ SET_DEFAULTS = {'ttype': '一般纳税人', 'rate': 0.09, 'zsl': 0.01, 'kcl': 0.
 PCT_KEYS = ('rate', 'zsl', 'kcl', 'salv')
 MONEY_KEYS = ('tax0', 'orec0', 'opay0', 'loan0', 'cap0')
 HC = 'S'                 # hidden helpers S5..S19
-HELPERS = ['开账日', '截止', '一般纳税人', '默认税率', '征收率', '扣除率', '客户账期', '供应商账期', '默认月数', '默认残值率',
+HELPERS = ['开账日', '截止', '一般纳税人', '默认税率', '征收率', '扣除率', '客户默认账期', '供应商默认账期', '默认月数', '默认残值率',
            '期初应交税费', '期初其他应收', '期初其他应付', '期初借款', '期初实收资本']
 HROW = {n: 5 + i for i, n in enumerate(HELPERS)}
 WH0, WH1 = 5, 14         # 仓库 (10)

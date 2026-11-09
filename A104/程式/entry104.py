@@ -432,11 +432,13 @@ def _hl(ws):
         auto(ws, r, C['eom_u'], f'=IF({good(c("eom"))},{c("eom")},{nxt})', FX)
         bad = lambda x: f'AND({tr(x)}<>"",OR(NOT(ISNUMBER({x})),N({x})<=0))'
         active = f'AND(有美元=1,{c("ym")}<=最后年月)'
+        usd = (f'COUNTIFS({ZR("ym")},{c("ym")},{ZR("ok")},1,{ZR("cur_i")},2)+COUNTIFS({ZR("ym")},{c("ym")},{ZR("ok")},1,{ZR("curb")},2)'
+               f'+COUNTIFS({DR("sym")},{c("ym")},{DR("post")},1,{DR("cur_i")},2)')
         auto(ws, r, C['tip'], codechain([
             (bad(c('rate')), '汇率填 1 美元换多少人民币（例如 7.1）'),
             (bad(c('eom')), '汇率填 1 美元换多少人民币（例如 7.1）'),
-            (f'AND({active},{c("rate_u")}=0)', '没有汇率：美元折不了人民币（填这个月的记账汇率）'),
-            (f'AND({active},{tr(c("rate"))}="")', '注意：这个月的记账汇率没填，按上个月的算'),
+            (f'AND({c("rate_u")}=0,{usd}>0)', '没有汇率：这个月有美元的收付款或出货，折不了人民币（填这个月的记账汇率）'),
+            (f'AND({active},{tr(c("rate"))}="")', '注意：这个月的记账汇率还没填（没填的按上个月的算）'),
             (f'OR(AND(ISNUMBER({c("rate")}),OR(N({c("rate")})<1,N({c("rate")})>20)),AND(ISNUMBER({c("eom")}),OR(N({c("eom")})<1,N({c("eom")})>20)))',
              '注意：汇率看起来不对（1 美元大约换 7 元人民币）'),
         ]))

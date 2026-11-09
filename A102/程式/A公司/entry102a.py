@@ -217,6 +217,7 @@ def build_entry():
         '员工补贴': rng(YG, YGc['allow'], R0, YG1), '员工个人社保': rng(YG, YGc['soc_p'], R0, YG1),
         '员工公司社保': rng(YG, YGc['soc_c'], R0, YG1), '员工离职': rng(YG, YGc['end'], R0, YG1),
         '单价键': rng(DJ, DJc['key'], R0, DJ1), '单价表价': rng(DJ, DJc['price'], R0, DJ1),
+        '单价客户': rng(DJ, DJc['cus_i'], R0, DJ1), '单价日期': rng(DJ, DJc['date_u'], R0, DJ1), '单价有效': rng(DJ, DJc['ok'], R0, DJ1),
     })
 
     def dyn(sh, c, r0, r1):
@@ -591,9 +592,9 @@ def _dj(ws):
     C = DJc
     last = list_sheet(ws, DJ_SPEC, C, DJ_INPUT, DJ_HIDDEN, DJ1, f'{CO} · 加工单价（客户＋计价对象＋起用日期）',
                       '加工费的单价表（元/吨，含税）：一个价一行。计价对象：「原石投料」＝按投料吨数收，「成品（全部规格）」＝按产量合计收（不分规格），'
-                      '或者选某个产品＝这个产品按它的产量收（每个规格的价不一样就每个都登）。客户空着＝所有客户都用这个价；某个客户另外谈的价填上客户，'
-                      '这个客户就优先用它。改价：新登一行、填新的起用日期，起用日期以后的生产日报按新价算，以前的不变。'
-                      '同一个客户只用一种计价方式（投料、成品合计、按产品三选一），不然同一批料会算几次钱。',
+                      '或者选某个产品＝这个产品按它的产量收（每个规格的价不一样就每个都登）。客户空着＝所有客户都用这个价；某个客户另外谈了价，'
+                      '登上这个客户的价，从起用日期起这个客户就只用他自己的价（他要用的计价对象都要登）。改价：新登一行、填新的起用日期，'
+                      '起用日期以后的生产日报按新价算，以前的不变。同一个客户只用一种计价方式（投料、成品合计、按产品三选一），不然同一批料会算几次钱。',
                       {'date': 16, 'cus': 16, 'obj': 18, 'price': 14, 'note': 30, 'tip': 40},
                       'A4', TAB_BLUE, note_h=64, fmts={'date': DATE_CN, 'price': '#,##0.00##'})
     for r in range(R0, DJ1 + 1):
@@ -630,13 +631,12 @@ def _dj(ws):
 
 
 # ===================================================================== 生产日报（一天一个客户一行）
-def price_formula(s, q, ok, ci, du):
-    """the 单价 of 计价对象 slot s for this row: the customer's own price if there is one in force, else the all-customer price
-    (customer keys are always larger, so MAX of the two picks the customer's)"""
-    tc = f'({ci}*100+{s})*100000'
-    m1 = f'_xlfn.MAXIFS(单价键,单价键,"<="&({tc}+{du}),单价键,">"&{tc})'
-    m0 = f'_xlfn.MAXIFS(单价键,单价键,"<="&({s * 100000}+{du}),单价键,">"&{s * 100000})'
-    return f'=IF(OR({ok}=0,N({q})=0),"",IFERROR(INDEX(单价表价,MATCH(MAX({m1},{m0}),单价键,0)),""))'
+def price_formula(s, q, ok, ci, du, own):
+    """the 单价 of 计价对象 slot s for this row, in force on the row's date: from the customer's own prices when the customer has
+    any price of his own in force (own = 1), else from the all-customer prices"""
+    tc = f'({own}*{ci}*100+{s})*100000'
+    m = f'_xlfn.MAXIFS(单价键,单价键,"<="&({tc}+{du}),单价键,">"&{tc})'
+    return f'=IF(OR({ok}=0,N({q})=0),"",IFERROR(INDEX(单价表价,MATCH({m},单价键,0)),""))'
 
 
 def _sc(ws):
@@ -647,7 +647,7 @@ def _sc(ws):
                       '每天记一行（同一天加工几家的料，每家一行）：日期、客户（空着＝【客户】表第一个）、原石进场（今天客户拉来的原石）、投料（今天上料加工的原石）、'
                       '各个产品的产量（标题是【基础资料】的产品名）、运行小时、停机小时和原因、用电、柴油（电表、油表的数；同一天几行的填在其中一行就行）。'
                       '原石是客户的，不算我们的库存，只记吨数对账（客户表右边有原石结存）。加工费（淡绿）按【加工单价】自动算：投料吨数×原石投料单价＋'
-                      '产量合计×成品单价＋各产品产量×各自的单价（客户另外谈的价优先，按日期取当时的价），跟客户对账以后不一样可以直接改填。'
+                      '产量合计×成品单价＋各产品产量×各自的单价（客户有自己的价就用他自己的，按日期取当时的价），跟客户对账以后不一样可以直接改填。'
                       '不要在中间插行，在下面空行接着填。',
                       {'date': 16, 'cus': 12, 'recv': 10, 'feed': 10, **{q: 10 for q in QK}, 'qsum': 11, 'yld': 8, 'hours': 7,
                        'down': 7, 'reason': 12, 'kwh': 10, 'oil': 9, 'fee': 13, 'note': 16, 'tip': 40},
@@ -669,9 +669,10 @@ def _sc(ws):
             'date_u': f'=IF(ISNUMBER({c("date")}),INT({c("date")}),0)',
             'cus_i': '=' + pidx(c('cus'), '客户', first_if_blank=True),
             'ok': f'=IF(AND({du}>=开账日,{ci}>0),1,0)',
+            'own': f'=IF({ok}=0,0,IF(COUNTIFS(单价客户,{ci},单价日期,"<="&{du},单价有效,1)>0,1,0))',
         }
         for s in range(1, SLOTS + 1):
-            f[f'p{s}'] = price_formula(s, c(slot_qty(s)), ok, ci, du)
+            f[f'p{s}'] = price_formula(s, c(slot_qty(s)), ok, ci, du, c('own'))
         terms = '+'.join(f'N({c(slot_qty(s))})*N({c(f"p{s}")})' for s in range(1, SLOTS + 1))
         prod_miss = '+'.join(f'IF(AND(N({c(QK[k])})<>0,{pc[k + 2]}{r}=""),1,0)' for k in range(NP))
         f.update({
@@ -760,6 +761,7 @@ def _zj(ws):
             (f'AND({j}<>"",{c("pm")}={c("acct_i")})', '对方账户跟本账户一样'),
             (f'{tr(c("cat"))}=""', '收支类别没选（电费、柴油、工资、税费……从下拉选）'),
             (f'{c("cat_i")}=0', '收支类别不在【基础资料】的收支类别表'),
+            (f'{ct}=0', '这个收支类别没设类型（到【基础资料】选类型；先算在待查）'),
             (f'AND({ct}={CT["内部转账"]},{j}="")', '内部转账要选对方账户'),
             (f'AND({j}<>"",{ct}<>{CT["内部转账"]})', '填了对方账户的，收支类别要选内部转账'),
             (f'AND({ct}={CT["内部转账"]},OR({g}<>"",{h}<>"",{p_}<>""))', '内部转账不要填客户、供应商、股东'),
@@ -1056,7 +1058,7 @@ def _fh(ws):
             (f'AND(ISNUMBER({c("total")}),SUM(股东比例)=0)', '注意：【股东】表没填持股比例，各股东分多少要自己填'),
             (f'AND(ISNUMBER({c("total")}),ABS(N({c("ssum")})-{c("total")})>0.005)', '注意：分给各股东的加起来跟分配总额不一样（按各股东的数算）'),
             (f'N({c("ssum")})<0', '注意：分红是负数'),
-        ], empty_if=f'AND({c("date")}="",{tr(c("memo"))}="",{tr(c("total"))}="",COUNTA({s0}{r}:{s9}{r})=0)')
+        ], empty_if=f'AND({c("date")}="",{tr(c("memo"))}="",{tr(c("total"))}="",SUMPRODUCT(LEN({s0}{r}:{s9}{r}))=0)')
         f['err'] = err_flag(c('tip'))
         put(ws, r, C, f, FH_HIDDEN, {'date_u': DATE, 'amt_u': MONEY})
     finish(ws, C, FH_HIDDEN, C['tip'], FH1, last)

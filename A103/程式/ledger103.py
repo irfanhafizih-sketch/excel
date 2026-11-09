@@ -530,9 +530,9 @@ def build_wd(ws, r):
 
 # ===================================================================================== 对账底稿
 def build_dz(ws, r):
-    ws['A1'] = '对账底稿（隐藏）：A＝运输统计每一行、B＝资金台帐每一行，选的客户、日期里要列的，排序键＝日期×100000＋行号（收款＋50000）'
-    head(ws, 5, 'A', '运输统计', helper=True)
-    head(ws, 5, 'B', '资金台帐', helper=True)
+    ws['A1'] = ('对账底稿（隐藏）：A 列前面每一行＝运输统计的一行、后面＝资金台帐的一行；选的客户、日期里要列的给排序键＝日期×100000＋行号'
+                '（收款＋50000），别的空着')
+    head(ws, 5, 'A', '排序键', helper=True)
     sel, d0, d1 = '对账客户序', '对账起日', '对账止日'
     for n in range(1, N_YS + 1):
         er = R0 + n - 1
@@ -541,6 +541,5 @@ def build_dz(ws, r):
     for n in range(1, N_ZJ + 1):
         er = R0 + n - 1
         cls, cus, du = (r.at(ZJ, ZJc[k], er) for k in ('cls', 'cus_i', 'date_u'))
-        helper(ws, D0 + n - 1, 'B', f'=IF(AND({cls}=1,{cus}={sel},{du}>={d0},{du}<={d1}),{du}*100000+50000+{n},"")', INT)
-    nm('dz_ys', loc(DZ, 'A', D0, D0 + N_YS - 1))
-    nm('dz_zj', loc(DZ, 'B', D0, D0 + N_ZJ - 1))
+        helper(ws, D0 + N_YS + n - 1, 'A', f'=IF(AND({cls}=1,{cus}={sel},{du}>={d0},{du}<={d1}),{du}*100000+50000+{n},"")', INT)
+    nm('dz_key', loc(DZ, 'A', D0, D0 + N_YS + N_ZJ - 1))
