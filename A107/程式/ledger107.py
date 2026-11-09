@@ -28,7 +28,7 @@ def mic(rng, p):
 
 
 def mi_bounds(p):
-    return {'M': ('本月序', '本月序'), 'Y': ('年初序', '本月序'), 'P': ('开账序', '(年初序-1)')}.get(p, (f'(选年*12+{p}-1)', f'(选年*12+{p}-1)'))
+    return {'M': ('本月序', '本月序'), 'Y': ('年初序', '本月序'), 'P': ('报_开账序', '(年初序-1)')}.get(p, (f'(选年*12+{p}-1)', f'(选年*12+{p}-1)'))
 
 
 def uc(U):
@@ -74,7 +74,7 @@ def build_ad(ws, r):
                  'buy': f'=IF(ISNUMBER({g("buy")}),{g("buy")},"")', 'cost': f'=N({g("cost")})', 'disp_amt': f'=N({g("disp_amt")})'}
             for k in ('st', 'mdep', 's1', 'n', 'last', 'adj', 'end', 'di', 'base', 'cum_disp', 'acq'):
                 f[k] = f'=N({g(k)})'
-            f['act'] = f'=IF(AND({c("name")}<>"",{c("cost")}>0,{c("acq")}>0,{c("st")}>0,{c("di")}>=开账序),1,0)'
+            f['act'] = f'=IF(AND({c("name")}<>"",{c("cost")}>0,{c("acq")}>0,{c("st")}>0,{c("di")}>=报_开账序),1,0)'
         else:
             er = R0 + i - N_GD
             g = lambda k: r.at(TX, f'${TXc[k]}${er}')
@@ -100,8 +100,8 @@ def build_ad(ws, r):
             'disp_pl': f'=IF({c("disp_ym")}=0,0,{c("disp_amt")}-({c("cost")}-{c("cum_disp")}))',
             'dispA': f'=IF(AND({c("act")}=1,{c("di")}<=年初点),{c("disp_amt")},0)',
             'dispM': f'=IF(AND({c("act")}=1,{c("di")}<=本月序),{c("disp_amt")},0)',
-            'newA': f'=IF(AND({c("act")}=1,{c("acq")}>=开账序,{c("acq")}<=年初点),{c("cost")},0)',
-            'newM': f'=IF(AND({c("act")}=1,{c("acq")}>=开账序,{c("acq")}<=本月序),{c("cost")},0)',
+            'newA': f'=IF(AND({c("act")}=1,{c("acq")}>=报_开账序,{c("acq")}<=年初点),{c("cost")},0)',
+            'newM': f'=IF(AND({c("act")}=1,{c("acq")}>=报_开账序,{c("acq")}<=本月序),{c("cost")},0)',
             'show': f'=IF(AND({c("act")}=1,{c("di")}>=年初序,{c("acq")}<=本月序),1,0)',
             'cnt': f'={c("show")}' if i == 0 else f'=${C["cnt"]}{rr - 1}+{c("show")}',
         })
@@ -145,7 +145,7 @@ def build_kd(ws, r):
             c = lambda x: f'${C[x]}{rr}'
             ym_ = c('ym')
             f = {
-                'k': k, 'i': i, 'mi': f'=开账序+{i}', 'ym': f'=INT({c("mi")}/12)*100+MOD({c("mi")},12)+1',
+                'k': k, 'i': i, 'mi': f'=报_开账序+{i}', 'ym': f'=INT({c("mi")}/12)*100+MOD({c("mi")},12)+1',
                 'jh': f'=SUMIFS({jh("amt")},{jh("use")},1,{jh("st")},{k},{jh("ym")},{ym_})',
                 'din': f'=SUMIFS({db("val")},{db("in_st")},{k},{db("ym")},{ym_})',
                 'dout': f'=SUMIFS({db("val")},{db("out_st")},{k},{db("ym")},{ym_})',
@@ -202,7 +202,7 @@ def build_ft(ws, r):
         c = lambda x: f'${C[x]}{rr}'
         ym_, mi_ = c('ym'), c('mi')
         f = {
-            'i': i, 'mi': f'=开账序+{i}', 'ym': f'=INT({mi_}/12)*100+MOD({mi_},12)+1',
+            'i': i, 'mi': f'=报_开账序+{i}', 'ym': f'=INT({mi_}/12)*100+MOD({mi_},12)+1',
             'zj': (f'=SUMIFS({zj("net")},{zj("st")},{HQ},{zj("ym")},{ym_},{zj("ct")},1)'
                    f'+SUMIFS({zj("net")},{zj("st")},{HQ},{zj("ym")},{ym_},{zj("ct")},2)'),
             'fy': (f'=SUMIFS({fy("mamt_u")},{fy("st")},{HQ},{fy("ct")},1,{fy("s")},"<="&{mi_},{fy("e")},">="&{mi_})'
@@ -218,7 +218,7 @@ def build_ft(ws, r):
         for k in range(1, N_ST + 1):
             f[f'R{k}'] = f'=SUMIFS({sk("rev")},{sk("use")},1,{sk("st")},{k},{sk("ym")},{ym_})'
             f[f'r{k}'] = f'=IF({c("lt")}<0,N(门店权重{k}),SUMIFS({r.rt(k)},{r.rt("mi")},{c("lt")}))'
-            f[f's{k}'] = f'=IF(AND(按销售额=1,{c("RS")}<>0),{c(f"R{k}")}/{c("RS")},IF({c("rS")}>0,{c(f"r{k}")}/{c("rS")},0))'
+            f[f's{k}'] = f'=IF(AND(报_按销售额=1,{c("RS")}<>0),{c(f"R{k}")}/{c("RS")},IF({c("rS")}>0,{c(f"r{k}")}/{c("rS")},0))'
             f[f'a{k}'] = f'=-{c("hqpa")}*{c(f"s{k}")}'
         f['RS'] = f'=SUM({c("R1")}:{c(f"R{N_ST}")})'
         f['lt'] = f'=_xlfn.MAXIFS({r.rt("mi")},{r.rt("mi")},"<="&{mi_})'
@@ -466,11 +466,11 @@ def build_md(ws, r):
             return f'{zline(L, U, p)}+{fyam(L, U, p)}'
         F = {
             'pos': f'SUMIFS({sk("rev")},{sk("use")},1,{sk("st")},{uc(U)},{y(sk("ym"))})',
-            'ly_net': f'IF(联营总额=1,0,{s("ly_ret")})',
+            'ly_net': f'IF(报_联营总额=1,0,{s("ly_ret")})',
             'oth_biz': f'SUMIFS({dz("other")},{dz("st")},{uc(U)},{y(dz("ym"))})',
             'rev': f'{s("pos")}-{s("ly_net")}+{s("oth_biz")}',
             'cogs': kd_sum('cogs', U, p),
-            'ly_cost': f'IF(联营总额=1,{s("ly_ret")},0)',
+            'ly_cost': f'IF(报_联营总额=1,{s("ly_ret")},0)',
             'rebate': f'SUMIFS({dz("cost")},{dz("st")},{uc(U)},{y(dz("ym"))})',
             'cost': f'{s("cogs")}+{s("ly_cost")}-{s("rebate")}',
             'gross': f'{s("rev")}-{s("cost")}',

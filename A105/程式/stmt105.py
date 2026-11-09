@@ -23,9 +23,9 @@ def spec(r, kind):
     if kind == 'kh':
         x, z = r.js, r.zj
         return [
-            ('A', '序号', 5, INT, 'K', 'K', '', ''),
-            ('B', '日期', 14, DATE_CN, 'D', 'D', '"本期合计"', ('"委托方签章："', '"日期："')),
-            ('C', '结算单号／摘要', 24, None, f'INDEX({x("no")},{{i}})&""',
+            ('A', '序号', 7, INT, 'K', 'K', '', ''),
+            ('B', '日期', 16, DATE_CN, 'D', 'D', '"本期合计"', ('"委托方签章："', '"日期："')),
+            ('C', '结算单号／摘要', 26, None, f'INDEX({x("no")},{{i}})&""',
              f'IF(INDEX({z("recv")},{{i}})<0,"退款","收款")&IF({note("memo")}="","","："&{note("memo")})', '', ''),
             ('D', '合同号', 14, None, f'INDEX({x("con")},{{i}})&""', note('con'), '', ''),
             ('E', '服务月份', 10, 'yyyy"年"m"月"', f'INDEX({x("rd")},{{i}})', '""', '', ''),
@@ -37,9 +37,9 @@ def spec(r, kind):
         ]
     c, z = r.cb, r.zj
     return [
-        ('A', '序号', 5, INT, 'K', 'K', '', ''),
-        ('B', '日期', 14, DATE_CN, 'D', 'D', '"本期合计"', ('"供应商签章："', '"日期："')),
-        ('C', '摘要', 24, None, f'INDEX({c("memo")},{{i}})&""',
+        ('A', '序号', 7, INT, 'K', 'K', '', ''),
+        ('B', '日期', 16, DATE_CN, 'D', 'D', '"本期合计"', ('"供应商签章："', '"日期："')),
+        ('C', '摘要', 26, None, f'INDEX({c("memo")},{{i}})&""',
          f'IF(INDEX({z("paid")},{{i}})<0,"退款","付款")&IF({note("memo")}="","","："&{note("memo")})', '', ''),
         ('D', '成本类别', 12, None, f'INDEX({c("cat")},{{i}})&""', '""', '', ''),
         ('E', '合同号／活动', 16, None, f'INDEX({c("con")},{{i}})&IF(INDEX({c("act")},{{i}})&""="",""," "&INDEX({c("act")},{{i}}))', '""', '', ''),
@@ -86,7 +86,7 @@ def build_st(ws, r, kind):
     plain(ws, 3, 'F', '截止日').font = F_TOTAL
     inp(ws, 3, 'G', None, DATE_CN)
     ws.merge_cells(f'H3:{last}3')
-    plain(ws, 3, 'H', f'（{who}空着＝{"应收" if kh else "应付"}账款的第一个；日期空着＝首页年份 1 月 1 日到选的月底）').font = F_HELPER
+    plain(ws, 3, 'H', f'（空着＝{"应收" if kh else "应付"}账款第一个；日期空着＝本年初到选的月底）').font = F_HELPER
     dv_list(ws, f'={p}_dd', 'B3')
 
     trade = f'{doc},{dparty},{sel}'

@@ -594,7 +594,7 @@ def build_hg(ws, r):
     cf_remind(ws, f'H{top + 2}:H{last4}', f'H{top + 2}<>""')
     sec['s4'] = dict(list0=top + 2, last=last4)
     ROWS['hg'] = sec
-    widths(ws, {'A': 12, 'B': 14, 'C': 14, 'D': 13, 'E': 12, 'F': 12, 'G': 20, 'H': 18, 'I': 12, 'J': 12, 'K': 10, 'L': 10, 'M': 30})
+    widths(ws, {'A': 12, 'B': 14, 'C': 16, 'D': 13, 'E': 12, 'F': 12, 'G': 20, 'H': 18, 'I': 12, 'J': 12, 'K': 10, 'L': 10, 'M': 30})
     ws.freeze_panes = 'A5'
     landscape(ws)
     helper(ws, 2, 'R', f'={top + 1}+MAX(1,MIN({HD_LIST},MAX(hdd_k)))', INT)

@@ -86,8 +86,6 @@ def xs_rows():
         if k >= 3:
             rows.append(dict(date=d, store='乙·快手店', orders=150, gmv=12000, refund=500, ad=800, ship=400, cat='夏凉被', qout=40, qret=2))
     rows.append(dict(date=D(2026, 1, 31), store='甲·天猫旗舰店', cat='赠品', qout=50, note='送的赠品，只记数量'))
-    rows.append(dict(date=D(2025, 10, 31), store='甲·老店', gmv=500, hint='注意：这家店已经停用'))
-    rows.append(dict(date=D(2025, 12, 31), store='乙·快手店', gmv=100, hint='注意：日期早于这家店的开店日期'))
     return rows
 
 
@@ -96,7 +94,9 @@ XS_BAD = [dict(date=D(2025, 9, 30), store='甲·天猫旗舰店', gmv=1000, hint
           dict(date=D(2026, 1, 31), store='甲·天猫旗舰店', qout=10, hint='有出库数量要选商品类别'),
           dict(date=D(2026, 1, 31), store='甲·天猫旗舰店', gmv='一千', hint='金额、数量要填数字'),
           dict(date=D(2026, 1, 31), store='坏店铺', gmv=100, hint='【店铺】表这家店那一行有问题'),
-          dict(date=D(2026, 2, 28), store='丙·线下批发', gmv=100, disc=200, hint='注意：优惠、退款比销售额还多')]
+          dict(date=D(2026, 2, 28), store='丙·线下批发', gmv=100, disc=200, hint='注意：优惠、退款比销售额还多'),
+          dict(date=D(2025, 10, 31), store='甲·老店', gmv=500, hint='注意：这家店已经停用'),
+          dict(date=D(2025, 12, 31), store='乙·快手店', gmv=100, hint='注意：日期早于这家店的开店日期')]
 
 
 def zd_rows():
@@ -131,7 +131,8 @@ def zd_rows():
                 fee = 3500                                                    # 实际扣的跟记的不一样
             row = dict(date=d, store=st, settle=net, pfee=fee)
             if st == '甲·天猫旗舰店':
-                row['refund'] = 400
+                row['refund'] = 400                                           # 结算以后又退的：结算货款里含这 400
+                row['settle'] = round(net + 400, 2)
                 if (y, m) == (2026, 1):
                     row['pinc'] = 500
             if st == '乙·拼多多店':
@@ -143,6 +144,7 @@ def zd_rows():
             if st == '甲·京东店' and (y, m) == (2026, 3):
                 row['dep'] = -5000
             out.append(row)
+    out.append(dict(date=D(2026, 3, 20), store='甲·天猫旗舰店', settle=31400, pfee=1570, note='3 月 5 日那天的结算'))
     return out
 
 
@@ -156,9 +158,8 @@ def cg_rows():
         d = D(y, m, 8)
         rows.append(dict(date=d, wh='主仓', sup='南通家纺厂', cat='床品四件套', qty=400, amt=82000 + 1000 * k))
         rows.append(dict(date=d, wh='乙仓', sup='义乌毛巾厂', cat='毛巾', qty=1500, amt=15000))
-        if k % 2 == 0:
-            rows.append(dict(date=d, wh='乙仓', sup='南通家纺厂', cat='夏凉被', qty=200, amt=16400 + 200 * k))
-        if k in (1, 4):
+        rows.append(dict(date=d, wh='乙仓', sup='南通家纺厂', cat='夏凉被', qty=200, amt=16400 + 200 * k))
+        if k in (1, 3, 5):
             rows.append(dict(date=d, wh='主仓', sup='宁波枕芯厂', cat='枕芯', qty=600, amt=18600, need='否'))
     rows.append(dict(date=D(2025, 12, 20), wh=None, sup='南通家纺厂', cat='赠品', qty=200, amt=1000, note='仓库空着＝第一个仓库'))
     rows.append(dict(date=D(2026, 1, 15), wh='主仓', sup='南通家纺厂', cat='床品四件套', qty=-20, amt=-4100, note='退货'))

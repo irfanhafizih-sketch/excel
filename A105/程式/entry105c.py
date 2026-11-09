@@ -15,7 +15,7 @@ def build_zj(ws):
                       '成本类的支出填合同号就算到那个合同，填活动编号就挂到那次推广活动（合同号自动带）。'
                       '药企退款记支出、供应商退款记收入，照样填委托方、供应商。账户之间倒钱：转出的账户记一行支出，「对方账户」选转进去的账户，不用记两行。'
                       '不要在中间插行，在下面空行接着填。',
-                      {'date': 14, 'acct': 12, 'memo': 24, 'inc': 13, 'out': 13, 'bal': 14, 'cus': 14, 'sup': 14, 'cat': 13, 'con': 16,
+                      {'date': 16, 'acct': 12, 'memo': 24, 'inc': 13, 'out': 13, 'bal': 14, 'cus': 14, 'sup': 14, 'cat': 13, 'con': 16,
                        'act': 13, 'peer': 12, 'note': 16, 'tip': 42},
                       'D4', TAB_BLUE, note_h=92, fmts={'date': DATE_CN, 'inc': MONEY, 'out': MONEY})
     for r in range(R0, ZJ1 + 1):
@@ -129,7 +129,7 @@ def build_fp(ws, kind):
     for k, h in spec:
         head(ws, 3, C[k], h, helper=k in hidden)
     ws.row_dimensions[3].height = 58
-    w = {'pick': 13, 'ref': 16, 'ded': 9, 'party': 13, 'date_u': 14, 'amt': 12, 'tax': 11, 'total': 13, 'rate': 7, 'use': 6, 'dtax': 11,
+    w = {'pick': 13, 'ref': 16, 'ded': 9, 'party': 13, 'date_u': 16, 'amt': 12, 'tax': 11, 'total': 13, 'rate': 7, 'use': 6, 'dtax': 11,
          'tip': 44}
     widths(ws, {C[k]: v for k, v in w.items() if k in C})
     for r in range(R0, r1 + 1):

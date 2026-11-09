@@ -19,7 +19,7 @@ def build_lx(ws):
                       '（按数量＝数量×单价，按金额比例＝销售金额×比例，用流向日期那天的价格），不一样可以直接改。这里只是算服务费，'
                       '收入要到【服务费结算】登了结算（一个合同一个月一行）才算。流向多可以按产品、区域汇总成一行，不一定每个终端一行。'
                       '不要在中间插行，在下面空行接着填。',
-                      {'date': 14, 'cus': 14, 'con': 14, 'prod': 18, 'spec': 10, 'region': 10, 'tname': 22, 'ttype': 9, 'qty': 10,
+                      {'date': 16, 'cus': 14, 'con': 14, 'prod': 18, 'spec': 10, 'region': 10, 'tname': 22, 'ttype': 9, 'qty': 10,
                        'amt': 13, 'rep': 10, 'note': 14, 'mode': 10, 'price': 10, 'fee': 12, 'sett': 8, 'tip': 40},
                       'E4', TAB_BLUE, note_h=78, fmts={'date': DATE_CN, 'qty': NUM, 'amt': MONEY})
     for r in range(R0, LX1 + 1):
@@ -104,7 +104,7 @@ def build_js(ws):
                       '（填确认日期），有异议选「有异议」，不要了选「作废」（重新登一行）。收入按服务月份算（月底那天，含税金额÷(1＋税率)＝不含税收入），'
                       '同时记应收；收款、开票填合同号或结算单号，按先后冲（右边看已开票、已收、未收）。这个合同这个月没有推广活动的会提醒（合规）。',
                       {'con': 14, 'month': 12, 'no': 18, 'cus': 14, 'f_flow': 12, 'f_act': 11, 'f_fix': 11, 'calc': 12, 'adj': 11,
-                       'amt': 13, 'status': 8, 'cdate': 13, 'note': 16, 'rate': 7, 'net': 13, 'tax': 11, 'inv': 12, 'recv': 12, 'bal': 12,
+                       'amt': 13, 'status': 8, 'cdate': 16, 'note': 16, 'rate': 7, 'net': 13, 'tax': 11, 'inv': 12, 'recv': 12, 'bal': 12,
                        'nact': 9, 'tip': 40},
                       'C4', TAB_BLUE, note_h=92, fmts={'month': MONTH_CN, 'adj': MONEY, 'cdate': DATE_CN})
     for r in range(R0, JS1 + 1):
@@ -202,7 +202,7 @@ def build_hd(ws):
                       '有了填「有」。每种活动要哪些资料在【基础资料】活动类型设，缺了「缺的资料」会列出来（橙色提醒）。'
                       '活动费用＝成本登记、资金台帐挂了这个编号的费用；按活动计费的合同，右边算这次活动的服务费。'
                       '税务检查会看服务费有没有真实的推广活动、资料和费用发票，这张表就是给这个准备的。',
-                      {'no': 14, 'date': 14, 'con': 14, 'cus': 14, 'prod': 14, 'region': 10, 'atype': 10, 'topic': 22, 'place': 18,
+                      {'no': 14, 'date': 16, 'con': 14, 'cus': 14, 'prod': 14, 'region': 10, 'atype': 10, 'topic': 22, 'place': 18,
                        'people': 8, 'owner': 9, 'e1': 7, 'e2': 7, 'e3': 8, 'e4': 8, 'note': 14, 'cost': 12, 'fee': 11, 'miss': 18, 'tip': 40},
                       'C4', TAB_ORANGE, note_h=78, fmts={'date': DATE_CN, 'people': GEN})
     for r in range(R0, HD1 + 1):
@@ -280,7 +280,7 @@ def build_cb(ws):
                       '收支类别里「成本」「费用」类型的）、金额（含税）。是哪个合同的推广费填合同号（成本类别才算到合同；空着＝公共成本），'
                       '是哪次活动的填活动编号（合同号自动带）。记了就算成本、欠供应商的钱；付钱的时候在【资金台帐】填供应商、选「付供应商款」。'
                       '当场就付了的费用不用在这里登，直接在资金台帐记（选成本、费用类别）。要发票空着按供应商。',
-                      {'date': 14, 'sup': 16, 'cat': 13, 'con': 14, 'act': 14, 'memo': 24, 'amt': 13, 'need': 8, 'note': 16, 'cus': 14,
+                      {'date': 16, 'sup': 16, 'cat': 13, 'con': 14, 'act': 14, 'memo': 24, 'amt': 13, 'need': 8, 'note': 16, 'cus': 14,
                        'item': 12, 'tip': 40},
                       'C4', TAB_BLUE, note_h=78, fmts={'date': DATE_CN, 'amt': MONEY})
     for r in range(R0, CB1 + 1):

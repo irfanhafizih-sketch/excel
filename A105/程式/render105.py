@@ -15,11 +15,20 @@ d = None
 try:
     linked = '报表本' in os.path.basename(path)
     d = o.open(path, update=linked)
-    if linked:
+    if linked:                          # LibreOffice fills its link cache bit by bit: refresh until a few sheets read the same twice
         d.calculateAll()
         refresh(o, d)
         refresh(o, d)
-        refresh(o, d)
+        d.calculateAll()
+        probe = lambda: [d.Sheets.getByName(t.split('!')[0]).getCellRangeByName(t.split('!')[1]).getDataArray() for t in targets]
+        last = probe()
+        for _ in range(6):
+            refresh(o, d)
+            d.calculateAll()
+            now = probe()
+            if now == last:
+                break
+            last = now
     d.calculateAll()
     styles = d.StyleFamilies.getByName('PageStyles')
     for i, t in enumerate(targets):

@@ -541,7 +541,7 @@ def _xs(ws):
                       '成本按「仓库×商品类别」每月加权平均自动算。一家店一年按月记只要 12 行；按天记的行数多，最多 6000 行。不要在中间插行。',
                       {'date': 15, 'store': 16, 'orders': 8, 'pcs': 8, 'gmv': 13, 'disc': 11, 'refund': 11, 'net': 13, 'fee': 12, 'ad': 12,
                        'ship': 11, 'oth': 11, 'cat': 12, 'qout': 9, 'qret': 9, 'wh': 10, 'note': 14, 'tip': 40},
-                      'C4', TAB_BLUE, note_h=104, fmts={'date': DATE_CN, 'orders': GEN, 'pcs': GEN, 'gmv': MONEY, 'disc': MONEY,
+                      'C4', TAB_BLUE, note_h=104, hdr_h=60, fmts={'date': DATE_CN, 'orders': GEN, 'pcs': GEN, 'gmv': MONEY, 'disc': MONEY,
                                                         'refund': MONEY, 'ad': MONEY, 'ship': MONEY, 'oth': MONEY, 'qout': GEN, 'qret': GEN})
     for r in range(R0, XS1 + 1):
         c = lambda k: f'{C[k]}{r}'
@@ -604,7 +604,7 @@ def _zd(ws):
                       '钱包提现到银行在资金台帐记一行内部转账（不要记在这里）。平台只给结算净额的，结算货款填净额、平台扣费填 0，销售汇总的平台扣点照实际扣的填。',
                       {'date': 15, 'store': 16, 'settle': 13, 'pfee': 12, 'refund': 11, 'adpay': 13, 'pen': 12, 'pinc': 12, 'dep': 12,
                        'wchg': 13, 'wallet': 14, 'note': 14, 'tip': 40},
-                      'C4', TAB_BLUE, note_h=104, fmts=dict({'date': DATE_CN}, **{k: MONEY for k in ZD_MONEY}))
+                      'C4', TAB_BLUE, note_h=104, hdr_h=60, fmts=dict({'date': DATE_CN}, **{k: MONEY for k in ZD_MONEY}))
     for r in range(R0, ZD1 + 1):
         c = lambda k: f'{C[k]}{r}'
         s = c('s_i')
@@ -764,7 +764,7 @@ def _zj(ws):
                       '钱包提现到银行：钱包那个账户记一行支出，「对方账户」选银行（不用记两行）。红字的行钱照样算在账户上，分类算「待查」。不要在中间插行。',
                       {'date': 15, 'acct': 14, 'memo': 22, 'inc': 13, 'out': 13, 'bal': 14, 'cat': 14, 'store': 14, 'party': 14, 'gco': 11,
                        'peer': 14, 'note': 14, 'tip': 40},
-                      'D4', TAB_BLUE, note_h=104, fmts={'date': DATE_CN, 'inc': MONEY, 'out': MONEY})
+                      'D4', TAB_BLUE, note_h=104, hdr_h=60, fmts={'date': DATE_CN, 'inc': MONEY, 'out': MONEY})
     first = lambda t: f'IFERROR(INDEX(类别,MATCH({t},类别类型码,0))&"","")'
     lastc = lambda t: f'IFERROR(LOOKUP(2,1/(类别类型码={t}),类别)&"","")'
     for r in range(R0, ZJ1 + 1):

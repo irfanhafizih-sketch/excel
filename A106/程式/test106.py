@@ -43,9 +43,9 @@ def fill_report_for(view):
         h['D4'] = view.get('month')
         h['F4'] = view.get('company')
         d = wb[DPD]
-        d['B3'], d['D3'], d['F3'] = view.get('dstore'), view.get('dfrom'), view.get('dto')
+        d['B3'], d['E3'], d['G3'] = view.get('dstore'), view.get('dfrom'), view.get('dto')
         g = wb[GYD]
-        g['B3'], g['D3'], g['F3'], g['H3'] = view.get('gsup'), view.get('gco'), view.get('gfrom'), view.get('gto')
+        g['B3'], g['E3'], g['G3'], g['I3'] = view.get('gsup'), view.get('gco'), view.get('gfrom'), view.get('gto')
     return f
 
 
@@ -288,20 +288,20 @@ def check_view(M, V, B, ck, label):
     ck.eq(f'{L} 平台对账③ 下一行', B.v(PDZ, 'C', d0 + len(V.dzlist)), '')
     # ---------------- 店铺对账单
     if V.dstore:
-        ck.eq(f'{L} 店铺对账单 期初', B.v(DPD, 'B', 4), V.dopen)
-        ck.eq(f'{L} 店铺对账单 本期应结', B.v(DPD, 'D', 4), sum(N(o.due) for o in V.dlines))
-        ck.eq(f'{L} 店铺对账单 本期结算', B.v(DPD, 'F', 4), sum(N(o.got) for o in V.dlines))
-        ck.eq(f'{L} 店铺对账单 期末', B.v(DPD, 'H', 4), V.dlines[-1].bal if V.dlines else V.dopen)
+        ck.eq(f'{L} 店铺对账单 期初', B.v(DPD, 'B', 5), V.dopen)
+        ck.eq(f'{L} 店铺对账单 本期应结', B.v(DPD, 'D', 5), sum(N(o.due) for o in V.dlines))
+        ck.eq(f'{L} 店铺对账单 本期结算', B.v(DPD, 'G', 5), sum(N(o.got) for o in V.dlines))
+        ck.eq(f'{L} 店铺对账单 期末', B.v(DPD, 'I', 5), V.dlines[-1].bal if V.dlines else V.dopen)
         for j, o in enumerate(V.dlines):
             x = 7 + j
             for col, k in (('B', 'date'), ('C', 'kind'), ('D', 'memo'), ('E', 'net'), ('F', 'fee'), ('G', 'due'), ('H', 'got'), ('I', 'bal')):
                 ck.eq(f'{L} 店铺对账单 第{j + 1}行 {k}', B.v(DPD, col, x), o.get(k))
         ck.eq(f'{L} 店铺对账单 下一行', B.v(DPD, 'B', 7 + len(V.dlines)), '')
     if V.gsup:
-        ck.eq(f'{L} 供应商对账单 期初', B.v(GYD, 'B', 4), V.gopen)
-        ck.eq(f'{L} 供应商对账单 本期采购', B.v(GYD, 'D', 4), sum(N(o.amt) for o in V.glines))
-        ck.eq(f'{L} 供应商对账单 本期付款', B.v(GYD, 'F', 4), sum(N(o.pay) for o in V.glines))
-        ck.eq(f'{L} 供应商对账单 期末', B.v(GYD, 'H', 4), V.glines[-1].bal if V.glines else V.gopen)
+        ck.eq(f'{L} 供应商对账单 期初', B.v(GYD, 'B', 5), V.gopen)
+        ck.eq(f'{L} 供应商对账单 本期采购', B.v(GYD, 'D', 5), sum(N(o.amt) for o in V.glines))
+        ck.eq(f'{L} 供应商对账单 本期付款', B.v(GYD, 'G', 5), sum(N(o.pay) for o in V.glines))
+        ck.eq(f'{L} 供应商对账单 期末', B.v(GYD, 'I', 5), V.glines[-1].bal if V.glines else V.gopen)
         for j, o in enumerate(V.glines):
             x = 7 + j
             for col, k in (('B', 'date'), ('C', 'kind'), ('D', 'co'), ('E', 'memo'), ('F', 'qty'), ('G', 'amt'), ('H', 'pay'), ('I', 'bal')):

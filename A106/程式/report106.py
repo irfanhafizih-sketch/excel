@@ -153,8 +153,8 @@ def build_lr(ws, r):
 
 # ===================================================================================== 店铺损益（每家店、每个平台）
 STORE_COLS = [('rev', '净销售额'), ('cogs', '营业成本'), ('gp', '毛利'), ('gpr', '毛利率'), ('fee', '平台扣点'), ('ad', '推广费'),
-              ('ship', '快递物流费'), ('sfee', '其他店铺费用'), ('pnet', '平台扣款净额\n（扣款－补贴）'), ('contrib', '店铺利润'),
-              ('cr', '店铺利润率'), ('dir', '其他直接费用\n（工资等记到店的）'), ('alloc', '分摊公共费用'), ('np', '净利润')]
+              ('ship', '快递物流费'), ('sfee', '其他店铺费用'), ('pnet', '平台扣款净额'), ('contrib', '店铺利润'),
+              ('cr', '店铺利润率'), ('dir', '其他直接费用'), ('alloc', '分摊公共费用'), ('np', '净利润')]
 SC0 = 5                                                # metrics start in column E
 
 
@@ -244,7 +244,7 @@ def build_dpl(ws, r):
     last = CL(SC0 + len(STORE_COLS) - 1)
     title(ws, '="店铺损益（"&期间&"，"&范围&"）"', last)
     note(ws, '每家店一行：净销售额、营业成本（出库数量×加权单价）、平台扣点、推广费、快递费、其他店铺费用、平台扣款净额（罚款、运费险－补贴、奖励）＝店铺利润；'
-             '资金台帐记到这家店的工资、房租等是「其他直接费用」；公司层面的费用（没选店铺的）和存货损失按【基础资料】的分摊方式（按销售额或按权重）'
+             '平台扣款净额＝平台账单的其他扣款－其他收入；资金台帐记到这家店的工资、房租等是「其他直接费用」；公司层面的费用（没选店铺的）和存货损失按【基础资料】的分摊方式（按销售额或按权重）'
              '每个月分到这家公司的店铺，是「分摊公共费用」。公司那个月没有销售的，分不出去，列在合计下面。下面按平台汇总（同一个平台的店加起来）。', last, height=48)
     period_line(ws, 3, last)
     t1 = store_table(ws, 5, '① 本月（每家店）', True)
@@ -485,20 +485,18 @@ def build_pdz(ws, r):
 # ===================================================================================== 对账单（店铺、供应商）
 def stmt_names(ws_d, ws_g):
     """selectors of the two statements and their short names (used by 对账底稿)"""
-    for ws in (ws_d, ws_g):
-        for c_ in ('D', 'F', 'H'):
-            ws[f'{c_}3'].number_format = DATE_CN
+    q = lambda sh, ref: f"'{sh}'!${ref[0]}${ref[1:]}"
     items = [
-        ('单店', f"=IF({tr(chr(39) + DPD + chr(39) + '!$B$3')}=\"\",0,IFERROR(MATCH({tr(chr(39) + DPD + chr(39) + '!$B$3')},dpb_name,0),0))", INT),
-        ('单起', f"=IF(ISNUMBER('{DPD}'!$D$3),INT('{DPD}'!$D$3),月初)", DATE),
-        ('单止', f"=IF(ISNUMBER('{DPD}'!$F$3),INT('{DPD}'!$F$3),月末)", DATE),
+        ('单店', f"=IF({tr(q(DPD, 'B3'))}=\"\",0,IFERROR(MATCH({tr(q(DPD, 'B3'))},dpb_name,0),0))", INT),
+        ('单起', f"=IF(ISNUMBER({q(DPD, 'E3')}),INT({q(DPD, 'E3')}),月初)", DATE),
+        ('单止', f"=IF(ISNUMBER({q(DPD, 'G3')}),INT({q(DPD, 'G3')}),月末)", DATE),
     ]
     hidden_names(ws_d, items, 'Y', 'Z')
     items = [
-        ('单商', f"=IF({tr(chr(39) + GYD + chr(39) + '!$B$3')}=\"\",0,IFERROR(MATCH({tr(chr(39) + GYD + chr(39) + '!$B$3')},wld_name,0),0))", INT),
-        ('单司', f"=IF({tr(chr(39) + GYD + chr(39) + '!$D$3')}=\"\",0,IFERROR(MATCH({tr(chr(39) + GYD + chr(39) + '!$D$3')},gsd_clist,0),0))", INT),
-        ('单起2', f"=IF(ISNUMBER('{GYD}'!$F$3),INT('{GYD}'!$F$3),月初)", DATE),
-        ('单止2', f"=IF(ISNUMBER('{GYD}'!$H$3),INT('{GYD}'!$H$3),月末)", DATE),
+        ('单商', f"=IF({tr(q(GYD, 'B3'))}=\"\",0,IFERROR(MATCH({tr(q(GYD, 'B3'))},wld_name,0),0))", INT),
+        ('单司', f"=IF({tr(q(GYD, 'E3'))}=\"\",0,IFERROR(MATCH({tr(q(GYD, 'E3'))},gsd_clist,0),0))", INT),
+        ('单起2', f"=IF(ISNUMBER({q(GYD, 'G3')}),INT({q(GYD, 'G3')}),月初)", DATE),
+        ('单止2', f"=IF(ISNUMBER({q(GYD, 'I3')}),INT({q(GYD, 'I3')}),月末)", DATE),
     ]
     hidden_names(ws_g, items, 'Y', 'Z')
 
@@ -523,20 +521,27 @@ def stmt_lines(ws, top, n, kname, cols, hid, open_ref, delta):
     return top + n
 
 
+def stmt_head(ws, labels, sel):
+    """row 3: selectors (label, cell, fmt, merge-to); row 4 labels / row 5 values of the four totals at B, D, G, I"""
+    for lab, ref, fm, mto in sel:
+        plain(ws, 3, chr(ord(ref[0]) - 1), lab).font = F_TOTAL
+        if mto:
+            ws.merge_cells(f'{ref}:{mto}')
+        inp(ws, 3, ref[0], None, fm)
+    for colx, lab in zip('BDGI', labels):
+        plain(ws, 4, colx, lab).font = F_TOTAL
+
+
 def build_dpd(ws, r):
     last = 'I'
     title(ws, '="店铺对账单（"&IF(单店=0,"选一家店",INDEX(dpb_name,单店))&"）"', last)
     note(ws, '黄格选店铺和起止日期（日期空着＝首页选的那个月）。按日期列出这家店的销售汇总（应结＝净销售额－平台扣点）、平台账单的结算净额（结算货款－平台扣费－售后退款）'
              '和资金台帐的店铺回款，逐行算未结算余额（应收平台款）。期末未结算应该等于平台后台显示的「待结算」，不一样的在【对账登记】登一行就会比较。'
              '最多列 300 行。', last, height=48)
-    plain(ws, 3, 'A', '店铺').font = F_TOTAL
-    inp(ws, 3, 'B')
-    plain(ws, 3, 'C', '起始日期').font = F_TOTAL
-    inp(ws, 3, 'D', None, DATE_CN)
-    plain(ws, 3, 'E', '截止日期').font = F_TOTAL
-    inp(ws, 3, 'F', None, DATE_CN)
-    ws.merge_cells('G3:I3')
-    plain(ws, 3, 'G', '=IF(单店=0,"",INDEX(dpb_pln,单店)&" · "&INDEX(dpb_con,单店)&" · "&TEXT(单起,"yyyy-mm-dd")&" 至 "&TEXT(单止,"yyyy-mm-dd"))')
+    stmt_head(ws, ['期初未结算', '本期应结', '本期结算到账', '期末未结算'],
+              [('店铺', 'B3', None, 'C3'), ('起始日期（空＝首页的月）', 'E3', DATE_CN, None), ('截止日期', 'G3', DATE_CN, None)])
+    ws.merge_cells('H3:I3')
+    plain(ws, 3, 'H', '=IF(单店=0,"",INDEX(dpb_pln,单店)&" · "&INDEX(dpb_con,单店)&" · "&TEXT(单起,"yyyy-mm-dd")&"～"&TEXT(单止,"yyyy-mm-dd"))')
     dv = DataValidation_list(f"='{DPG}'!${DPB['name']}${D0}:${DPB['name']}${D0 + N_DP - 1}")
     ws.add_data_validation(dv)
     dv.add('B3')
@@ -546,28 +551,26 @@ def build_dpd(ws, r):
              f'-SUMIFS({x("fee")},{x("s_i")},{s_},{x("mi")},">0",{x("date_u")},"<"&单起)'
              f'-SUMIFS({d("snet")},{d("s_i")},{s_},{d("mi")},">0",{d("date_u")},"<"&单起)'
              f'-SUMIFS({z("net")},{z("s_i")},{s_},{z("eff")},{CT["店铺回款"]},{z("date_u")},"<"&单起),2))')
-    labels = [('A', '期初未结算'), ('C', '本期应结'), ('E', '本期结算到账'), ('G', '期末未结算')]
-    for colx, lab in labels:
-        plain(ws, 4, colx, lab).font = F_TOTAL
-    total(ws, 4, 'B', f'={open_}', MONEY)
+    total(ws, 5, 'B', f'={open_}', MONEY)
     src = lambda key: f'INT(MOD({key},100000)/20000)'
     row_ = lambda key: f'MOD({key},20000)'
     pick = lambda key, a, b, c_: f'CHOOSE({src(key)}+1,{a},{b},{c_})'
-    cols = [('A', '序号', 5, INT, lambda key, k: str(k)), ('B', '日期', 12, DATE, lambda key, k: f'INT({key}/100000)'),
+    cols = [('A', '序号', 5, INT, lambda key, k: str(k)), ('B', '日期', 13, DATE, lambda key, k: f'INT({key}/100000)'),
             ('C', '类型', 10, None, lambda key, k: pick(key, '"销售汇总"', '"平台账单"', '"店铺回款"')),
-            ('D', '摘要／备注', 26, None, lambda key, k: pick(key, f'INDEX({x("note")},{row_(key)})&""', f'INDEX({d("note")},{row_(key)})&""',
+            ('D', '摘要／备注', 24, None, lambda key, k: pick(key, f'INDEX({x("note")},{row_(key)})&""', f'INDEX({d("note")},{row_(key)})&""',
                                                            f'INDEX({z("memo")},{row_(key)})&""')),
             ('E', '净销售额', 13, MONEY, lambda key, k: f'IF({src(key)}=0,N(INDEX({x("net")},{row_(key)})),"")'),
             ('F', '平台扣点', 12, MONEY, lambda key, k: f'IF({src(key)}=0,N(INDEX({x("fee")},{row_(key)})),"")'),
             ('G', '应结金额', 13, MONEY, lambda key, k: f'IF({src(key)}=0,N(INDEX({x("net")},{row_(key)}))-N(INDEX({x("fee")},{row_(key)})),"")'),
             ('H', '结算到账', 13, MONEY, lambda key, k: f'IF({src(key)}=1,INDEX({d("snet")},{row_(key)}),IF({src(key)}=2,INDEX({z("net")},{row_(key)}),""))'),
             ('I', '未结算余额', 14, MONEY, None)]
-    lst = stmt_lines(ws, 6, LIST_ST, 'dzd_ka', cols, 'K', 'B4', lambda rr: f'N(G{rr})-N(H{rr})')
-    total(ws, 4, 'D', f'=ROUND(SUM(G7:G{lst}),2)', MONEY)
-    total(ws, 4, 'F', f'=ROUND(SUM(H7:H{lst}),2)', MONEY)
-    total(ws, 4, 'H', '=ROUND(B4+D4-F4,2)', MONEY)
-    plain(ws, 5, 'A', f'=IF(COUNT(dzd_ka)>{LIST_ST},"✘ 超过 {LIST_ST} 行，只列前 {LIST_ST} 行：起止日期选短一点","")')
-    cf_bad(ws, 'A5', 'LEFT($A$5,1)="✘"')
+    lst = stmt_lines(ws, 6, LIST_ST, 'dzd_ka', cols, 'K', 'B5', lambda rr: f'N(G{rr})-N(H{rr})')
+    total(ws, 5, 'D', f'=ROUND(SUM(G7:G{lst}),2)', MONEY)
+    total(ws, 5, 'G', f'=ROUND(SUM(H7:H{lst}),2)', MONEY)
+    total(ws, 5, 'I', '=ROUND(B5+D5-G5,2)', MONEY)
+    plain(ws, 5, 'E', f'=IF(COUNT(dzd_ka)>{LIST_ST},"✘ 超过 {LIST_ST} 行，只列前 {LIST_ST} 行：起止日期选短一点","")')
+    cf_bad(ws, 'E5', 'LEFT($E$5,1)="✘"')
+    ws.column_dimensions['A'].width = 6
     ROWS['dpd'] = dict(list0=7, last=lst)
     ws.freeze_panes = 'A7'
     landscape(ws, portrait=True)
@@ -588,46 +591,38 @@ def build_gyd(ws, r):
     title(ws, '="供应商对账单（"&IF(单商=0,"选一个供应商",INDEX(wld_name,单商))&"）"', last)
     note(ws, '黄格选供应商、公司（空着＝几家公司合起来）和起止日期（空着＝首页选的那个月）。按日期列出采购入库（退货是负数）和资金台帐的付货款，逐行算应付余额'
              '（负数＝预付）。跟供应商的对账单比，不一样的在【对账登记】登一行。最多列 300 行。', last, height=36)
-    plain(ws, 3, 'A', '供应商').font = F_TOTAL
-    inp(ws, 3, 'B')
-    plain(ws, 3, 'C', '公司（空＝全部）').font = F_TOTAL
-    inp(ws, 3, 'D')
-    plain(ws, 3, 'E', '起始日期').font = F_TOTAL
-    inp(ws, 3, 'F', None, DATE_CN)
-    plain(ws, 3, 'G', '截止日期').font = F_TOTAL
-    inp(ws, 3, 'H', None, DATE_CN)
+    stmt_head(ws, ['期初应付', '本期采购', '本期付款', '期末应付'],
+              [('供应商', 'B3', None, 'C3'), ('公司（空＝全部）', 'E3', None, None), ('起始日期', 'G3', DATE_CN, None), ('截止日期', 'I3', DATE_CN, None)])
     dv1 = DataValidation_list(f"='{WLD}'!${WLc['name']}${D0}:${WLc['name']}${D0 + N_DW - 1}")
     ws.add_data_validation(dv1)
     dv1.add('B3')
     dv2 = DataValidation_list(f"='{GSD}'!${GSB['cn']}${D0}:${GSB['cn']}${D0 + N_CO - 1}")
     ws.add_data_validation(dv2)
-    dv2.add('D3')
+    dv2.add('E3')
     g_, z, q = r.cg, r.zj, r.qc
     p_ = '单商'
-    cc = lambda rng_: f'IF(单司=0,">=0",单司)'
-    open_ = (f'IF({p_}=0,0,ROUND(SUMIFS({q("amt")},{q("it")},1,{q("p_i")},{p_},{q("co_i")},{cc(0)},{q("ok")},1)'
-             f'+SUMIFS({g_("amt")},{g_("sup_i")},{p_},{g_("co_i")},{cc(0)},{g_("mi")},">0",{g_("date_u")},"<"&单起2)'
-             f'+SUMIFS({z("net")},{z("p_i")},{p_},{z("eff")},{CT["付货款"]},{z("gco_i")},{cc(0)},{z("date_u")},"<"&单起2),2))')
-    for colx, lab in (('A', '期初应付'), ('C', '本期采购'), ('E', '本期付款'), ('G', '期末应付')):
-        plain(ws, 4, colx, lab).font = F_TOTAL
-    total(ws, 4, 'B', f'={open_}', MONEY)
+    cc = 'IF(单司=0,">=0",单司)'
+    open_ = (f'IF({p_}=0,0,ROUND(SUMIFS({q("amt")},{q("it")},1,{q("p_i")},{p_},{q("co_i")},{cc},{q("ok")},1)'
+             f'+SUMIFS({g_("amt")},{g_("sup_i")},{p_},{g_("co_i")},{cc},{g_("mi")},">0",{g_("date_u")},"<"&单起2)'
+             f'+SUMIFS({z("net")},{z("p_i")},{p_},{z("eff")},{CT["付货款"]},{z("gco_i")},{cc},{z("date_u")},"<"&单起2),2))')
+    total(ws, 5, 'B', f'={open_}', MONEY)
     src = lambda key: f'INT(MOD({key},100000)/50000)'
     row_ = lambda key: f'MOD({key},50000)'
-    cols = [('A', '序号', 5, INT, lambda key, k: str(k)), ('B', '日期', 12, DATE, lambda key, k: f'INT({key}/100000)'),
+    cols = [('A', '序号', 6, INT, lambda key, k: str(k)), ('B', '日期', 13, DATE, lambda key, k: f'INT({key}/100000)'),
             ('C', '类型', 8, None, lambda key, k: f'IF({src(key)}=0,IF(N(INDEX({g_("amt")},{row_(key)}))<0,"退货","采购"),'
                                                 f'IF(N(INDEX({z("net")},{row_(key)}))>0,"退款","付款"))'),
-            ('D', '公司', 10, None, lambda key, k: f'IF({src(key)}=0,INDEX({g_("co")},{row_(key)})&"",INDEX({z("gco")},{row_(key)})&"")'),
-            ('E', '商品类别／摘要', 22, None, lambda key, k: f'IF({src(key)}=0,INDEX({g_("cat")},{row_(key)})&"",INDEX({z("memo")},{row_(key)})&"")'),
+            ('D', '公司', 13, None, lambda key, k: f'IF({src(key)}=0,INDEX({g_("co")},{row_(key)})&"",INDEX({z("gco")},{row_(key)})&"")'),
+            ('E', '商品类别／摘要', 20, None, lambda key, k: f'IF({src(key)}=0,INDEX({g_("cat")},{row_(key)})&"",INDEX({z("memo")},{row_(key)})&"")'),
             ('F', '数量', 9, NUM, lambda key, k: f'IF({src(key)}=0,N(INDEX({g_("qty")},{row_(key)})),"")'),
             ('G', '采购金额', 13, MONEY, lambda key, k: f'IF({src(key)}=0,N(INDEX({g_("amt")},{row_(key)})),"")'),
             ('H', '付款', 13, MONEY, lambda key, k: f'IF({src(key)}=1,-INDEX({z("net")},{row_(key)}),"")'),
             ('I', '应付余额', 14, MONEY, None)]
-    lst = stmt_lines(ws, 6, LIST_ST, 'dzd_kb', cols, 'K', 'B4', lambda rr: f'N(G{rr})-N(H{rr})')
-    total(ws, 4, 'D', f'=ROUND(SUM(G7:G{lst}),2)', MONEY)
-    total(ws, 4, 'F', f'=ROUND(SUM(H7:H{lst}),2)', MONEY)
-    total(ws, 4, 'H', '=ROUND(B4+D4-F4,2)', MONEY)
-    plain(ws, 5, 'A', f'=IF(COUNT(dzd_kb)>{LIST_ST},"✘ 超过 {LIST_ST} 行，只列前 {LIST_ST} 行：起止日期选短一点","")')
-    cf_bad(ws, 'A5', 'LEFT($A$5,1)="✘"')
+    lst = stmt_lines(ws, 6, LIST_ST, 'dzd_kb', cols, 'K', 'B5', lambda rr: f'N(G{rr})-N(H{rr})')
+    total(ws, 5, 'D', f'=ROUND(SUM(G7:G{lst}),2)', MONEY)
+    total(ws, 5, 'G', f'=ROUND(SUM(H7:H{lst}),2)', MONEY)
+    total(ws, 5, 'I', '=ROUND(B5+D5-G5,2)', MONEY)
+    plain(ws, 5, 'E', f'=IF(COUNT(dzd_kb)>{LIST_ST},"✘ 超过 {LIST_ST} 行，只列前 {LIST_ST} 行","")')
+    cf_bad(ws, 'E5', 'LEFT($E$5,1)="✘"')
     ROWS['gyd'] = dict(list0=7, last=lst)
     ws.freeze_panes = 'A7'
     landscape(ws, portrait=True)
@@ -901,8 +896,8 @@ ENTRY_TIPS = [('基础资料（公司）', JC, COc['tip'], CO0, CO1), ('基础�
               ('平台账单', ZD, ZDc['tip'], R0, ZD1), ('采购入库', CG, CGc['tip'], R0, CG1), ('库存调整', KC, KCc['tip'], R0, KC1),
               ('资金台帐', ZJ, ZJc['tip'], R0, ZJ1), ('对账登记', DZ, DZc['tip'], R0, DZ1), ('期初余额', QC, QCc['tip'], R0, QC1),
               ('发票登记', FP, FPc['tip'], R0, FP1)]
-HOME_LEFT = [('净销售额', 'rev'), ('营业成本', 'cogs'), ('毛利', 'gp'), ('毛利率', 'gpr'), ('店铺费用（扣点、推广、快递、其他、平台扣款净额）', 'sexp'),
-             ('店铺利润', 'contrib'), ('公司层面费用净额（工资、房租、存货损失…）', 'cexp'), ('净利润', 'np'), ('净利率', 'npr')]
+HOME_LEFT = [('净销售额', 'rev'), ('营业成本', 'cogs'), ('毛利', 'gp'), ('毛利率', 'gpr'), ('店铺费用（扣点、推广、快递等）', 'sexp'),
+             ('店铺利润', 'contrib'), ('公共费用（工资、房租、存货损失等）', 'cexp'), ('净利润', 'np'), ('净利率', 'npr')]
 HOME_RIGHT = [('资金余额（所有账户）', 'cash'), ('应收平台款（未结算）', 'rp'), ('其中超期没结算', 'over'), ('平台保证金', 'dep'), ('存货', 'inv'),
               ('应付账款（供应商）', 'app'), ('预付账款（供应商）', 'apn'), ('短期借款', 'loan'), ('待查（资金台帐分类不对的，净额）', 'qnet')]
 STATS = ['✓', '待结', '超期', '多结', '余额不符']
@@ -926,7 +921,7 @@ def build_home(ws, r):
     dv = DataValidation_list(f"='{GSD}'!${GSB['cn']}${D0}:${GSB['cn']}${D0 + N_CO - 1}")
     ws.add_data_validation(dv)
     dv.add('F4')
-    widths(ws, {'A': 40, 'B': 15, 'C': 26, 'D': 15, 'E': 34, 'F': 15, 'G': 12, 'H': 12})
+    widths(ws, {'A': 40, 'B': 15, 'C': 26, 'D': 15, 'E': 34, 'F': 15, 'G': 16, 'H': 16})
     ws.freeze_panes = 'A5'
     rr = 6
     section(ws, rr, '① 利润（范围＝首页选的公司）')

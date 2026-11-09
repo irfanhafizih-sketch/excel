@@ -408,7 +408,7 @@ def _ht(ws):
                       '票还没开的填「开账时未开票」（这两个数是委托方期初里属于这份合同的部分，不是另外加的）。'
                       '右边自动（到截止日期）：已结算（【服务费结算】确认金额）、待确认、已收（资金台帐合同号填这个的）、未收、逾期、已开票、未开票、'
                       '活动次数、收入（不含税）、直接成本（成本登记、资金台帐挂这个合同的）、提成佣金、毛利。',
-                      {'no': 14, 'cus': 14, 'date': 14, 'start': 14, 'end': 14, 'region': 12, 'prods': 18, 'owner': 9, 'rate': 7, 'need': 7,
+                      {'no': 14, 'cus': 14, 'date': 16, 'start': 16, 'end': 16, 'region': 12, 'prods': 18, 'owner': 9, 'rate': 7, 'need': 7,
                        'term': 8, 'oc': 12, 'oi': 12, 'note': 16, 'settled': 13, 'pend': 12, 'recv': 13, 'bal': 13, 'od': 12, 'inv': 13,
                        'uninv': 12, 'nact': 8, 'rev': 13, 'cost': 13, 'comm': 12, 'gp': 13, 'state': 14, 'tip': 40},
                       'C4', TAB_BLUE, note_h=92, fmts={'date': DATE_CN, 'start': DATE_CN, 'end': DATE_CN, 'term': GEN, 'oc': MONEY,
@@ -493,8 +493,8 @@ def _fl(ws):
                       '固定月费（每个月固定多少钱）、按活动（每做一次某种推广活动给多少钱，要选活动类型）。产品、区域空着＝合同的所有产品、所有区域；'
                       '同一个产品有区域的优先用区域那行。价格变了另登一行、填新的生效日期（空着＝合同起始日），流向按日期用当时的价格。'
                       '固定月费从生效日期那个月起每个月算一次，到下一次调价或合同终止。',
-                      {'con': 14, 'prod': 18, 'region': 12, 'mode': 11, 'atype': 11, 'price': 12, 'eff': 14, 'note': 20, 'cus': 14,
-                       'until': 14, 'tip': 40},
+                      {'con': 14, 'prod': 18, 'region': 12, 'mode': 11, 'atype': 11, 'price': 12, 'eff': 16, 'note': 20, 'cus': 14,
+                       'until': 16, 'tip': 40},
                       'B4', TAB_BLUE, note_h=64, fmts={'eff': DATE_CN, 'price': '#,##0.####'})
     for r in range(R0, FL1 + 1):
         c = lambda k: f'{C[k]}{r}'

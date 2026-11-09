@@ -91,7 +91,7 @@ def time_texts(path):
     with zipfile.ZipFile(path) as z:
         for n in z.namelist():
             if n.startswith('xl/worksheets/sheet') and n.endswith('.xml'):
-                bad += len(re.findall(r't="str"><f>[^<]*</f><v>\d\d:\d\d:\d\d</v>', z.read(n).decode('utf-8')))
+                bad += len(re.findall(r't="str">(?:<f[^>]*>[^<]*</f>|<f[^>]*/>)<v>\d\d:\d\d:\d\d</v>', z.read(n).decode('utf-8')))
     return bad
 
 

@@ -202,6 +202,13 @@ def build_entry():
     for i, t in enumerate(MSGS):
         m.cell(2 + i, 1, t)
     m.column_dimensions['A'].width = 90
+    for k, v in entry_names().items():
+        wb.defined_names[k] = DefinedName(k, attr_text=v)
+    return wb
+
+
+def entry_names():
+    """the defined names of the entry book (also used by the report builder to check that its own names differ)"""
     jc = q(JC)
     names = {'提示': f"{q(MSG)}$A$2:$A$800", '开账日': f'{jc}$B${SET["open"]}', '开账序': f'{jc}$C${SET["open"]}',
              '开账年月': f'{jc}$C${SET["maker"]}', '联营总额': f'{jc}$C${SET["ly"]}', '按销售额': f'{jc}$C${SET["alloc"]}',
@@ -229,9 +236,7 @@ def build_entry():
     names.update({'L_门店': f'OFFSET({jc}${S["list"]}${ST0},0,0,门店数+1,1)', 'L_店': f'OFFSET({jc}${S["list"]}${ST0},0,0,MAX(1,门店数),1)',
                   'L_账户': dyn(JC, ACCc['name'], ACC0, ACC1), 'L_类别': dyn(LB, LBc['name'], R0, LB1), 'L_往来': dyn(WL, WLc['name'], R0, WL1),
                   'L_员工': f"OFFSET({q(YG)}${YGc['list']}${R0},0,0,MAX(1,员工数),1)", 'L_渠道': rng(HS, CHc['name'], CH0, CH1)})
-    for k, v in names.items():
-        wb.defined_names[k] = DefinedName(k, attr_text=v)
-    return wb
+    return names
 
 
 # ===================================================================== 基础资料
@@ -666,8 +671,8 @@ class Paste:
     def data0(self, r):
         return f'AND({self.g("is_hdr", r)}=0,{self.g("hk", r)}>0,{self.g("hk", r)}<={N_HDR},{self.g("tot", r)}=0)'
 
-    def common(self, ws, r, store_key='store'):
-        """is_hdr, hk, st_c, d_c, nm, no, d_raw, st, ym, tot, st_name, date"""
+    def common(self, ws, r, amt_keys, store_key='store'):
+        """is_hdr, hk, st_c, d_c, nm, no, d_raw, st, ym, tot (1 = 合计 row, 2 = no amount: title / blank), st_name, date"""
         g = lambda k: self.g(k, r)
         a, b = self.anchors
         cnt = lambda names: '+'.join(f'COUNTIF({self.row(r)},"{x}")' for x in names)
@@ -678,8 +683,8 @@ class Paste:
                      f'=IF({tr(g("st_in"))}<>"",{tr(g("st_in"))},IF({g("is_hdr")}=1,"",${self.C["st_c"]}{r - 1}))'),
             'd_c': (f'=IF(ISNUMBER({g("d_in")}),INT({g("d_in")}),"")' if r == R0 else
                     f'=IF(ISNUMBER({g("d_in")}),INT({g("d_in")}),IF({g("is_hdr")}=1,"",${self.C["d_c"]}{r - 1}))'),
-            'tot': f'=IF((COUNTIF({self.row(r)},"合计")+COUNTIF({self.row(r)},"总计")+COUNTIF({self.row(r)},"小计")+COUNTIF({self.row(r)},"合计:")'
-                   f'+COUNTIF({self.row(r)},"合计："))>0,1,0)',
+            'tot': (f'=IF((COUNTIF({self.row(r)},"合计")+COUNTIF({self.row(r)},"总计")+COUNTIF({self.row(r)},"小计")+COUNTIF({self.row(r)},"合计:")'
+                    f'+COUNTIF({self.row(r)},"合计："))>0,1,IF(AND(' + ','.join(f'{tr(self.v(k, r))}=""' for k in amt_keys) + '),2,0))'),
             'nm': f'=IF({g("hk")}=0,"",IF({tr(self.v(store_key, r))}<>"",{tr(self.v(store_key, r))},{g("st_c")}))',
             'no': f'=IF({g("hk")}=0,"",{tr(self.v("no", r))})',
             'd_raw': f'=IF({g("hk")}=0,"",IF(ISNUMBER({self.v("date", r)}),{self.v("date", r)},{tr(self.v("date", r))}))',
@@ -699,6 +704,7 @@ class Paste:
             (f'{g("hk")}=0', '（表头以前的行：标题等，不算）'),
             (f'{g("hk")}>{N_HDR}', f'贴的次数太多（超过 {N_HDR} 个表头），这行不算：请换一本新的录入本'),
             (f'{g("tot")}=1', '（合计行，不算）'),
+            (f'{g("tot")}=2', '（没有金额的行：标题、空行等，不算）'),
         ]
         if d_ok:
             out += [
@@ -786,7 +792,7 @@ def _sk(ws):
         g = lambda k: P.g(k, r)
         v = lambda k: P.v(k, r)
         d0 = P.data0(r)
-        f = P.common(ws, r)
+        f = P.common(ws, r, ['rev', 'sales'])
         f.update({
             'sales': f'=IF({d0},{num(v("sales"))},"")',
             'disc': f'=IF({d0},ABS({num(v("disc"))}),"")',
@@ -826,7 +832,7 @@ def _zf(ws):
         g = lambda k: P.g(k, r)
         v = lambda k: P.v(k, r)
         d0 = P.data0(r)
-        f = P.common(ws, r)
+        f = P.common(ws, r, ['net', 'gross'])
         m = g('method')
         f.update({
             'method': f'=IF({d0},{tr(v("method"))},"")',
@@ -867,7 +873,7 @@ def _fl(ws):
         g = lambda k: P.g(k, r)
         v = lambda k: P.v(k, r)
         d0 = P.data0(r)
-        f = P.common(ws, r)
+        f = P.common(ws, r, ['amt'])
         ct = g('cat')
         f.update({
             'cat': f'=IF({d0},{tr(v("cat"))},"")',
@@ -913,7 +919,7 @@ def _jh(ws):
         g = lambda k: P.g(k, r)
         v = lambda k: P.v(k, r)
         d0 = P.data0(r)
-        f = P.common(ws, r)
+        f = P.common(ws, r, ['amt'])
         sname, scode = tr(v('sup')), tr(v('supcode'))
         byname = f'IF({sname}="",0,IFERROR(MATCH({esc(sname)},往来,0),0))'
         raw = num(v('amt'))

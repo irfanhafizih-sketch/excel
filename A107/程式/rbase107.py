@@ -136,20 +136,20 @@ def home_names(ws, r):
         ('本月', '=选年*100+选月', INT), ('年初月', '=选年*100+1', INT), ('月初', '=DATE(选年,选月,1)', DATE),
         ('月末', '=EOMONTH(DATE(选年,选月,1),0)', DATE), ('年初日', '=DATE(选年,1,1)', DATE),
         ('上月', '=IF(选月=1,(选年-1)*100+12,选年*100+选月-1)', INT), ('去年同月', '=(选年-1)*100+选月', INT),
-        ('开账日', f'=N({jc("B", SET["open"])})', DATE), ('开账月', f'=N({jc("C", SET["maker"])})', INT),
-        ('开账序', f'=N({jc("C", SET["open"])})', INT), ('本月序', '=选年*12+选月-1', INT), ('年初序', '=选年*12', INT),
-        ('年初点', '=MAX(年初序-1,开账序-1)', INT),
+        ('报_开账日', f'=N({jc("B", SET["open"])})', DATE), ('开账月', f'=N({jc("C", SET["maker"])})', INT),
+        ('报_开账序', f'=N({jc("C", SET["open"])})', INT), ('本月序', '=选年*12+选月-1', INT), ('年初序', '=选年*12', INT),
+        ('年初点', '=MAX(年初序-1,报_开账序-1)', INT),
         ('c_le', '="<="&本月', None), ('c_lty', '="<"&年初月', None), ('c_gey', '=">="&年初月', None), ('c_ltm', '="<"&本月', None),
         ('公司名称', f'=IF(TRIM({jc("B", SET["name"])}&"")="","{CO}",TRIM({jc("B", SET["name"])}&""))', None),
         ('制表', f'={jc("B", SET["maker"])}&""', None),
-        ('联营总额', f'=N({jc("C", SET["ly"])})', INT), ('按销售额', f'=N({jc("C", SET["alloc"])})', INT),
-        ('月份名', '=选年&"年"&选月&"月"', None), ('门店数', f'=N({jc(STc["ke"], ST1)})', INT),
+        ('报_联营总额', f'=N({jc("C", SET["ly"])})', INT), ('报_按销售额', f'=N({jc("C", SET["alloc"])})', INT),
+        ('月份名', '=选年&"年"&选月&"月"', None), ('报_门店数', f'=N({jc(STc["ke"], ST1)})', INT),
     ]
     for k in range(1, N_ST + 1):
         items.append((f'店名{k}', f'={jc(STc["name"], ST0 + k - 1)}&""', None))
     items += [('选店序', f"=IF(选店=\"{TOT}\",0,IFERROR(MATCH(选店,'{HOME}'!$W$2:$W${2 + N_ST},0),0))", INT),
               ('选店crit', '=IF(选店序=0,">0",选店序)', None),
-              ('窗口外', f'=IF(OR(本月序<开账序,本月序>开账序+{WIN - 1}),1,0)', INT)]
+              ('窗口外', f'=IF(OR(本月序<报_开账序,本月序>报_开账序+{WIN - 1}),1,0)', INT)]
     hidden_names(ws, items)
     # W2..W14: positional unit names (店名1..12, 总部) for 选店序; X2..: the drop-down (合计, stores, 总部)
     for u in UNITS:
@@ -157,7 +157,8 @@ def home_names(ws, r):
     helper(ws, 2, 'X', TOT)
     for i in range(N_ST + 1):
         helper(ws, 3 + i, 'X', f'={r.at(JC, "$" + STc["list"] + "$" + str(ST0 + i))}&""')
-    dv_list(ws, f"=OFFSET('{HOME}'!$X$2,0,0,门店数+2,1)", 'F4')
+    nm('单位名', f"'{HOME}'!$W$2:$W${1 + HQ}")
+    dv_list(ws, f"=OFFSET('{HOME}'!$X$2,0,0,报_门店数+2,1)", 'F4')
     for c in ('W', 'X'):
         ws.column_dimensions[c].hidden = True
 
