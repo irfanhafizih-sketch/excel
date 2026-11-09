@@ -1,6 +1,7 @@
 """Synthetic test of A101 (米粮、食用油贸易): the made-up books of tdata101 (开账 2025-10-01, 录入本截止 2026-03-31) are written into the
-entry book, the merged copy (entry + report sheets) is recalculated in LibreOffice for three looks of the 首页 (empty = 2026-01-01..
-2026-03-31, 2025-10-01..2025-12-31, 2026-02-01..2026-06-30) and every auto column and tip of the entry book and every report figure
+entry book, the merged copy (entry + report sheets) is recalculated in LibreOffice for four looks of the 首页 (empty = 2026-01-01..
+2026-03-31, 2025-10-01..2025-12-31, 2026-02-01..2026-06-30, and the same books switched to 小规模纳税人 for 2025-10-01..2026-03-31, each
+with other parties and dates on the two 对账单) and every auto column and tip of the entry book and every report figure
 (利润表, 资产负债表, 进销存, 库存流水, 仓库库存, 销售毛利, 应收／应付账款, 两张对账单, 资金汇总, 发票汇总, 首页) is compared with the
 independent Python model in tmodel101.
 usage: test101.py <recalc.py> <输出资料夹> [--reuse] [--clean]
