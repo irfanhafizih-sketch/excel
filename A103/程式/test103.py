@@ -37,10 +37,10 @@ CLEAN = False
 
 # ============================================================================= helpers
 def xr(x, n=2):
-    """Excel ROUND (half away from zero)"""
+    """ROUND like LibreOffice / Excel: first 15 significant digits, then half away from zero"""
     if x < 0:
         return -xr(-x, n)
-    return float(Decimal(repr(x)).quantize(Decimal(1).scaleb(-n), rounding=ROUND_HALF_UP))
+    return float(Decimal('%.15g' % x).quantize(Decimal(1).scaleb(-n), rounding=ROUND_HALF_UP))
 
 
 def isnum(v):
@@ -919,7 +919,7 @@ class Model:
                     q['ben'] = q['F'] / q['ctrip'] if q['ctrip'] > 0 else -1
                     q['ber'] = (q['vtrip'] + q['ftrip']) / q['cap'] if q['cap'] > 0 else 0
                     q['bel'] = (q['vtrip'] + q['ftrip']) / q['rate'] if q['rate'] > 0 else 0
-                    q['mar'] = (q['rate'] - q['ber']) / q['rate'] if q['rate'] > 0 else 0
+                    q['mar'] = (q['rate'] - q['ber']) / q['rate'] if q['rate'] > 0 and q['cap'] > 0 else 0
                     q['listS'] = use
                 else:
                     q['listS'] = 0
@@ -1215,6 +1215,9 @@ def check_view(M, V, B, ck, label):
         else:
             want = yval(key)
         ck.eq(f'{label} 损益表 {label_} 本年', B.v(SY, 'N', rr), want)
+        if not isinstance(key, tuple) and key not in ('trips', 'tons', 'km'):
+            inc = yval('inc')
+            ck.eq(f'{label} 损益表 {label_} 占营业收入', B.v(SY, 'O', rr), yval(key) / inc if inc else '')
     # ---- 资产负债表
     zr = ROWS['zc']
     for tag, (ca, cl_) in (('M', ('B', 'F')), ('A', ('C', 'G'))):

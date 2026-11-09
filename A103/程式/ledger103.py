@@ -384,7 +384,7 @@ def build_ld(ws, r):
                     'ben': f'=IF({c("ctrip")}>0,{c("F")}/{c("ctrip")},-1)',
                     'ber': f'=IF({c("cap")}>0,({c("vtrip")}+{c("ftrip")})/{c("cap")},0)',
                     'bel': f'=IF({c("rate")}>0,({c("vtrip")}+{c("ftrip")})/{c("rate")},0)',
-                    'mar': f'=IF({c("rate")}>0,({c("rate")}-{c("ber")})/{c("rate")},0)',
+                    'mar': f'=IF(AND({c("rate")}>0,{c("cap")}>0),({c("rate")}-{c("ber")})/{c("rate")},0)',
                     'listS': f'={use}',
                 })
             else:
