@@ -384,7 +384,7 @@ def fill_report_for(view):
         s = wb[DZD]
         s['B3'] = st['cus']
         s['E3'] = st['d0']
-        s['G3'] = st['d1']
+        s['H3'] = st['d1']
     return f
 
 

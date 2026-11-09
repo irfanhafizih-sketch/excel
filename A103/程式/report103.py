@@ -279,8 +279,8 @@ def build_tj(ws, r):
     note(ws, '从【运输统计】汇总：① 每个月；② 按运力（燃油车、电动车、外协车）；③ 按货物；④ 按线路；⑤ 按客户。本月＝首页选的月份，本年＝1 月到选的月份。'
              '平均运价＝运费收入÷吨数，每趟吨数＝吨数÷趟数，每公里油费（电费）＝油费（电费）÷公里。', last_col, height=36)
     period_line(ws, 3, last_col)
-    widths(ws, {'A': 16, 'B': 12, 'C': 12, 'D': 12, 'E': 14, 'F': 12, 'G': 12, 'H': 11, 'I': 11, 'J': 11, 'K': 13, 'L': 13, 'M': 11,
-                'N': 11})
+    widths(ws, {'A': 16, 'B': 12, 'C': 13, 'D': 13, 'E': 15, 'F': 13, 'G': 13, 'H': 15, 'I': 15, 'J': 15, 'K': 13, 'L': 13, 'M': 12,
+                'N': 12})
     ws.freeze_panes = 'B5'
     section(ws, 5, '① 每个月')
     heads(ws, 6, 'A', ['月份', '趟数', '吨数', '公里', '运费收入', '平均运价\n（元/吨）', '每趟吨数', '燃油车趟数', '电动车趟数', '外协车趟数',
@@ -689,15 +689,19 @@ def build_ysk(ws, r):
 def build_dzd(ws, r):
     last_col = 'K'
     title(ws, '="客户对账单（"&公司名&"）"', last_col)
-    note(ws, '黄格选客户、起止日期（客户空着＝应收账款第一个客户；起止空着＝首页选的那个月）。按日期列出这段时间的运输（【运输统计】）和收款（【资金台帐】收运费），'
+    note(ws, '第 3 行黄格选客户、起止日期（客户空着＝应收账款第一个客户；起止空着＝首页选的那个月）。按日期列出这段时间的运输（【运输统计】）和收款（【资金台帐】收运费），'
              '同一天先列运输再列收款，最右边是欠款余额。最多列 300 行，打印前看一下。', last_col, height=36)
     plain(ws, 3, 'A', '客户').font = F_TOTAL
     inp(ws, 3, 'B')
     ws.merge_cells('B3:C3')
     plain(ws, 3, 'D', '起始日期').font = F_TOTAL
     inp(ws, 3, 'E', None, DATE_CN)
-    plain(ws, 3, 'F', '截止日期').font = F_TOTAL
-    inp(ws, 3, 'G', None, DATE_CN)
+    inp(ws, 3, 'F')
+    ws.merge_cells('E3:F3')
+    plain(ws, 3, 'G', '截止日期').font = F_TOTAL
+    inp(ws, 3, 'H', None, DATE_CN)
+    inp(ws, 3, 'I')
+    ws.merge_cells('H3:I3')
     d = DataValidation(type='list', formula1='=对账客户清单', allow_blank=True)
     d.showErrorMessage = True
     ws.add_data_validation(d)
@@ -705,7 +709,7 @@ def build_dzd(ws, r):
     items = [('对账客户序', (f"=IF(TRIM('{DZD}'!$B$3&\"\")=\"\",IFERROR(INDEX(kd_j,MATCH(1,kd_k,0)),-1),"
                         f"IFERROR(INDEX(kd_j,MATCH({esc(f"TRIM('{DZD}'!$B$3&" + chr(34) + chr(34) + ")")},kd_name,0)),-1))"), INT),
              ('对账起日', f"=IF(ISNUMBER('{DZD}'!$E$3),INT('{DZD}'!$E$3),月初日)", DATE),
-             ('对账止日', f"=IF(ISNUMBER('{DZD}'!$G$3),INT('{DZD}'!$G$3),月末日)", DATE)]
+             ('对账止日', f"=IF(ISNUMBER('{DZD}'!$H$3),INT('{DZD}'!$H$3),月末日)", DATE)]
     hidden_names(ws, items, 'Y', 'Z')
     nm('对账客户清单', f"'{WD}'!${ledger103.KDS['name']}${D0 + 1}:${ledger103.KDS['name']}${D0 + N_KH}")
     ys, zj = r.ys, r.zj
