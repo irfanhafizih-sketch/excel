@@ -1191,7 +1191,9 @@ def _fp(ws, kind):
             f['p_' + k] = f'=IF({c("is_hdr")}=1,{m},{prev})'
         v = lambda k: f'IF({c("p_" + k)}=0,"",INDEX({row(r)},1,{c("p_" + k)}))'
         f.update({
-            'no': f'=IF({c("is_hdr")}=1,"",TRIM(IF({v("no")}&""<>"",{v("no")}&"",{v("code")}&""&{v("no2")}&"")))',
+            # "#" in front: Excel's COUNTIF/COUNTIFS read a 20-digit 数电发票号码 as a number and compare only 15 digits
+            'no': (f'=IF({c("is_hdr")}=1,"",IF(TRIM({v("no")}&""&{v("code")}&""&{v("no2")}&"")="","",'
+                   f'"#"&TRIM(IF({v("no")}&""<>"",{v("no")}&"",{v("code")}&""&{v("no2")}&""))))'),
             'other': f'=IF({c("is_hdr")}=1,"",TRIM({v(other)}&""))',
             'ours': f'=IF({c("is_hdr")}=1,"",TRIM({v(ours)}&""))',
             'amt': f'=IF({c("data")}=0,"",{num(v("amt"))})',

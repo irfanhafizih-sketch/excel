@@ -879,7 +879,8 @@ class Model:
                             break
             v = lambda k: cells[pos[k] - 1] if pos[k] else None
             hdr = r_['is_hdr']
-            r_['no'] = '' if hdr else (tx(v('no')) if tx(v('no')) else tx(tx(v('code')) + tx(v('no2'))))
+            no_ = '' if hdr else (tx(v('no')) if tx(v('no')) else tx(tx(v('code')) + tx(v('no2'))))
+            r_['no'] = '#' + no_ if no_ else ''          # same "#" key as the workbook (text compare in Excel/WPS COUNTIFS)
             r_['other'] = '' if hdr else tx(v('buy' if buy else 'sell'))
             r_['ours'] = '' if hdr else tx(v('sell' if buy else 'buy'))
             r_['status'] = '' if hdr else tx(v('status'))

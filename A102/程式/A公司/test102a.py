@@ -1010,7 +1010,8 @@ class Model:
                             break
             v = lambda k: cells[pos[k] - 1] if pos[k] else None
             hdr = r['is_hdr']
-            r['no'] = '' if hdr else (tx(v('no')) if tx(v('no')) else tx(tx(v('code')) + tx(v('no2'))))
+            raw = '' if hdr else (tx(v('no')) if tx(v('no')) else tx(tx(v('code')) + tx(v('no2'))))
+            r['no'] = '#' + raw if raw else ''                 # the workbook keeps "#" in front (Excel / WPS COUNTIF on 20 digits)
             r['other'] = '' if hdr else tx(v('sell' if side == 2 else 'buy'))
             r['ours'] = '' if hdr else tx(v('buy' if side == 2 else 'sell'))
             r['status'] = '' if hdr else tx(v('status'))
