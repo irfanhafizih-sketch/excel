@@ -215,7 +215,7 @@ def ys_rows():
     out.append(dict(date=D(2026, 2, 27), route='柳林-唐钢', vt='燃油车', trips=0, tons=0, rev=5000, note='甲钢厂补运费差价'))
     out.append(dict(date=D(2025, 9, 27), route='柳林-唐钢', vt='燃油车', trips=30, tons=960, hint='（开账以前的'))
     out.append(dict(date=D(2025, 12, 20), route='古交-太钢', vt='外协车', trips=12, tons=396, outs=15840, ou='外协车队B'))
-    return out
+    return sorted(out, key=lambda r: r['date'])
 
 
 YS_BAD = [dict(date='2026年1月5日', route='柳林-唐钢', vt='燃油车', trips=5, tons=160, hint='日期不对'),
@@ -287,7 +287,7 @@ def zj_rows():
         out.append(z(D(y, m, 26), f'{m}月挂靠管理费', 1000, acct='微信', cat='挂靠管理费'))
         if m in (10, 1):
             out.append(z(D(y, m, 15), '交税', out=30000 + 500 * m, cat='税费'))
-    return out
+    return sorted(out, key=lambda r: r['date'])
 
 
 ZJ_BAD = [z(D(2026, 1, 10), '收付都填了', 100, 100, cus='甲钢厂', hint='一行只填收入或支出一边'),
@@ -310,7 +310,7 @@ def fy_rows():
             dict(date=D(2026, 1, 15), sup='车辆杂费', cat='年检审车', memo='E003 年检', amt=3000, plate='示A·E003'),
             dict(date=D(2026, 3, 5), sup='维修厂A', cat='维修保养费', memo='修理厂零星', amt=3000, hint='注意：车辆费用没填车牌或运力'),
             dict(date=D(2025, 9, 20), sup='维修厂A', cat='维修保养费', memo='开账前的', amt=1000, hint='（开账以前的')]
-    return out
+    return sorted(out, key=lambda r: r['date'])
 
 
 FY_BAD = [dict(date=D(2026, 1, 20), sup='维修厂A', cat='付供应商款', amt=500, hint='费用登记只用费用、其他收入类'),

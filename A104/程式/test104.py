@@ -184,6 +184,7 @@ DD_BAD = [
     o('X-4', '欧洲客户B', D(2026, 3, 10), 1000, ship=D(2026, 3, 5), hint='注意：出货日期早于下单日期'),
     o('X-5', '国内客户C', D(2026, 1, 5), 500, status='暂停', hint='状态只填'),
     o('X-6', 'ABC Trading', D(2026, 2, 1), 1000, pre_recv=500, hint='开账以后下的单不用填开账前的数'),
+    o('X-7', '国内客户C', D(2026, 2, 2), 2000, rate=7.0, hint='注意：人民币客户不用填出货汇率'),
 ]
 
 
@@ -277,12 +278,12 @@ ZJ_ROWS = [
     z(D(2026, 2, 12), '人民币账户', '提现', out=3000, peer='现金'),
     z(D(2026, 2, 16), '人民币账户', '付报关行', out=800, sup='报关行'),
     z(D(2026, 2, 20), '美元账户', '收 ABC PO-2503 定金', 3600, cus='ABC Trading', ord='PO-2503'),
+    z(D(2026, 2, 26), '人民币账户', '股东投入', 100000, subj='实收资本'),
     z(D(2026, 2, 28), '人民币账户', '2月工资', out=26000, subj=SAL),
     z(D(2026, 3, 2), '人民币账户', '购汇', out=70500, peer='美元账户', xamt=10000),
     z(D(2026, 3, 10), '美元二户', '收 Global Imports 尾款', 21000, cus='Global Imports'),
     z(D(2026, 3, 18), '美元账户', '付深圳货代', out=1000, sup='深圳货代'),
     z(D(2026, 3, 20), '人民币账户', '收 ABC PO-2505 定金（人民币）', 42180, cus='ABC Trading', ord='PO-2505', hint='注意：账户币种跟客户币种不一样'),
-    z(D(2026, 3, 25), '人民币账户', '股东投入', 100000, subj='实收资本'),
     z(D(2026, 3, 28), '人民币账户', '收国内客户C', 5000, cus='国内客户C', hint='注意：这个客户有几个订单'),
     z(D(2026, 3, 30), '人民币账户', '收出口退税', 1000, subj='其他应收款—应收出口退税'),
     z(D(2026, 3, 31), '人民币账户', '3月工资', out=27000, subj=SAL),
@@ -302,6 +303,7 @@ ZJ_BAD = [
     z('2026年1月20日', '人民币账户', '日期写成字', out=100, subj=SAL, hint='日期不对'),
     z(D(2026, 1, 21), '人民币账户', '对方金额写了没转账', out=100, subj='管理费用—其他', xamt=50, hint='注意：对方金额只在内部转账用'),
     z(D(2026, 1, 22), '人民币账户', '人民币写了汇率', out=100, rate=7.0, subj='管理费用—其他', hint='注意：人民币账户不用填汇率'),
+    z(D(2026, 1, 23), '人民币账户', '转现金被扣了手续费', out=1000, peer='现金', xamt=995, hint='注意：同币种转账金额不一样'),
 ]
 
 SG_ROWS = [
@@ -1647,6 +1649,7 @@ def tips(M):
             (r['ship_u'] > 0 and r['ship_u'] < r['date_u'], '注意：出货日期早于下单日期'),
             (r['mode_i'] == 1 and N(r.get('comm')) != 0, '注意：买断订单的佣金不算（收入＝销售金额）'),
             (r['mode_i'] == 2 and tx(r['trate_c']) != '', '注意：代理订单不退税（退税率不用填）'),
+            (r['cur_i'] == 1 and tx(r['rate_c']) != '', '注意：人民币客户不用填出货汇率'),
             (r['canc'] and (r['pre_c'] != 0 or has_cg), '注意：取消的订单有采购（货在库存商品，不会结转成本）'),
             (r['post'] and r['mode_i'] == 1 and r['ctr'] == 0, '注意：已出货，没有采购成本（【采购明细】没登这个订单？）'),
             (r['ship_e'] > 0 and r['ship_e'] < M.open, '（开账以前出货的：不再记收入、成本，钱在客户的期初应收里）')]))
@@ -1719,6 +1722,8 @@ def tips(M):
             (h != '' and use != USE_AP, '注意：填了供应商，科目不是应付账款（不冲供应商的应付）'),
             (r['cur_i'] == 1 and tx(r['rate_c']) != '', '注意：人民币账户不用填汇率'),
             (tx(r.get('xamt')) != '' and r['peer_i'] == 0, '注意：对方金额只在内部转账用'),
+            (r['kind'] == 1 and r['curb'] == r['cur_i'] and abs(r['xb'] - abs(r['net'])) >= 0.005,
+             '注意：同币种转账金额不一样，差额记了汇兑损益（手续费最好另记一行）'),
             (isnum(r['bal']) and r['bal'] < -0.005 and M.acc[r['acct_i'] - 1]['s'] != SYS['pcard'], '注意：余额是负数（期初没填或者漏记了收入）')]))
     # 手工凭证
     T['sg'] = []
@@ -1989,10 +1994,16 @@ def check_view(M, V, B, ck, label, view):
         ck.eq(f'{p}凭证 {vno} 行{n + 1} 明细', B.v(PZ, 'C', x), want_det)
         ck.eq(f'{p}凭证 {vno} 行{n + 1} 借', B.v(PZ, 'D', x), v if v > 0 else '')
         ck.eq(f'{p}凭证 {vno} 行{n + 1} 贷', B.v(PZ, 'E', x), -v if v < 0 else '')
-    ck.eq(f'{p}凭证 {vno} 行数', B.v(PZ, 'B', top + len(lines)), '')
+    nl = max(5, len(lines))
+    for n in range(len(lines), nl):
+        ck.eq(f'{p}凭证 {vno} 空行{n + 1}', B.v(PZ, 'B', top + n), '')
     dsum = xr(sum(v for *_r, v in lines if v > 0))
-    ck.eq(f'{p}凭证 {vno} 借方合计', B.v(PZ, 'D', ROWS['pz']['tot']), dsum)
-    ck.eq(f'{p}凭证 {vno} 贷方合计', B.v(PZ, 'E', ROWS['pz']['tot']), dsum)
+    ck.eq(f'{p}凭证 {vno} 合计行', B.v(PZ, 'A', top + nl), '合计')
+    ck.eq(f'{p}凭证 {vno} 借方合计', B.v(PZ, 'D', top + nl), dsum)
+    ck.eq(f'{p}凭证 {vno} 贷方合计', B.v(PZ, 'E', top + nl), dsum)
+    ck.eq(f'{p}凭证 {vno} 制单', B.v(PZ, 'A', top + nl + 1), '制单：张会计')
+    ck.eq(f'{p}凭证 {vno} 审核', B.v(PZ, 'B', top + nl + 1), '审核：李经理')
+    ck.eq(f'{p}凭证 {vno} 没有警告', B.v(PZ, 'A', 4), '')
     dirs = V.directory()
     d0 = ROWS['pz_dir']
     for n, (memo, no, d_, amt, src) in enumerate(dirs):
@@ -2058,9 +2069,15 @@ def check_view(M, V, B, ck, label, view):
             x = r0 + n
             for c_, v in (('A', d_), ('B', memo), ('C', ordno), ('D', inc), ('E', dec), ('F', bal), ('G', vno_)):
                 ck.eq(f'{p}{sh} 行{n + 1} {c_}', B.v(sh, c_, x), v)
-        ck.eq(f'{p}{sh} 行数', B.v(sh, 'A', r0 + len(st['lines'])), '')
-        ck.eq(f'{p}{sh} 期末', B.v(sh, 'F', ROWS['stmt_' + kind]['tot']),
-              st['lines'][-1][5] if st['lines'] else st['opening'])
+        x = r0 + len(st['lines'])
+        ck.eq(f'{p}{sh} 本期合计', B.v(sh, 'B', x), '本期合计')
+        ck.eq(f'{p}{sh} 本期增加', B.v(sh, 'D', x), xr(sum(N(l_[3]) for l_ in st['lines'])))
+        ck.eq(f'{p}{sh} 本期减少', B.v(sh, 'E', x), xr(sum(N(l_[4]) for l_ in st['lines'])))
+        ck.eq(f'{p}{sh} 期末', B.v(sh, 'F', x), st['lines'][-1][5] if st['lines'] else st['opening'])
+        ck.eq(f'{p}{sh} 签章', B.v(sh, 'B', x + 1), '客户确认（签章）：' if kind == 'kh' else '供应商确认（签章）：')
+        ck.eq(f'{p}{sh} 对账单位', B.v(sh, 'B', x + 2), f'对账单位（签章）：{TITLE}')
+        ck.eq(f'{p}{sh} 签章日期', B.v(sh, 'B', x + 3), '日期：')
+        ck.eq(f'{p}{sh} 之后空', B.v(sh, 'B', x + 4), '')
     # ---- 资金汇总
     zb = ROWS['zb']
     for it in V.items:
@@ -2095,7 +2112,7 @@ def check_view(M, V, B, ck, label, view):
         x = hb['m0'] + mo - 1
         fxnet = V.A[SYS['fx']]['mon'][mo]
         jie = -sum(r['v'][2] for r in M.zj if r['ok'] and r['ym'] == y * 100 + mo)
-        ck.eq(f'{p}汇兑损益 {mo}月 汇率', B.v(HB, 'B', x), V.rates_m[mo])
+        ck.eq(f'{p}汇兑损益 {mo}月 汇率', B.v(HB, 'B', x), V.rates_m[mo] if y * 100 + mo <= M.last_ym else '')
         ck.eq(f'{p}汇兑损益 {mo}月 调汇', B.v(HB, 'C', x), V.T[mo])
         ck.eq(f'{p}汇兑损益 {mo}月 结汇', B.v(HB, 'D', x), xr(jie))
         ck.eq(f'{p}汇兑损益 {mo}月 合计', B.v(HB, 'F', x), xr(-fxnet))

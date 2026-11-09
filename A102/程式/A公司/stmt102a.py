@@ -10,7 +10,7 @@ LINE0 = 13               # first line row (row 11 header, row 12 上期结转)
 NCAND = SLOTS * 3 + 1    # summary candidates: 12 计价对象 × 3 prices + 手改差额
 F_BIG_TITLE = Font(name=FONT, size=16, bold=True)
 A_CENTER = Alignment(horizontal='center', vertical='center')
-COLS = [('A', '序号', 5, INT), ('B', '日期', 13, DATE_CN), ('C', '内容', 36, None), ('D', '原石进场\n（吨）', 11, TON),
+COLS = [('A', '序号', 5, INT), ('B', '日期', 15, DATE_CN), ('C', '内容', 44, None), ('D', '原石进场\n（吨）', 11, TON),
         ('E', '投料\n（吨）', 11, TON), ('F', '产量\n（吨）', 11, TON), ('G', '加工费', 13, MONEY), ('H', '调整', 12, MONEY),
         ('I', '收款', 13, MONEY), ('J', '未收余额', 14, MONEY), ('K', '备注', 20, None)]
 HC = ['M', 'N', 'O', 'P', 'Q']          # key, src, i, seg, candidate row
@@ -96,8 +96,8 @@ def build_js(ws, r):
             q_ = sc(slot_qty(s))
             nmx = (OBJ_FIXED[0] + '（按投料吨数）' if s == 1 else OBJ_FIXED[1] + '（按产量合计）' if s == 2 else None)
             helper(ws, x, CC['name'], nmx if nmx else f'=INDEX({r.pr("show")},{s - 2})&""', None)
-            helper(ws, x, CC['ns'], g(f'COUNTIFS({crit},{p_},">=0")+COUNTIFS({crit},{p_},"<0")'), INT)
-            helper(ws, x, CC['lo'], f'=IF({h("ns")}=0,0,_xlfn.MINIFS({p_},{crit}))', PRICE)
+            helper(ws, x, CC['ns'], g(f'COUNTIFS({crit},{p_},">=0")'), INT)
+            helper(ws, x, CC['lo'], f'=IF({h("ns")}=0,0,_xlfn.MINIFS({p_},{crit},{p_},">=0"))', PRICE)
             helper(ws, x, CC['hi'], f'=IF({h("ns")}=0,0,_xlfn.MAXIFS({p_},{crit}))', PRICE)
             helper(ws, x, CC['nmid'], f'=IF({h("ns")}=0,0,COUNTIFS({crit},{p_},">"&{h("lo")},{p_},"<"&{h("hi")}))', INT)
             helper(ws, x, CC['mid'], f'=IF({h("nmid")}=0,0,_xlfn.MINIFS({p_},{crit},{p_},">"&{h("lo")},{p_},"<"&{h("hi")}))', PRICE)
@@ -129,7 +129,7 @@ def build_js(ws, r):
     ws.merge_cells(f'G6:{last}6')
     c_ = ws.cell(6, 7, f'="结算期间："&TEXT({d0},"yyyy年m月d日")&" 至 "&TEXT({d1},"yyyy年m月d日")')
     c_.font, c_.alignment = F_TOTAL, Alignment(horizontal='right', vertical='center')
-    boxes = [('上期结转（期初未收）', '结算期初', 'A', 'B', MONEY), ('本期加工费', '结算加工费', 'C', 'C', MONEY),
+    boxes = [('上期结转（未收）', '结算期初', 'A', 'B', MONEY), ('本期加工费', '结算加工费', 'C', 'C', MONEY),
              ('本期调整', '结算调整', 'D', 'E', MONEY), ('本期收款', '结算收款', 'F', 'G', MONEY), ('期末未收', '结算期末', 'H', 'I', MONEY),
              ('期末未收（大写）', f'IF(结算期末<0,"（预收）","")&{upper("结算期末")}', 'J', 'K', None)]
     for label, f, a, b, fm in boxes:

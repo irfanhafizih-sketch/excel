@@ -657,9 +657,9 @@ def check_view(M, V, B, ck, label):
             ck.eq(L(f'发票汇总 进项 {DK_TYPES[k_]} {k}'), B.v(FPH, col_, rr), b[k])
     for m, x in enumerate(F['months']):
         rr = fr['m0'] + m
-        for col_, k in (('B', 'xa'), ('C', 'xt'), ('D', 'ja'), ('E', 'jd')):
+        for col_, k in (('B', 'xa'), ('C', 'xt'), ('D', 'jd')):
             ck.eq(L(f'发票汇总 {m + 1}月 {k}'), B.v(FPH, col_, rr), x[k])
-        ck.eq(L(f'发票汇总 {m + 1}月 差'), B.v(FPH, 'F', rr), x['xt'] - x['jd'])
+        ck.eq(L(f'发票汇总 {m + 1}月 差'), B.v(FPH, 'E', rr), x['xt'] - x['jd'])
     for key, cols in (('kd', 'ABCDE'), ('gd2', 'GHIJK')):
         items = [x for x in V[key] if x['act_i']]
         for n, x in enumerate(items):

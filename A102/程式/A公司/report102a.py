@@ -165,7 +165,7 @@ def build_lr(ws, r):
     month_cols(ws, 5)
     head(ws, 5, 'O', '说明')
     ws.row_dimensions[5].height = 24
-    widths(ws, {'A': 34, **{CL(1 + m): 11 for m in range(1, 13)}, 'N': 13, 'O': 40})
+    widths(ws, {'A': 40, **{CL(1 + m): 11 for m in range(1, 13)}, 'N': 13, 'O': 44})
     row = 6
     pos = {}
     for label, key, bold, note_ in LR_LINES:
@@ -474,8 +474,8 @@ def build_gq(ws, r):
              '应享利润按【股东】表现在的持股比例算，比例中途变过的要另外算。', last_col, height=60)
     period_line(ws, 3, last_col)
     section(ws, 5, '① 各股东')
-    heads(ws, 6, 'A', ['股东', '持股比例', '认缴出资', '年初实缴', '本年投入', '月末实缴', '未实缴', '本年应享利润', '应享的未分配利润',
-                       '权益合计', '本年宣告分红', '应付股利（月末）', '往来余额（月末）'], height=40)
+    heads(ws, 6, 'A', ['股东', '持股比例', '认缴出资', '年初实缴', '本年投入', '月末实缴', '未实缴', '本年应享利润', '应享的\n未分配利润',
+                       '权益合计', '本年宣告分红', '应付股利\n（月末）', '往来余额\n（月末；正＝他欠公司）'], height=48)
     z, fh = r.zj, r.fh
     p0 = 7
     hc = dict(pct='O', paid0='P', cur0='Q', div0='R', paid_y0='S', paid_m1='T', cur_y0='U', cur_m1='V', divp_y0='W', divp_m1='X',
@@ -502,19 +502,14 @@ def build_gq(ws, r):
         helper(ws, x, hc['show'], (f'=IF(OR({tr(e("name"))}<>"",{h("pct")}<>0,{h("paid0")}<>0,{h("cur0")}<>0,{h("div0")}<>0,'
                                    f'{h("paid_m1")}<>0,{h("cur_m1")}<>0,{h("divp_m1")}<>0,{h("decl_y")}<>0),1,0)'), INT)
         g = lambda body: f'=IF({h("show")}=0,"",{body})'
-        plain(ws, x, 'A', g(f'IF({tr(e("name"))}="","（第{j}行没名字）",{tr(e("name"))})'))
-        plain(ws, x, 'B', g(h('pct')), PCT2)
-        plain(ws, x, 'C', g(f'IF(ISNUMBER({e("sub")}),{e("sub")},"")'), MONEY)
-        plain(ws, x, 'D', g(h('paid_y0')), MONEY)
-        plain(ws, x, 'E', g(f'{h("paid_m1")}-{h("paid_y0")}'), MONEY)
-        plain(ws, x, 'F', g(h('paid_m1')), MONEY)
-        plain(ws, x, 'G', g(f'IF(ISNUMBER({e("sub")}),ROUND({e("sub")}-{h("paid_m1")},2),"")'), MONEY)
-        plain(ws, x, 'H', g(f'ROUND(本年净利润*{h("pct")},2)'), MONEY)
-        plain(ws, x, 'I', g(f'ROUND(月末未分配利润*{h("pct")},2)'), MONEY)
-        plain(ws, x, 'J', g(f'ROUND({h("paid_m1")}+月末未分配利润*{h("pct")},2)'), MONEY)
-        plain(ws, x, 'K', g(h('decl_y')), MONEY)
-        plain(ws, x, 'L', g(h('divp_m1')), MONEY)
-        plain(ws, x, 'M', g(h('cur_m1')), MONEY)
+        for cc, body, fm in (('A', f'IF({tr(e("name"))}="","（第{j}行没名字）",{tr(e("name"))})', None), ('B', h('pct'), PCT2),
+                             ('C', f'IF(ISNUMBER({e("sub")}),{e("sub")},"")', MONEY), ('D', h('paid_y0'), MONEY),
+                             ('E', f'{h("paid_m1")}-{h("paid_y0")}', MONEY), ('F', h('paid_m1'), MONEY),
+                             ('G', f'IF(ISNUMBER({e("sub")}),ROUND({e("sub")}-{h("paid_m1")},2),"")', MONEY),
+                             ('H', f'ROUND(本年净利润*{h("pct")},2)', MONEY), ('I', f'ROUND(月末未分配利润*{h("pct")},2)', MONEY),
+                             ('J', f'ROUND({h("paid_m1")}+月末未分配利润*{h("pct")},2)', MONEY), ('K', h('decl_y'), MONEY),
+                             ('L', h('divp_m1'), MONEY), ('M', h('cur_m1'), MONEY)):
+            plain(ws, x, cc, g(body), fm).border = Border()
     p9 = p0 + NG - 1
     lined(ws, f'A{p0}:M{p9}', f'${hc["show"]}{p0}=1')
     tt = p9 + 1
@@ -534,19 +529,21 @@ def build_gq(ws, r):
     # ② 可分配利润
     b0 = tt + 2
     section(ws, b0, '② 可分配利润（未分配利润）')
-    heads(ws, b0 + 1, 'A', ['项目', '金额'], height=24)
+    heads(ws, b0 + 1, 'A', ['项目', '', '', '金额'], height=24)
+    ws.merge_cells(f'A{b0 + 1}:C{b0 + 1}')
     items = [('开账时的未分配利润（开账倒算）', '=开账倒算'),
              ('开账以后的净利润（到月末）', '=INDEX(yd_net,1)+SUMIFS(yd_net,yd_m,">=1",yd_m,"<="&选月)'),
              ('开账以后宣告的分红（到月末）', f'=SUMIFS({fh("amt_u")},{upto(fh("date_u"), "月末")})'),
-             ('未分配利润（月末）', f'=ROUND(B{b0 + 2}+B{b0 + 3}-B{b0 + 4},2)'),
+             ('未分配利润（月末）', f'=ROUND(D{b0 + 2}+D{b0 + 3}-D{b0 + 4},2)'),
              ('其中：本年净利润（1 月到选的月份）', '=SUMIFS(yd_net,yd_m,">=1",yd_m,"<="&选月)'),
              ('本年宣告的分红', f'=SUMIFS({fh("amt_u")},{per(fh("date_u"), "(年初日+1)", "月末")})')]
     for k, (lab, f) in enumerate(items):
         x = b0 + 2 + k
+        ws.merge_cells(f'A{x}:C{x}')
         plain(ws, x, 'A', lab).font = F_TOTAL if k == 3 else F_PLAIN
-        (total if k == 3 else plain)(ws, x, 'B', f, MONEY)
-    nm('月末未分配利润', f"'{ws.title}'!$B${b0 + 5}")
-    nm('本年净利润', f"'{ws.title}'!$B${b0 + 6}")
+        (total if k == 3 else plain)(ws, x, 'D', f, MONEY)
+    nm('月末未分配利润', f"'{ws.title}'!$D${b0 + 5}")
+    nm('本年净利润', f"'{ws.title}'!$D${b0 + 6}")
     ROWS['gq']['b0'] = b0 + 2
     # ③ 利润分配记录（本年）
     d0 = b0 + 2 + len(items) + 1

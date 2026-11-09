@@ -192,7 +192,9 @@ PRICES = [  # 起用日期, 客户, 计价对象, 单价, hint
     (D(2025, 9, 1), '甲公司', '碎石20-40', 9.5, None),
     (D(2026, 2, 15), '甲公司', '机制砂', 15, None),
     (D(2025, 10, 1), '乙建材', '原石投料', 10, None),
+    (D(2026, 2, 15), '乙建材', '原石投料', 10.5, None),
     (D(2026, 3, 1), '乙建材', '原石投料', 11, None),
+    (D(2026, 3, 1), '丁老板', '成品（全部规格）', 14, None),
     (D(2026, 1, 1), '老客户', '成品（全部规格）', 25, '注意：这个客户「成品（全部规格）」和单个产品都设了单价'),
     (D(2026, 1, 1), '老客户', '机制砂', 30, '注意：这个客户「成品（全部规格）」和单个产品都设了单价'),
 ]
@@ -201,6 +203,7 @@ PRICES_BAD = [
     (D(2025, 10, 1), '不认识的客户', '机制砂', 20, '客户不在【客户】表'),
     (D(2025, 10, 1), None, '碎石5-10', 20, '计价对象不在清单'),
     (D(2025, 10, 1), '丙搅拌站', '石粉', None, '没填单价'),
+    (D(2026, 1, 1), '丙搅拌站', '碎石10-20', -5, '单价不能是负数'),
 ]
 JIA_SPLIT = [0.34, 0.08, 0.12, 0.20, 0.13, 0.11]
 
@@ -226,7 +229,7 @@ def production():
             if n_j % 7 == 3:
                 r['down'] = round(1 + 2 * next(g), 1)
                 r['reason'] = '换锤头'
-            if d == D(2026, 1, 20):
+            if d == D(2026, 3, 20):
                 r['fee'] = 20000
                 r['hint'] = '注意：加工费≠按单价算的'
             if d == D(2026, 2, 25):
@@ -610,8 +613,8 @@ def fill(wb):
                 ws[f'{FPc["pick"]}{x}'] = r['pick']
 
 
-VIEWS = [('首页空着', None, None, {}), ('2025年12月', 2025, 12, dict(cus='丙搅拌站')),
-         ('2026年2月', 2026, 2, dict(cus='乙建材', d0=D(2026, 1, 15), d1=D(2026, 3, 10)))]
+VIEWS = [('首页空着', None, None, {}), ('2025年12月', 2025, 12, dict(cus='乙建材', d0=D(2026, 2, 1), d1=D(2026, 3, 31))),
+         ('2026年2月', 2026, 2, dict(cus='丙搅拌站', d0=D(2026, 1, 15), d1=D(2026, 3, 10)))]
 
 
 def fill_report_for(view):
@@ -707,7 +710,7 @@ class Model:
             r['cus_i'] = 0 if tx(cus) == '' else (first_pos(self.kh_names, tx(cus)) or -1)
             r['obj_i'] = first_pos(OBJ, tx(obj)) if tx(obj) else 0
             r['price'] = price
-            r['ok'] = 1 if (r['date_u'] and r['cus_i'] >= 0 and r['obj_i'] > 0 and isnum(price)) else 0
+            r['ok'] = 1 if (r['date_u'] and r['cus_i'] >= 0 and r['obj_i'] > 0 and isnum(price) and price >= 0) else 0
             r['key'] = (r['cus_i'], r['obj_i'], r['date_u']) if r['ok'] else None
             self.dj.append(r)
         keys = [r['key'] for r in self.dj]
@@ -745,22 +748,23 @@ class Model:
             r['qty'] = qty
             p = {}
             for s in range(1, SLOTS + 1):
-                p[s] = '' if (not r['ok'] or N(qty[s]) == 0) else self.price(r['cus_i'], s, r['date_u'], r['own'])
+                v = -1 if (not r['ok'] or N(qty[s]) == 0) else self.price(r['cus_i'], s, r['date_u'], r['own'])
+                p[s] = -1 if v == '' else v
             r['p'] = p
-            r['fee_c'] = sum(N(qty[s]) * N(p[s]) for s in range(1, SLOTS + 1)) if r['ok'] else 0
+            r['fee_c'] = sum(N(qty[s]) * max(0, p[s]) for s in range(1, SLOTS + 1)) if r['ok'] else 0
             tons = N(r.get('feed')) != 0 or N(r['qsum']) != 0
             r['fee_v'] = r['fee'] if 'fee' in r0 else (r['fee_c'] if tons else '')
             r['fee_u'] = (r['fee_v'] if isnum(r['fee_v']) else 0) if r['ok'] else 0
             r['diff'] = r['fee_u'] - r['fee_c'] if r['ok'] else 0
-            anyp = sum(1 for s in range(1, SLOTS + 1) if isnum(p[s]))
+            anyp = sum(1 for s in range(1, SLOTS + 1) if p[s] >= 0)
             if not r['ok']:
                 r['np'] = 0
             elif anyp == 0 and (N(r.get('feed')) + N(r['qsum'])) != 0:
                 r['np'] = 1
-            elif p[1] != '' or p[2] != '':
+            elif p[1] >= 0 or p[2] >= 0:
                 r['np'] = 0
             else:
-                r['np'] = sum(1 for k in range(1, NP + 1) if N(r['qv'][k]) != 0 and p[k + 2] == '')
+                r['np'] = sum(1 for k in range(1, NP + 1) if N(r['qv'][k]) != 0 and p[k + 2] < 0)
             r['yld'] = (r['qsum'] / r['feed']) if (N(r.get('feed')) > 0 and N(r['qsum']) > 0) else ''
             cus = self.kh[r['cus_i'] - 1] if r['cus_i'] else None
             r['due'] = eom(r['date_u'], cus['term_u']) if r['ok'] else 0
@@ -1111,7 +1115,7 @@ class Model2(Model):
                     divp=xr(g['div0'] + decl + zs(CT['支付分红'])), decl=decl)
 
     # ---------------------------------------------------------------- one month (or the 年前 row) of the 利润表
-    def pl(self, d0, d1, Y, n_):
+    def pl(self, d0, d1, Y, n_, cut=None):
         inr = lambda d: bool(d) and d0 <= d <= d1
         zpl = lambda c: -sum(r['net'] for r in self.zj if r['pl'] == c and inr(r['date_u']))
         cpl = lambda c: sum(r['amt_u'] for r in self.cg if r['pl'] == c and inr(r['date_u']))
@@ -1125,6 +1129,8 @@ class Model2(Model):
         A = lambda line, t: sum(self.acc_after(a, t) for a in self.zc if a['ok'] and a['line_i'] == line)
         if n_ == 0:
             o['dep1'], o['dep2'] = A(1, Y * 12), A(2, Y * 12)
+        elif cut and D(Y, n_, 1) > cut:
+            o['dep1'] = o['dep2'] = 0
         else:
             o['dep1'] = A(1, Y * 12 + n_) - A(1, Y * 12 + n_ - 1)
             o['dep2'] = A(2, Y * 12 + n_) - A(2, Y * 12 + n_ - 1)
@@ -1174,9 +1180,11 @@ class Model2(Model):
         m1 = eom(m0)
         Y0 = max(y0 - DAY, OPEN - DAY)
         V = dict(Y=Y, M=M, y0=y0, m0=m0, m1=m1, Y0=Y0)
+        cut = max(m1, eom(L))
+        V['cut'] = cut
         rows = [self.pl(OPEN, y0 - DAY, Y, 0)]
         for m in range(1, 13):
-            rows.append(self.pl(max(OPEN, D(Y, m, 1)), eom(D(Y, m, 1)), Y, m))
+            rows.append(self.pl(max(OPEN, D(Y, m, 1)), eom(D(Y, m, 1)), Y, m, cut))
         V['yd'] = rows
         ytd = lambda k: sum(rows[m][k] for m in range(1, M + 1))
         V['ytd'] = ytd
@@ -1348,7 +1356,7 @@ class Model2(Model):
             b['SUMLE'] = b['SUML'] + b['SUME']
             b['CHK'] = xr(b['SUMA'] - b['SUMLE'])
             V['bs'][col] = b
-        V['re_m1'] = V['bs']['B']['re']
+        V['re_m1'] = xr(V['bs']['B']['re'])          # 股东权益② rounds it before it is shared out
         V['np_y'] = ytd('net')
         # ---- employees
         ed = []
@@ -1437,7 +1445,7 @@ class Model2(Model):
         S['lines'] = lines
         cands = []
         for s in range(1, SLOTS + 1):
-            pr = [r for r in rows if isnum(r['p'][s])]
+            pr = [r for r in rows if r['p'][s] >= 0]
             ps = [r['p'][s] for r in pr]
             name = (OBJ_FIXED[0] + '（按投料吨数）' if s == 1 else OBJ_FIXED[1] + '（按产量合计）' if s == 2 else SHOW[s - 3])
             lo, hi = (min(ps), max(ps)) if ps else (0, 0)
@@ -1811,6 +1819,17 @@ def check_view(M, V, B, ck, label):
         ck.eq(f'{label} 结算单 汇总合计＝本期加工费', xr(J['ctot']), xr(J['fee']))
         for col_, k in (('A', 'open'), ('C', 'fee'), ('D', 'adj'), ('F', 'rcv'), ('H', 'end')):
             ck.eq(f'{label} 结算单 抬头 {k}', B.v(JS, col_, 8), J[k])
+        p = M.kh[J['sel'] - 1]
+        ck.eq(f'{label} 结算单 客户行', B.v(JS, 'A', 6), '客户：' + p['name'] + (f'（{p["nm_u"]}）' if p['nm_u'] != p['name'] else ''))
+        ck.eq(f'{label} 结算单 期间行', B.v(JS, 'G', 6),
+              f'结算期间：{J["d0"].year}年{J["d0"].month}月{J["d0"].day}日 至 {J["d1"].year}年{J["d1"].month}月{J["d1"].day}日')
+        if not J['need'] and J['needp'] == 0 and J['invd'] == 0 and abs(J['ni1']) < 0.005:
+            inv_t = '发票：这个客户不要发票'
+        else:
+            tail = (f' 还没开票 {J["ni1"]:,.2f}' if J['ni1'] >= 0.005 else f' 多开了 {-J["ni1"]:,.2f}' if J['ni1'] <= -0.005 else ' 票已开齐')
+            inv_t = (f'发票：本期要开票的加工费 {J["needp"]:,.2f}，本期已开票 {J["invd"]:,.2f}；截至 {J["d1"].year}年{J["d1"].month}月'
+                     f'{J["d1"].day}日{tail}')
+        ck.eq(f'{label} 结算单 发票行', B.v(JS, 'A', 9), inv_t)
         st = ''
         if J['np'] > 0:
             st = f'注意：这段期间有 {J["np"]} 天有吨数没有单价（没算钱），到录入本【加工单价】补上'
@@ -1841,7 +1860,7 @@ def check_view(M, V, B, ck, label):
     want = [V['open_re'], rows[0]['net'] + V['ytd']('net'), decl_m1, xr(V['open_re'] + rows[0]['net'] + V['ytd']('net') - decl_m1),
             V['ytd']('net'), sum(r['amt_u'] for r in M.fh if r['date_u'] and V['Y0'] < r['date_u'] <= m1)]
     for k, v in enumerate(want):
-        ck.eq(f'{label} 股东权益② 第{k + 1}项', B.v(GQ, 'B', b0 + k), v)
+        ck.eq(f'{label} 股东权益② 第{k + 1}项', B.v(GQ, 'D', b0 + k), v)
     lst = [r for r in M.fh if r['ok'] and V['Y0'] < r['date_u'] <= m1]
     for n, r in enumerate(lst):
         x = G['l0'] + n
@@ -1980,6 +1999,15 @@ def check_view(M, V, B, ck, label):
              bs['stock'], bs['NBV'], bs['wage'], bs['divp'], bs['re'], 0]
     for k, v in enumerate(right):
         ck.eq(f'{label} 首页② 第{k + 1}项', B.v(HOME, 'G', ROWS['home_right'] + k), v)
+    for j, g in enumerate(V['gq']):
+        x = ROWS['home_gq'] + j
+        show = bool(g['name'] or g['pct'] or g['paid0'] or g['cur0'] or g['div0'] or g['m1']['paid'] or g['m1']['cur'] or g['m1']['divp']
+                    or (g['m1']['decl'] - g['y0']['decl']))
+        ck.eq(f'{label} 首页③ 第{j + 1}行 名称', B.v(HOME, 'A', x), (g['name'] or f'（第{j + 1}行没名字）') if show else '')
+        if show:
+            ck.eq(f'{label} 首页③ 第{j + 1}行 比例', B.v(HOME, 'B', x), g['pct'])
+            ck.eq(f'{label} 首页③ 第{j + 1}行 实缴', B.v(HOME, 'C', x), g['m1']['paid'])
+            ck.eq(f'{label} 首页③ 第{j + 1}行 应享', B.v(HOME, 'D', x), xr(V['re_m1'] * g['pct']))
     for k, (lab, sh, cl, r0, r1) in enumerate(report102a.ENTRY_TIPS):
         tips = [B.v(sh, cl, r) for r in range(r0, r1 + 1)]
         ck.eq(f'{label} 首页④ {lab} 红字', B.v(HOME, 'G', ROWS['home_tips'] + k), sum(1 for t in tips if red(t)))

@@ -110,6 +110,7 @@ def home_names(ws, r):
         ('期间', '=选年&"年"&选月&"月"', None),
         ('年初日', '=MAX(年初-1,开账日期-1)', DATE),          # the 年初 column: the day before 年初, not before 开账
         ('开账序', '=YEAR(开账日期)*12+MONTH(开账日期)', INT),
+        ('计提到', '=MAX(月末,EOMONTH(MAX(最后记录日,开账日期),0))', DATE),   # depreciation is shown up to this month end
         ('公司名', f'=IF({tr(s("name"))}="","{CO}",{tr(s("name"))})', None),
         ('联系人', f'={tr(s("contact"))}', None),
         ('电话', f'={tr(s("phone"))}', None),
@@ -154,6 +155,7 @@ def landscape(ws, portrait=False):
 
 
 def stock_at(r, k, d):
-    """月末库存 of 成本要素 k at day d: the latest 月末库存 row of that element with month end ≤ d (0 when none)"""
+    """月末库存 of 成本要素 k at day d: the latest 月末库存 row of that element with month end ≤ d (0 when none; keys of the rows
+    that do not count are -1, so MATCH(0, …) finds nothing)"""
     m = f'_xlfn.MAXIFS({r.kc("key")},{r.kc("key")},"<="&({k * 100000}+{d}),{r.kc("key")},">"&{k * 100000})'
     return f'IFERROR(INDEX({r.kc("amt")},MATCH({m},{r.kc("key")},0)),0)'

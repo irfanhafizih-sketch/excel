@@ -100,7 +100,7 @@ def build_ls(ws, r):
         head(ws, D0 - 1, V[k], h)
     ws.row_dimensions[D0 - 1].height = 32
     widths(ws, {'A': 6, 'B': 11, 'C': 9, 'D': 11, 'E': 18, 'F': 9, 'G': 16, 'H': 10, 'I': 10, 'J': 6, 'K': 13, 'L': 10, 'M': 11, 'N': 13,
-                'O': 10, 'P': 14, 'Q': 34})
+                'O': 10, 'P': 14, 'Q': 40})
     for k, h in LS_CALC:
         head(ws, D0 - 1, C[k], h, helper=True)
     dy = lambda k, x: f'INDEX(dy_{k},{x})'
@@ -145,8 +145,8 @@ def build_ls(ws, r):
             'amt': g(c('dv')), 'price': g(f'IF({c("dq")}=0,"",ABS({c("dv")}/{c("dq")}))'),
             'qa': g(c('qa')), 'va': g(c('va')), 'avg': g(f'IF({c("qa")}>{LOWER},{c("va")}/{c("qa")},"")'),
             'src': g(f'CHOOSE({s_},"采购入库","销售出库","库存调整")&"第"&({sr}+{R0 - 1})&"行"'),
-            'tip': g(f'IF(AND({c("dq")}<0,{c("qa")}<-{LOWER}),"负库存：出库前只有 "&TEXT({c("qb")},"0.###")&INDEX({r.sp("unit")},{c("kk")})&"，"'
-                     f'&IF({c("fb")}=1,"成本按参考成本算","")&"（采购漏记了？）",IF({c("fb")}=1,"注意：出库前库存是 0，成本按参考成本（空着按平均进价）算",""))'),
+            'tip': g(f'IF(AND({c("dq")}<0,{c("qa")}<-{LOWER}),"负库存：出库前只有 "&TEXT({c("qb")},"0.###")&INDEX({r.sp("unit")},{c("kk")})'
+                     f'&IF({c("fb")}=1,"（成本按参考成本）",""),IF({c("fb")}=1,"注意：出库前没有库存，成本按参考成本算",""))'),
         }
         fmts = {'date': DATE, 'qin': QTY, 'qout': QTY, 'amt': MONEY, 'price': NUM4, 'qa': QTY, 'va': MONEY, 'avg': NUM4, 'seq': INT}
         for k, v in vis.items():

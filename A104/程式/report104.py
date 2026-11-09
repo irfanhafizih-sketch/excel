@@ -440,42 +440,47 @@ def build_pz(ws, r):
         v = f'$T{row}'
         helper(ws, row, 'X', (f'=IF(ABS({v})<0.005,"",IF({v}>0,COUNTIF($T$8:$T{row},">=0.005"),'
                               f'COUNTIF($T$8:$T${7 + N_VL},">=0.005")+COUNTIF($T$8:$T{row},"<=-0.005")))'), INT)
-    for i in range(1, N_VL + 1):
-        row = 7 + i
-        helper(ws, row, 'Z', f'=IFERROR(MATCH({i},$X$8:$X${7 + N_VL},0),0)', INT)
+    H['nl'] = '$R$2'
+    helper(ws, 2, 'Q', 'nl')
+    helper(ws, 2, 'R', f'=MAX(5,COUNT($X$8:$X${7 + N_VL}))', INT)
+    vend = 7 + N_VL + 2
+    for j in range(1, N_VL + 3):
+        row = 7 + j
+        st = f'$AA{row}'
+        helper(ws, row, 'AA', f'=IF({j}<={H["nl"]},1,IF({j}={H["nl"]}+1,2,IF({j}={H["nl"]}+2,3,0)))', INT)
+        helper(ws, row, 'Z', f'=IFERROR(MATCH({j},$X$8:$X${7 + N_VL},0),0)' if j <= N_VL else '=0', INT)
         q = f'$Z{row}'
         s_ = f'INDEX($U$8:$U${7 + N_VL},{q})'
         aux = f'INDEX($V$8:$V${7 + N_VL},{q})'
         v = f'INDEX($T$8:$T${7 + N_VL},{q})'
-        plain(ws, row, 'A', f'=IF({q}=0,"",INDEX($W$8:$W${7 + N_VL},{q}))', wrap=True)
-        plain(ws, row, 'B', f'=IF({q}=0,"",INDEX({r.km("gl")},{s_})&"")')
+        helper(ws, row, 'AB', f'=IF(AND({st}=1,{q}>0),IF({v}>0,{v},0),0)', MONEY)
+        helper(ws, row, 'AC', f'=IF(AND({st}=1,{q}>0),IF({v}<0,-{v},0),0)', MONEY)
+        line = f'AND({st}=1,{q}>0)'
+        plain(ws, row, 'A', f'=IF({line},INDEX($W$8:$W${7 + N_VL},{q}),IF({st}=2,"合计",IF({st}=3,"制单："&制单人,"")))', wrap=True)
+        plain(ws, row, 'B', f'=IF({line},INDEX({r.km("gl")},{s_})&"",IF({st}=3,"审核："&审核人,""))')
         det = f'TRIM(INDEX({r.km("det")},{s_})&"")'
-        plain(ws, row, 'C', f'=IF({q}=0,"",IF({aux}="",{det},IF({det}="",{aux},{det}&"—"&{aux})))')
-        plain(ws, row, 'D', f'=IF({q}=0,"",IF({v}>0,{v},""))', MONEY)
-        plain(ws, row, 'E', f'=IF({q}=0,"",IF({v}<0,-{v},""))', MONEY)
+        plain(ws, row, 'C', f'=IF({line},IF({aux}="",{det},IF({det}="",{aux},{det}&"—"&{aux})),IF({st}=3,"记账：",""))')
+        plain(ws, row, 'D', f'=IF({line},IF($AB{row}>0,$AB{row},""),IF({st}=2,ROUND(SUM($AB$8:$AB${vend}),2),""))', MONEY)
+        plain(ws, row, 'E', f'=IF({line},IF($AC{row}>0,$AC{row},""),IF({st}=2,ROUND(SUM($AC$8:$AC${vend}),2),""))', MONEY)
+        for c in 'ABCDE':
+            ws[f'{c}{row}'].border = Border()
         ws.row_dimensions[row].height = 18
-        if i > 8:
-            for c in 'ABCDE':
-                ws[f'{c}{row}'].border = Border()
-    lined(ws, f'A16:E{7 + N_VL}', '$Z16>0')
-    tr_ = 8 + N_VL
-    total(ws, tr_, 'A', '合计'); total(ws, tr_, 'B'); total(ws, tr_, 'C')
-    total(ws, tr_, 'D', f'=ROUND(SUM(D8:D{tr_ - 1}),2)', MONEY)
-    total(ws, tr_, 'E', f'=ROUND(SUM(E8:E{tr_ - 1}),2)', MONEY)
-    plain(ws, tr_ + 1, 'A', '="制单："&制单人')
-    plain(ws, tr_ + 1, 'B', '="审核："&审核人')
-    plain(ws, tr_ + 1, 'C', '记账：')
-    c_ = ws.cell(tr_ + 2, 1, f'=IF({T}=0,"这个月没有这张凭证（看下面的凭证目录）",IF(ROUND($D${tr_}-$E${tr_},2)<>0,"借贷不平，请检查",""))')
+    lined(ws, f'A8:E{vend}', 'OR($AA8=1,$AA8=2)')
+    ws.conditional_formatting.add(f'A8:E{vend}', FormulaRule(formula=['$AA8=2'], font=Font(bold=True), fill=FILL_TOTAL))
+    c_ = ws.cell(4, 1, (f'=IF({H["n_z"]}+{H["n_j"]}=0,"这个月还没有凭证",IF({T}=0,"这个月没有这张凭证（看下面的凭证目录）",'
+                        f'IF(ROUND(SUM($AB$8:$AB${vend})-SUM($AC$8:$AC${vend}),2)<>0,"借贷不平，请检查","")))'))
     c_.font = F_WARN
-    if COUNT_LINES_NOTE:
-        ws.cell(tr_ + 2, 3, f'=IF(AND({T}=6,{N_}+1>{N_VL}),"调汇的客户太多，只列了前 {N_VL - 1} 行","")').font = F_WARN
-    for c in 'QRTUVWXYZ':
+    ws.cell(4, 3, f'=IF(AND({T}=6,{N_}+1>{N_VL}),"调汇的客户太多，只列了前 {N_VL - 1} 行","")').font = F_WARN
+    tr_ = vend
+    for c in ('Q', 'R', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', 'AA', 'AB', 'AC'):
         ws.column_dimensions[c].hidden = True
-    ROWS['pz'] = dict(top=8, tot=tr_, H=H)
-    ws.print_area = f'A1:E{tr_ + 2}'
+    ROWS['pz'] = dict(top=8, H=H)
+    helper(ws, 2, 'S', f'=7+{H["nl"]}+2', INT)
+    ws.column_dimensions['S'].hidden = True
+    PRINT[PZ] = f"'{PZ}'!$A$1:INDEX('{PZ}'!$E$1:$E${vend},'{PZ}'!$S$2)"
     landscape(ws, portrait=True)
     # ---- 本月凭证目录
-    d0 = tr_ + 4
+    d0 = vend + 3
     section(ws, d0, '="本月凭证目录："&期间&"（转账凭证在前，记账凭证在后）"')
     heads(ws, d0 + 1, 'A', ['摘要', '凭证号', '日期', '借方合计', '来源'])
     head(ws, d0 + 1, 'G', '凭证号', helper=True)
@@ -487,8 +492,9 @@ def build_pz(ws, r):
                               f'IF({k}-{H["n_z"]}<={H["n_j"]},1,0))'), INT)
         tt = f'$H{row}'
         key = f'(c_ym*10000+{n})'
-        helper(ws, row, 'I', (f'=IF({tt}=0,0,IF({tt}=6,-1,IFERROR(MATCH({key},CHOOSE({tt},{zj("vk")},{cg("vk")},{fy("vk")},'
-                              f'{dd("vk")},{sg("vk")}),0),0)))'), INT)
+        mt = lambda name: f'IFERROR(MATCH({key},{name},0),0)'
+        helper(ws, row, 'I', (f'=IF({tt}=0,0,IF({tt}=6,-1,IF({tt}=1,{mt(zj("vk"))},IF({tt}=2,{mt(cg("vk"))},IF({tt}=3,{mt(fy("vk"))},'
+                              f'IF({tt}=4,{mt(dd("vk"))},{mt(sg("vk"))}))))))'), INT)
         pp = f'$I{row}'
         g = lambda name: f'INDEX({name},{pp})'
         vno = f'IF({tt}=0,"",IF({tt}=1,"记-","转-")&TEXT({n},"000"))'
@@ -517,7 +523,6 @@ def build_pz(ws, r):
     ROWS['pz_dir'] = d0 + 2
 
 
-COUNT_LINES_NOTE = True
 
 
 # ===================================================================================== 订单利润
@@ -659,7 +664,7 @@ def build_stmt(ws, r, kind):
     inp(ws, 3, 'D', None, DATE_CN)
     plain(ws, 3, 'E', '截止日期').font = F_TOTAL
     inp(ws, 3, 'F', None, DATE_CN)
-    widths(ws, {'A': 12, 'B': 22, 'C': 14, 'D': 15, 'E': 15, 'F': 15, 'G': 16})
+    widths(ws, {'A': 12, 'B': 34, 'C': 14, 'D': 15, 'E': 15, 'F': 15, 'G': 16})
     p = 'wc' if kh else 'ws'
     sel = 'dz_kc' if kh else 'dz_ks'
     s0, s1 = ('dz_k0', 'dz_k1') if kh else ('dz_s0', 'dz_s1')
@@ -667,71 +672,73 @@ def build_stmt(ws, r, kind):
     cur_txt = f'IF(INDEX(wc_cur,{sel})=2,"美元","人民币")' if kh else '"人民币"'
     c_ = ws.cell(4, 1, f'=IF({sel}=0,"（没有这个{who}）",INDEX({p}_name,{sel})&"　"&TEXT({s0},"yyyy年m月d日")&" 至 "&TEXT({s1},"yyyy年m月d日")&"　币种："&{cur_txt})')
     c_.font = F_SECTION
-    ws.merge_cells('A4:G4')
+    ws.merge_cells('A4:F4')
     heads(ws, 5, 'A', ['日期', '摘要', '订单号', '出货（应收增加）' if kh else '采购、费用（应付增加）', '收款' if kh else '付款',
                        '余额' if kh else '余额（欠他的）', '单据号／凭证'], height=32)
     plain(ws, 6, 'A', f'=IF({sel}=0,"",{s0})', DATE)
     plain(ws, 6, 'B', '上期结转（起始日以前）')
     plain(ws, 6, 'F', f'=IF({sel}=0,"",{opening})', MONEY)
     keyname = 'dz_kkey' if kh else 'dz_skey'
-    for n in range(1, L.N_ST + 1):
+    last = 6 + L.N_ST + 4
+    who_sign = '客户确认（签章）：' if kh else '供应商确认（签章）：'
+    for n in range(1, L.N_ST + 5):
         row = 6 + n
-        helper(ws, row, 'J', f'=IFERROR(SMALL({keyname},{n}),"")', '0')
+        helper(ws, row, 'J', f'=IFERROR(SMALL({keyname},{n}),"")' if n <= L.N_ST else '=""', '0')
         k = f'$J{row}'
         helper(ws, row, 'K', f'=IF({k}="","",MOD({k},100000))', INT)
+        prev = '1' if n == 1 else f'$L{row - 1}'
+        helper(ws, row, 'L', f'=IF({k}<>"",1,IF({prev}=1,2,IF({prev}=2,3,IF({prev}=3,4,IF({prev}=4,5,0)))))', INT)
         src = f'$K{row}'
+        st = f'$L{row}'
         if kh:
             isord = f'{src}<2000'
             i_o, i_z = src, f'({src}-2000)'
+            inc = f'IF({isord},INDEX({dd("base_o")},{i_o}),0)'
+            dec = f'IF({isord},0,-INDEX({zj("aro")},{i_z}))'
             fields = {
-                'A': (f'=IF({k}="","",INT({k}/100000))', DATE),
-                'B': (f'=IF({k}="","",IF({isord},"出货 "&INDEX({dd("goods")},{i_o}),INDEX({zj("memo")},{i_z})&""))', None),
-                'C': (f'=IF({k}="","",IF({isord},INDEX({dd("no")},{i_o}),INDEX({zj("ord")},{i_z}))&"")', None),
-                'D': (f'=IF({k}="","",IF({isord},INDEX({dd("base_o")},{i_o}),""))', MONEY),
-                'E': (f'=IF({k}="","",IF({isord},"",-INDEX({zj("aro")},{i_z})))', MONEY),
-                'G': (f'=IF({k}="","",IF({isord},INDEX({dd("vno")},{i_o}),INDEX({zj("vno")},{i_z}))&"")', None),
+                'A': (f'IF({st}=1,INT({k}/100000),"")', DATE),
+                'B': (f'IF({st}=1,IF({isord},"出货 "&INDEX({dd("goods")},{i_o}),INDEX({zj("memo")},{i_z})&""),{{foot}})', None),
+                'C': (f'IF({st}=1,IF({isord},INDEX({dd("no")},{i_o}),INDEX({zj("ord")},{i_z}))&"","")', None),
+                'G': (f'IF({st}=1,IF({isord},INDEX({dd("vno")},{i_o}),INDEX({zj("vno")},{i_z}))&"","")', None),
             }
+            show_inc, show_dec = f'IF({isord},{inc},"")', f'IF({isord},"",{dec})'
         else:
             iscg, isfy = f'{src}<4000', f'AND({src}>4000,{src}<6000)'
             i_c, i_f, i_z = src, f'({src}-4000)', f'({src}-6000)'
+            inc = f'IF({iscg},-INDEX({cg("v7")},{i_c}),IF({isfy},-INDEX({fy("v2")},{i_f}),0))'
+            dec = f'IF(OR({iscg},{isfy}),0,INDEX({zj("v2")},{i_z}))'
             fields = {
-                'A': (f'=IF({k}="","",INT({k}/100000))', DATE),
-                'B': (f'=IF({k}="","",IF({iscg},"采购 "&INDEX({cg("goods")},{i_c}),IF({isfy},INDEX({fy("subj")},{i_f})&" "&'
-                      f'INDEX({fy("memo")},{i_f}),INDEX({zj("memo")},{i_z})&"")))', None),
-                'C': (f'=IF({k}="","",IF({iscg},INDEX({cg("ord")},{i_c}),IF({isfy},INDEX({fy("ord")},{i_f}),INDEX({zj("ord")},{i_z})))&"")', None),
-                'D': (f'=IF({k}="","",IF({iscg},-INDEX({cg("v7")},{i_c}),IF({isfy},-INDEX({fy("v2")},{i_f}),"")))', MONEY),
-                'E': (f'=IF({k}="","",IF(OR({iscg},{isfy}),"",INDEX({zj("v2")},{i_z})))', MONEY),
-                'G': (f'=IF({k}="","",IF({iscg},INDEX({cg("doc")},{i_c})&" "&INDEX({cg("vno")},{i_c}),IF({isfy},INDEX({fy("doc")},{i_f})&" "&'
-                      f'INDEX({fy("vno")},{i_f}),INDEX({zj("vno")},{i_z})))&"")', None),
+                'A': (f'IF({st}=1,INT({k}/100000),"")', DATE),
+                'B': (f'IF({st}=1,IF({iscg},"采购 "&INDEX({cg("goods")},{i_c}),IF({isfy},INDEX({fy("subj")},{i_f})&" "&'
+                      f'INDEX({fy("memo")},{i_f}),INDEX({zj("memo")},{i_z})&"")),{{foot}})', None),
+                'C': (f'IF({st}=1,IF({iscg},INDEX({cg("ord")},{i_c}),IF({isfy},INDEX({fy("ord")},{i_f}),INDEX({zj("ord")},{i_z})))&"","")', None),
+                'G': (f'IF({st}=1,IF({iscg},INDEX({cg("doc")},{i_c})&" "&INDEX({cg("vno")},{i_c}),IF({isfy},INDEX({fy("doc")},{i_f})&" "&'
+                      f'INDEX({fy("vno")},{i_f}),INDEX({zj("vno")},{i_z})))&"","")', None),
             }
+            show_inc, show_dec = f'IF(OR({iscg},{isfy}),{inc},"")', f'IF(OR({iscg},{isfy}),"",{dec})'
+        helper(ws, row, 'M', f'=IF({st}=1,{inc},0)', MONEY)
+        helper(ws, row, 'N', f'=IF({st}=1,{dec},0)', MONEY)
+        foot = (f'IF({st}=2,"本期合计",IF({st}=3,"{who_sign}",IF({st}=4,"对账单位（签章）："&公司名,'
+                f'IF({st}=5,"日期：",""))))')
         for c, (f, fm) in fields.items():
-            plain(ws, row, c, f, fm).border = Border()
-        plain(ws, row, 'F', f'=IF({k}="","",ROUND(F{row - 1}+N(D{row})-N(E{row}),2))', MONEY).border = Border()
-    last = 6 + L.N_ST
-    lined(ws, f'A7:G{last}', '$J7<>""')
-    for c in 'JK':
+            plain(ws, row, c, '=' + f.replace('{foot}', foot), fm).border = Border()
+        plain(ws, row, 'D', f'=IF({st}=1,{show_inc},IF({st}=2,ROUND(SUM($M$7:$M${last}),2),""))', MONEY).border = Border()
+        plain(ws, row, 'E', f'=IF({st}=1,{show_dec},IF({st}=2,ROUND(SUM($N$7:$N${last}),2),""))', MONEY).border = Border()
+        plain(ws, row, 'F', f'=IF({st}=1,ROUND(F{row - 1}+$M{row}-$N{row},2),IF({st}=2,F{row - 1},""))', MONEY).border = Border()
+    lined(ws, f'A7:G{last}', 'OR($L7=1,$L7=2)')
+    ws.conditional_formatting.add(f'A7:G{last}', FormulaRule(formula=['$L7=2'], font=Font(bold=True), fill=FILL_TOTAL))
+    for c in 'JKLMN':
         ws.column_dimensions[c].hidden = True
-    tr_ = last + 1
-    total(ws, tr_, 'A')
-    total(ws, tr_, 'B', '本期合计')
-    total(ws, tr_, 'C')
-    total(ws, tr_, 'D', f'=ROUND(SUM(D7:D{last}),2)', MONEY)
-    total(ws, tr_, 'E', f'=ROUND(SUM(E7:E{last}),2)', MONEY)
-    total(ws, tr_, 'F', f'=IF({sel}=0,"",ROUND(F6+D{tr_}-E{tr_},2))', MONEY)
-    total(ws, tr_, 'G')
-    c_ = ws.cell(tr_ + 1, 1, f'=IF(COUNT({keyname})>{L.N_ST},"超过 {L.N_ST} 行，只列了前 {L.N_ST} 行（缩短起止日期）","")')
+    c_ = ws.cell(4, 7, f'=IF(COUNT({keyname})>{L.N_ST},"超过 {L.N_ST} 行，只列了前 {L.N_ST} 行","")')
     c_.font = F_WARN
-    plain(ws, tr_ + 2, 'A', f'={chr(34)}{"客户" if kh else "供应商"}确认（签章）：{chr(34)}').border = Border()
-    plain(ws, tr_ + 2, 'E', '="对账单位（签章）："&公司名').border = Border()
     # the list of names for the B3 dropdown: a local copy (a validation list cannot point at the other book)
-    helper(ws, 2, 'L', f'=COUNT({p}_rc)', INT)
-    head(ws, 4, 'M', '下拉', helper=True)
+    helper(ws, 2, 'P', f'=COUNT({p}_rc)', INT)
+    head(ws, 4, 'P', '下拉', helper=True)
     n_ = N_KH if kh else N_GY
     for x in range(1, n_ + 1):
-        helper(ws, 4 + x, 'M', f'=IFERROR(INDEX({p}_name,MATCH({x},{p}_rc,0))&"","")', None)
-    for c in 'LM':
-        ws.column_dimensions[c].hidden = True
-    lst = f"OFFSET('{ws.title}'!$M$5,0,0,MAX(1,'{ws.title}'!$L$2),1)"
+        helper(ws, 4 + x, 'P', f'=IFERROR(INDEX({p}_name,MATCH({x},{p}_rc,0))&"","")', None)
+    ws.column_dimensions['P'].hidden = True
+    lst = f"OFFSET('{ws.title}'!$P$5,0,0,MAX(1,'{ws.title}'!$P$2),1)"
     name = 'L_对账客户' if kh else 'L_对账供应商'
     nm(name, lst)
     from openpyxl.worksheet.datavalidation import DataValidation
@@ -741,10 +748,10 @@ def build_stmt(ws, r, kind):
     dvv.add('B3')
     ws.freeze_panes = 'A6'
     landscape(ws, portrait=True)
-    helper(ws, 2, 'N', f'=MIN({last},6+COUNT({keyname}))+3', INT)
-    ws.column_dimensions['N'].hidden = True
-    PRINT[ws.title] = f"'{ws.title}'!$A$1:INDEX('{ws.title}'!$G$1:$G${tr_ + 2},'{ws.title}'!$N$2)"
-    ROWS['stmt_' + kind] = dict(first=7, tot=tr_)
+    helper(ws, 2, 'O', f'=6+IFERROR(MATCH(5,$L$7:$L${last},0),{L.N_ST + 4})', INT)
+    ws.column_dimensions['O'].hidden = True
+    PRINT[ws.title] = f"'{ws.title}'!$A$1:INDEX('{ws.title}'!$G$1:$G${last},'{ws.title}'!$O$2)"
+    ROWS['stmt_' + kind] = dict(first=7)
 
 
 # ===================================================================================== 资金汇总
@@ -781,6 +788,8 @@ def build_zb(ws, r):
         plain(ws, row, 'K', f'=IF({n}="","",{hx("kM")})', MONEY)
         plain(ws, row, 'L', (f'=IF({n}="","",ROUND(SUMIFS({zj("ob")},{zj("peer_i")},{j}{ytd})+SUMIFS({zj("oa")},{zj("acct_i")},{j},'
                              f'{zj("kind")},1{ytd}),2))'), MONEY)
+        for c in 'ABCDEFGHIJKL':
+            ws[f'{c}{row}'].border = Border()
     last = a0 + N_ACC - 1
     lined(ws, f'A{a0}:L{last}', f'$A{a0}<>""')
     rows = {}
@@ -813,12 +822,12 @@ def build_hb(ws, r):
     period_line(ws, 3, last_col)
     heads(ws, 5, 'A', ['月份', '月末汇率', '月末调汇\n（收益＋）', '结汇购汇差额\n（收益＋）', '其他\n（手工凭证）', '合计收益\n（＋收益－损失）',
                        '利润表财务费用里的\n汇兑损益'], height=44)
-    widths(ws, {'A': 12, 'B': 10, 'C': 15, 'D': 15, 'E': 14, 'F': 15, 'G': 17, 'H': 14})
+    widths(ws, {'A': 14, 'B': 18, 'C': 15, 'D': 15, 'E': 14, 'F': 15, 'G': 18, 'H': 14})
     fxrow = L.yd_row('fx')
     for m in range(1, 13):
         row = 5 + m
         plain(ws, row, 'A', f'=选年&"年{m}月"')
-        plain(ws, row, 'B', f'=INDEX(hx_rate_m,1,{m + 1})', FXF)
+        plain(ws, row, 'B', f'=IF(c_y0+{m - 1}>最后ym,"",INDEX(hx_rate_m,1,{m + 1}))', FXF)
         plain(ws, row, 'C', f"=-hxf_m{m}", MONEY)
         plain(ws, row, 'D', f'=-SUMIFS({zj("v3")},{zj("ym")},c_y0+{m - 1})', MONEY)
         plain(ws, row, 'G', f"='{YD}'!{L.YDc[f'm{m}']}{fxrow}", MONEY)
@@ -839,6 +848,7 @@ def build_hb(ws, r):
             ('F', '调汇后账面\n（美元×月末汇率）', 15, MONEY, lambda i, x: f'INDEX(hx_kM,{i})'),
             ('G', '本月汇兑损益\n（收益＋）', 15, MONEY, lambda i, x: f'INDEX(hx_adjM,{i})')]
     last = listing(ws, top, N_ACC + N_KH, 'hx_hbrc', cols, 'J', height=40, skip=1)
+    widths(ws, {'A': 14, 'B': 18, 'C': 15, 'D': 16, 'E': 16, 'F': 19, 'G': 19})
     total(ws, top + 1, 'A')
     total(ws, top + 1, 'B', '合计')
     total(ws, top + 1, 'C')
@@ -945,7 +955,7 @@ def build_home(ws, r):
         c_.font = F_LINK
         plain(ws, x, 'B', f, fm)
     ROWS['home_ord'] = rr + 2
-    section(ws, rr, '④ 要处理的问题（录入表里红字的行数；橙色「注意」看一下就行）', 'F')
+    section(ws, rr, '④ 要处理的问题（红字＝要改，注意＝看一下）', 'F')
     heads(ws, rr + 1, 'F', ['录入表', '红字', '注意'])
     ROWS['home_tips'] = rr + 2
     for i, (label, sh, cl, r0, r1) in enumerate(ENTRY_TIPS):

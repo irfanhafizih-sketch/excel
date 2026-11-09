@@ -417,7 +417,7 @@ def _hl(ws):
     ws.freeze_panes = 'B4'
     heads(ws, 3, 'A', ['年月', '记账汇率\n（当月 1 日中间价）', '月末汇率\n（空＝下月记账汇率）', '记账汇率（用）', '月末汇率（用）', '提示'], height=40)
     head(ws, 3, C['ym'], '年月码', helper=True)
-    widths(ws, {'A': 12, 'B': 16, 'C': 18, 'D': 14, 'E': 14, 'F': 52})
+    widths(ws, {'A': 12, 'B': 19, 'C': 21, 'D': 14, 'E': 14, 'F': 56})
     for r in range(HL0, HL1 + 1):
         k = r - HL0
         auto(ws, r, C['month'], f'=DATE(YEAR(开账日),MONTH(开账日)+{k},1)', MONTH_CN)
@@ -535,7 +535,7 @@ def _dd(ws):
                        'rate': 10, 'trate': 8, 'pre_recv': 13, 'pre_cost': 13, 'status': 8, 'note': 14, 'cur': 6, 'base': 13, 'recv': 13,
                        'left': 13, 'depleft': 11, 'due': 15, 'rev': 13, 'cost': 13, 'exp': 12, 'vout': 11, 'gp': 13, 'gpr': 8,
                        'agent': 12, 'state': 18, 'vno': 9, 'tip': 40},
-                      'C4', TAB_BLUE, note_h=104, fmts={'date': DATE_CN, 'ship': DATE_CN, 'amt': MONEY, 'comm': MONEY, 'qty': QTY,
+                      'C4', TAB_BLUE, note_h=104, hdr_h=60, fmts={'date': DATE_CN, 'ship': DATE_CN, 'amt': MONEY, 'comm': MONEY, 'qty': QTY,
                                                          'pre_recv': MONEY, 'pre_cost': MONEY})
     for r in range(R0, DD1 + 1):
         i = r - R0 + 1
@@ -634,6 +634,7 @@ def _dd(ws):
             (f'AND({c("ship_u")}>0,{c("ship_u")}<{c("date_u")})', '注意：出货日期早于下单日期'),
             (f'AND({c("mode_i")}=1,N({c("comm")})<>0)', '注意：买断订单的佣金不算（收入＝销售金额）'),
             (f'AND({c("mode_i")}=2,{tr(c("trate"))}<>"")', '注意：代理订单不退税（退税率不用填）'),
+            (f'AND({c("cur_i")}=1,{tr(c("rate"))}<>"")', '注意：人民币客户不用填出货汇率'),
             (f'AND({c("canc")}=1,OR({c("pre_c")}<>0,{has_cg}))', '注意：取消的订单有采购（货在库存商品，不会结转成本）'),
             (f'AND({c("post")}=1,{c("mode_i")}=1,{c("ctr")}=0)', '注意：已出货，没有采购成本（【采购明细】没登这个订单？）'),
             (f'AND({c("ship_e")}>0,{c("ship_e")}<开账日)', '（开账以前出货的：不再记收入、成本，钱在客户的期初应收里）'),
@@ -789,9 +790,9 @@ def _zj(ws):
                       '订单号：收的是哪个订单的钱就填（这个客户只有一个订单的自动带），运费、报关费这类订单费用也填订单号（算进订单利润）。'
                       '账户之间倒钱（结汇、购汇、提现）：转出的账户记一行支出，「对方账户」选转进去的，币种不一样要填「对方金额」（对方账户实际收到多少），'
                       '差额自动记汇兑损益。客户退款记支出、供应商退款记收入，照样填客户、供应商。不要在中间插行，在下面空行接着填。',
-                      {'date': 15, 'acct': 12, 'memo': 24, 'inc': 13, 'out': 13, 'rate': 9, 'cus': 13, 'sup': 13, 'ord': 12, 'subj': 18,
-                       'peer': 11, 'xamt': 12, 'note': 14, 'cny': 13, 'bal': 14, 'vno': 9, 'tip': 40},
-                      'D4', TAB_BLUE, note_h=104, fmts={'date': DATE_CN, 'inc': MONEY, 'out': MONEY, 'xamt': MONEY})
+                      {'date': 15, 'acct': 12, 'memo': 24, 'inc': 13, 'out': 13, 'rate': 11, 'cus': 13, 'sup': 13, 'ord': 12, 'subj': 20,
+                       'peer': 12, 'xamt': 13, 'note': 14, 'cny': 13, 'bal': 15, 'vno': 9, 'tip': 40},
+                      'D4', TAB_BLUE, note_h=104, hdr_h=56, fmts={'date': DATE_CN, 'inc': MONEY, 'out': MONEY, 'xamt': MONEY})
     for r in range(R0, ZJ1 + 1):
         c = lambda k: f'{C[k]}{r}'
         G_, H_, K_ = tr(c('cus')), tr(c('sup')), tr(c('peer'))
@@ -890,6 +891,8 @@ def _zj(ws):
             (f'AND({H_}<>"",{use}<>{USE_AP})', '注意：填了供应商，科目不是应付账款（不冲供应商的应付）'),
             (f'AND({c("cur_i")}=1,{tr(c("rate"))}<>"")', '注意：人民币账户不用填汇率'),
             (f'AND({tr(c("xamt"))}<>"",{c("peer_i")}=0)', '注意：对方金额只在内部转账用'),
+            (f'AND({c("kind")}=1,{c("curb")}={c("cur_i")},ABS({c("xb")}-ABS({net}))>=0.005)',
+             '注意：同币种转账金额不一样，差额记了汇兑损益（手续费最好另记一行）'),
             (f'AND(N({c("bal")})<-0.005,INDEX(账户科目序,{a})<>{S("pcard")})', '注意：余额是负数（期初没填或者漏记了收入）'),
         ], empty_if=(f'AND({tr(c("date"))}="",{tr(c("acct"))}="",{tr(c("memo"))}="",N({c("inc")})=0,N({c("out")})=0,{G_}="",{H_}="",'
                      f'{K_}="",{tr(c("xamt"))}="")'))

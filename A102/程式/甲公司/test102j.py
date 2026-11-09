@@ -1032,7 +1032,7 @@ class Model:
         return m['sale'] + m['fyr'] - (m['buy'] + m['bfrt'] + m['sfrt'] + m['fee'] + m['fyp']) + m['cash']
 
     def view(self, view):
-        label, y, mth, rng_, sel = view
+        label, y, mth, rng_, sel = view[:5]
         ben = tx(rng_) == '本年'
         y0, m0 = D(y, 1, 1), D(y, mth, 1)
         m1 = D(y, mth, calendar.monthrange(y, mth)[1])
@@ -1847,7 +1847,9 @@ def main():
         for a in sys.argv:
             if a.startswith('--merged='):
                 merged = a.split('=', 1)[1]
-        info = build102j.main(outdir, recalc, fill=fill, merged=merged)
+        def home_year(wb):                  # 示范: 首页 shows 本年 (1 月到最后一笔的月份)
+            wb[HOME]['F4'] = '本年'
+        info = build102j.main(outdir, recalc, fill=fill, fill_report=home_year, merged=merged)
         print('pair built:', {k: info.get(k) for k in ('status', 'total_errors', 'total_formulas')})
         return 0
     ck = Check()

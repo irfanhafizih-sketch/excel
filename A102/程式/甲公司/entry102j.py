@@ -620,7 +620,7 @@ def _cg(ws):
                       '不算成本。原石进了加工厂的库存（【报表本】按移动加权平均算成本）；欠矿场、车队的钱在资金台帐付（类别：付供应商货款）。'
                       '外购的成品（例如直接买来的机制砂）品种选成品规格，直接进成品库存。不要在中间插行，在下面空行接着填。',
                       {'date': 16, 'sup': 14, 'pz': 12, 'yard': 12, 'truck': 10, 'no': 11, 'qty': 10, 'price': 9, 'amt': 12, 'kind': 8,
-                       'rate': 7, 'fsup': 12, 'fprice': 9, 'famt': 12, 'fkind': 8, 'note': 16, 'cost': 13, 'ucost': 9, 'tip': 40},
+                       'rate': 8, 'fsup': 12, 'fprice': 9, 'famt': 12, 'fkind': 8, 'note': 16, 'cost': 13, 'ucost': 9, 'tip': 40},
                       'C4', TAB_BLUE, note_h=92, fmts={'date': DATE_CN, 'qty': TON, 'price': MONEY, 'fprice': MONEY, 'truck': '@', 'no': '@'})
     gk_rng = f'${C["gkey"]}${R0}:${C["gkey"]}${CG1}'
     for r in range(R0, CG1 + 1):
@@ -815,7 +815,7 @@ def _xs(ws):
                       '可以改；不开票的照样要交增值税（销项税额照算）。成本在【报表本】按发货加工厂这个规格的移动加权平均算。收客户的钱在资金台帐记（收客户货款）。'
                       '不要在中间插行，在下面空行接着填。',
                       {'date': 16, 'cus': 14, 'pz': 14, 'yard': 12, 'truck': 10, 'no': 11, 'qty': 10, 'price': 10, 'amt': 12, 'deliv': 8,
-                       'fsup': 12, 'fprice': 9, 'famt': 12, 'kind': 8, 'rate': 7, 'note': 16, 'net': 13, 'vat': 11, 'tip': 40},
+                       'fsup': 12, 'fprice': 9, 'famt': 12, 'kind': 8, 'rate': 8, 'note': 16, 'net': 13, 'vat': 11, 'tip': 40},
                       'D4', TAB_BLUE, note_h=92, fmts={'date': DATE_CN, 'qty': TON, 'fprice': MONEY, 'truck': '@', 'no': '@'})
     gk_rng = f'${C["gkey"]}${R0}:${C["gkey"]}${XS1}'
     for r in range(R0, XS1 + 1):

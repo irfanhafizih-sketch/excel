@@ -235,8 +235,8 @@ def _jc(ws):
              '货物的旺季月份写成 1,2,3,10 这样；油价、电价变了在能源价格加一行（起用日期、新价格）。收支类别的「类型」决定资金台帐怎么算，'
              '费用、其他收入类要选损益表项目。', 'U', height=78)
     ws.freeze_panes = 'A4'
-    widths(ws, {'A': 46, 'B': 14, 'C': 2, 'D': 14, 'E': 26, 'F': 16, 'G': 30, 'H': 2, 'I': 14, 'J': 11, 'K': 14, 'L': 16, 'M': 24,
-                'N': 14, 'O': 30, 'P': 2, 'Q': 13, 'R': 11, 'S': 12, 'T': 34, 'U': 30})
+    widths(ws, {'A': 52, 'B': 18, 'C': 2, 'D': 14, 'E': 30, 'F': 16, 'G': 34, 'H': 2, 'I': 14, 'J': 11, 'K': 14, 'L': 16, 'M': 24,
+                'N': 14, 'O': 30, 'P': 2, 'Q': 13, 'R': 11, 'S': 13, 'T': 46, 'U': 30})
     section(ws, 3, '设置', 'A')
     section(ws, 3, '成本项目的结算单位（自动记应付）', 'D')
     section(ws, 3, '资金账户（最多 20 个）', 'I')
@@ -251,7 +251,7 @@ def _jc(ws):
             c.number_format = PCT1
         elif k in ('kmf', 'kme', 'ohv'):
             c.number_format = '#,##0'
-        ws.row_dimensions[row].height = 30 if len(SET_LABELS[k]) > 22 else 16
+        ws.row_dimensions[row].height = 30 if len(SET_LABELS[k]) > 25 else 18
     ws[f'B{SET["name"]}'] = COMPANY or None
     ws[f'B{SET["open"]}'] = OPEN_DATE
     dv(ws, ','.join(ALLOC), f'B{SET["alloc"]}')
@@ -316,7 +316,7 @@ def _jc(ws):
     tip_rules(ws, UNc['tip'], UN0, UN0 + len(UNIT_ITEMS) - 1)
     # 货物
     section(ws, HW0 - 2, '货物（最多 10 种）', 'D')
-    heads(ws, HW0 - 1, HWc['name'], ['货物', '旺季月份\n（1,2,3,10 这样）', '备注', '提示'], height=30)
+    heads(ws, HW0 - 1, HWc['name'], ['货物', '旺季月份\n（1,2,3,10 这样）', '备注', '提示'], height=36)
     helper(ws, HW0 - 1, HWc['pk'], '旺季(用)')
     for i in range(HW0, HW1 + 1):
         p = CARGOS[i - HW0] if i - HW0 < len(CARGOS) else (None,) * 3
@@ -327,6 +327,7 @@ def _jc(ws):
         a, pk = f'{HWc["name"]}{i}', f'{HWc["pk"]}{i}'
         helper(ws, i, HWc['pk'], '=' + norm_months(f'{HWc["peak"]}{i}'), None)
         ok_m = f'SUMPRODUCT(ISNUMBER(FIND(","&ROW($1:$12)&",",{pk}))*1)=LEN({pk})-LEN(SUBSTITUTE({pk},",",""))-1'
+        ws.row_dimensions[i].height = 30
         auto(ws, i, HWc['tip'], codechain([
             (wild(a), WILD_MSG),
             (f'COUNTIF(${HWc["name"]}${HW0}:{HWc["name"]}{i},{esc(a)})>1', '货物重复（只认第一个）'),
@@ -355,7 +356,7 @@ def _jc(ws):
     tip_rules(ws, ACCc['tip'], ACC0, ACC1)
     # 能源价格
     section(ws, EP0 - 2, '能源价格（油价、电价变了就加一行；运输统计按日期取当天的价）', 'I')
-    heads(ws, EP0 - 1, EPc['date'], ['起用日期', '柴油\n（元/升）', '电\n（元/度）', '备注', '提示'], height=30)
+    heads(ws, EP0 - 1, EPc['date'], ['起用日期', '柴油\n（元/升）', '电\n（元/度）', '备注', '提示'], height=36)
     for k, h in (('date_u', '日期(用)'), ('hf', '有油价'), ('he', '有电价')):
         helper(ws, EP0 - 1, EPc[k], h)
     for i in range(EP0, EP1 + 1):
@@ -400,7 +401,7 @@ def _jc(ws):
             (f'AND(OR({tc}=3,{tc}=4),{pc}=0)', '费用、其他收入类要选损益表项目'),
             (f'AND({tc}<>3,{tc}<>4,{pc}>0)', '注意：这个类型不算利润，损益表项目不用填'),
         ], empty_if=f'{a}=""'))
-        ws.row_dimensions[i].height = 18
+        ws.row_dimensions[i].height = 30 if len(p[3] or '') > 24 else 18
     dv(ws, ','.join(CAT_TYPES), f'{CATc["type"]}{CAT0}:{CATc["type"]}{CAT1}')
     dv(ws, ','.join(PL_ITEMS), f'{CATc["pl"]}{CAT0}:{CATc["pl"]}{CAT1}')
     tip_rules(ws, CATc['tip'], CAT0, CAT1)
@@ -510,7 +511,7 @@ def _cl(ws):
                       '折旧：原值×(1－残值率)÷折旧月数，从购置的下个月起提，提满为止（最后一个月放尾差）；开账前买的车，开账前已提折旧（淡绿）按月数自动算，'
                       '有实际数就改填。开账以后买的车，原值自动记购车／融资单位的应付（付钱在资金台帐付给它）。卖了、报废填处置日期和处置价款（收钱记「卖车收款」）。'
                       '挂靠车的车主自己出车辆的费用，它的趟次在运输统计记「外协车」。',
-                      {'plate': 11, 'et': 7, 'model': 9, 'own': 8, 'team': 8, 'buy': 15, 'start': 15, 'cost': 12, 'res': 7, 'life': 7,
+                      {'plate': 11, 'et': 9, 'model': 9, 'own': 11, 'team': 8, 'buy': 15, 'start': 15, 'cost': 12, 'res': 7, 'life': 7,
                        'pre': 12, 'ins': 9, 'int': 9, 'gps': 9, 'base': 9, 'oth': 9, 'unit': 12, 'stop': 15, 'disp': 15, 'dprice': 11,
                        'note': 12, 'dep': 10, 'fix': 11, 'cum': 12, 'nbv': 12, 'status': 7, 'tip': 40},
                       'B4', TAB_BLUE, note_h=92, hdr_h=58,
@@ -600,10 +601,10 @@ def _ys(ws):
                       '公里＝趟数×每趟公里、油耗／电耗＝公里×百公里能耗、油价／电价（【基础资料】能源价格）、油费／电费、过路费、司机提成、装卸费、信息费及其他'
                       '（每趟的标准×趟数）。外协车（外协、挂靠车）填外协运费和外协单位，油费、过路费、提成不用填。这些成本自动记到【基础资料】设的结算单位的应付，'
                       '运费收入记客户的应收。不要在中间插行，在下面空行接着填。',
-                      {'date': 15, 'route': 15, 'vt': 8, 'cus': 12, 'trips': 7, 'tons': 10, 'rate': 9, 'rev': 12, 'km': 10, 'qty': 11,
-                       'ep': 8, 'ecost': 11, 'toll': 10, 'pay': 10, 'load': 9, 'info': 9, 'outs': 11, 'ou': 10, 'note': 12, 'var': 12,
+                      {'date': 15, 'route': 15, 'vt': 11, 'cus': 12, 'trips': 7, 'tons': 10, 'rate': 9, 'rev': 12, 'km': 10, 'qty': 11,
+                       'ep': 9, 'ecost': 11, 'toll': 10, 'pay': 10, 'load': 9, 'info': 9, 'outs': 12, 'ou': 12, 'note': 12, 'var': 12,
                        'cm': 12, 'tip': 40},
-                      'D4', TAB_ORANGE, note_h=92, hdr_h=58,
+                      'D4', TAB_ORANGE, note_h=92, hdr_h=44,
                       fmts={'date': DATE_CN, 'trips': GEN, 'tons': QTY, 'outs': MONEY})
     for r in range(R0, YS1 + 1):
         c = lambda k: f'{C[k]}{r}'

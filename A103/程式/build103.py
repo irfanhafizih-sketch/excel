@@ -91,7 +91,7 @@ def main(outdir, recalc, fill=None, fill_report=None, merged_name='_merged_recal
     merged = os.path.join(outdir, merged_name)
     info = recalc_merged(merged, recalc, fill, fill_report)
     print('recalc:', {k: info.get(k) for k in ('status', 'total_errors', 'total_formulas')}, info.get('error_summary') or info.get('raw'))
-    src = load_workbook(merged, data_only=True)
+    src = load_workbook(merged, data_only=True, read_only=True)
     print('merged loaded', round(time.time() - t0), 's')
 
     entry_path = os.path.join(outdir, ENTRY_FILE)

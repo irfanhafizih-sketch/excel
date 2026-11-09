@@ -1,7 +1,8 @@
 """Turn filled-down formulas into Excel shared formulas (one master cell per run, the other cells only point at it), after the
 values have been written in: the books get much smaller and open faster in Excel / WPS. A run is a stretch of consecutive
 rows in one column whose formula is exactly the master's formula moved down (checked with openpyxl's Translator), so the
-formulas stay the same. usage: shared.py <book.xlsx> ...  (rewrites the files in place)"""
+formulas stay the same. Formulas with a direct reference into another book ('[1]sheet'!$A$1) are left alone: LibreOffice reads
+such a shared formula as 0 after updating the link. usage: shared.py <book.xlsx> ...  (rewrites the files in place)"""
 import re
 import shutil
 import sys
@@ -41,10 +42,18 @@ def _runs(cells):
     return out
 
 
+EXT = re.compile(r'\[\d+\]')
+
+
 def share_sheet(xml):
     found = defaultdict_list()
     for m in CELL.finditer(xml):
-        found[m.group(1)].append((int(m.group(2)), unescape(m.group(4), UNESC)))
+        f = unescape(m.group(4), UNESC)
+        if EXT.search(f):
+            # a shared formula with a direct reference into another book ('[1]sheet'!$A$1) reads as 0 in LibreOffice
+            # after the link is updated: leave those as ordinary formulas
+            continue
+        found[m.group(1)].append((int(m.group(2)), f))
     plan = {}
     si = 0
     ids = {}

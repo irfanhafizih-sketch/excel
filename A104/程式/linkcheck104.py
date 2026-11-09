@@ -95,7 +95,7 @@ try:
         print(f'view {a}-{b}:', cell(d, HOME, 'E4'), '| 本年收入', round(cell(d, PL, f'D{pl[1]}') or 0, 2), '| 本年净利润',
               round(cell(d, PL, f'D{pl[13]}') or 0, 2), '| 资产总计', round(cell(d, BS, f'C{bs[12]}') or 0, 2), '| 资产负债表核对',
               cell(d, BS, f'C{ROWS["bs_check"]}'), '| 科目余额表核对', cell(d, KB, f'J{ROWS["kb"]["tot"] + 1}'), '| 凭证',
-              cell(d, PZ, 'C6'), cell(d, PZ, f'D{ROWS["pz"]["tot"]}'))
+              cell(d, PZ, 'C6'), cell(d, PZ, 'A8'))
 finally:
     if d is not None:
         try:

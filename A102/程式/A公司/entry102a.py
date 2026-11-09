@@ -604,7 +604,7 @@ def _dj(ws):
             'date_u': f'=IF(ISNUMBER({c("date")}),INT({c("date")}),0)',
             'cus_i': f'=IF({tr(c("cus"))}="",0,IFERROR(MATCH({esc(tr(c("cus")))},客户,0),-1))',
             'obj_i': f'=IF({tr(c("obj"))}="",0,IFERROR(MATCH({esc(tr(c("obj")))},计价对象表,0),0))',
-            'ok': f'=IF(AND({c("date_u")}>0,{c("cus_i")}>=0,{c("obj_i")}>0,ISNUMBER({c("price")})),1,0)',
+            'ok': f'=IF(AND({c("date_u")}>0,{c("cus_i")}>=0,{c("obj_i")}>0,ISNUMBER({c("price")}),N({c("price")})>=0),1,0)',
             'key': f'=IF({c("ok")}=1,({c("cus_i")}*100+{c("obj_i")})*100000+{c("date_u")},"")',
             'first': f'=IF({c("key")}="",0,IF(MATCH({c("key")},${C["key"]}${R0}:${C["key"]}${DJ1},0)={i},1,0))',
         }
@@ -619,7 +619,7 @@ def _dj(ws):
             (nonnum(c('price')), '单价要填数字'),
             (f'NOT(ISNUMBER({c("price")}))', '没填单价'),
             (f'AND({c("ok")}=1,{c("first")}=0)', '同一个客户、计价对象、起用日期上面已经有了（只认上面那行）'),
-            (f'N({c("price")})<0', '注意：单价是负数'),
+            (f'N({c("price")})<0', '单价不能是负数（这一行不算）'),
             (f'AND({c("ok")}=1,{both})', '注意：这个客户「成品（全部规格）」和单个产品都设了单价，产量会算两次钱'),
         ], empty_if=f'AND({tr(c("date"))}="",{tr(c("cus"))}="",{tr(c("obj"))}="",{tr(c("price"))}="")')
         f['err'] = err_flag(c('tip'))
@@ -633,10 +633,11 @@ def _dj(ws):
 # ===================================================================== 生产日报（一天一个客户一行）
 def price_formula(s, q, ok, ci, du, own):
     """the 单价 of 计价对象 slot s for this row, in force on the row's date: from the customer's own prices when the customer has
-    any price of his own in force (own = 1), else from the all-customer prices"""
+    any price of his own in force (own = 1), else from the all-customer prices; -1 = no price (a number, not "": the report book
+    reads these through the external link, where LibreOffice takes an empty string for 0 in COUNTIFS / MINIFS criteria)"""
     tc = f'({own}*{ci}*100+{s})*100000'
     m = f'_xlfn.MAXIFS(单价键,单价键,"<="&({tc}+{du}),单价键,">"&{tc})'
-    return f'=IF(OR({ok}=0,N({q})=0),"",IFERROR(INDEX(单价表价,MATCH({m},单价键,0)),""))'
+    return f'=IF(OR({ok}=0,N({q})=0),-1,IFERROR(INDEX(单价表价,MATCH({m},单价键,0)),-1))'
 
 
 def _sc(ws):
@@ -649,9 +650,9 @@ def _sc(ws):
                       '原石是客户的，不算我们的库存，只记吨数对账（客户表右边有原石结存）。加工费（淡绿）按【加工单价】自动算：投料吨数×原石投料单价＋'
                       '产量合计×成品单价＋各产品产量×各自的单价（客户有自己的价就用他自己的，按日期取当时的价），跟客户对账以后不一样可以直接改填。'
                       '不要在中间插行，在下面空行接着填。',
-                      {'date': 16, 'cus': 12, 'recv': 10, 'feed': 10, **{q: 10 for q in QK}, 'qsum': 11, 'yld': 8, 'hours': 7,
+                      {'date': 16, 'cus': 13, 'recv': 10, 'feed': 10, **{q: 10 for q in QK}, 'qsum': 11, 'yld': 8, 'hours': 7,
                        'down': 7, 'reason': 12, 'kwh': 10, 'oil': 9, 'fee': 13, 'note': 16, 'tip': 40},
-                      'C4', TAB_BLUE, note_h=92, hdr_h=48,
+                      'C4', TAB_BLUE, note_h=92, hdr_h=64,
                       fmts={'date': DATE_CN, 'recv': TON, 'feed': TON, **{q: TON for q in QK}, 'hours': QTY, 'down': QTY, 'kwh': QTY,
                             'oil': QTY})
     for q, f in hd.items():
@@ -673,19 +674,19 @@ def _sc(ws):
         }
         for s in range(1, SLOTS + 1):
             f[f'p{s}'] = price_formula(s, c(slot_qty(s)), ok, ci, du, c('own'))
-        terms = '+'.join(f'N({c(slot_qty(s))})*N({c(f"p{s}")})' for s in range(1, SLOTS + 1))
-        prod_miss = '+'.join(f'IF(AND(N({c(QK[k])})<>0,{pc[k + 2]}{r}=""),1,0)' for k in range(NP))
+        terms = '+'.join(f'N({c(slot_qty(s))})*MAX(0,{c(f"p{s}")})' for s in range(1, SLOTS + 1))
+        prod_miss = '+'.join(f'IF(AND(N({c(QK[k])})<>0,{pc[k + 2]}{r}<0),1,0)' for k in range(NP))
         f.update({
             'fee_c': f'=IF({ok}=0,0,{terms})',
             'fee_u': f'=IF({ok}=0,0,IF(ISNUMBER({c("fee")}),{c("fee")},0))',
             'diff': f'=IF({ok}=0,0,{c("fee_u")}-{c("fee_c")})',
-            'np': (f'=IF({ok}=0,0,IF(AND(COUNT({pc[0]}{r}:{pc[-1]}{r})=0,N({c("feed")})+N({c("qsum")})<>0),1,'
-                   f'IF(OR({pc[0]}{r}<>"",{pc[1]}{r}<>""),0,{prod_miss})))'),
+            'np': (f'=IF({ok}=0,0,IF(AND(COUNTIF({pc[0]}{r}:{pc[-1]}{r},">=0")=0,N({c("feed")})+N({c("qsum")})<>0),1,'
+                   f'IF(OR({pc[0]}{r}>=0,{pc[1]}{r}>=0),0,{prod_miss})))'),
             'due': f'=IF({ok}=0,0,EOMONTH({du},INDEX(客户账期,{ci})))',
             'need_u': f'=IF({ci}=0,0,INDEX(客户要票,{ci}))',
         })
         noname = ','.join(f'AND(N({c(QK[k])})<>0,{tr(q_(JC) + "$" + PRc["name"] + "$" + str(PR0 + k))}="")' for k in range(NP))
-        kinds = f'(({pc[0]}{r}<>"")+({pc[1]}{r}<>"")+(COUNT({pc[2]}{r}:{pc[-1]}{r})>0))'
+        kinds = f'(({pc[0]}{r}>=0)+({pc[1]}{r}>=0)+(COUNTIF({pc[2]}{r}:{pc[-1]}{r},">=0")>0))'
         f['tip'] = codechain(datechk(c('date'), du, '没填日期', '（开账以前的，不算：开账时客户欠的加工费填在【客户】的期初应收）') + [
             (f'AND({tr(c("cus"))}<>"",{ci}=0)', '客户不在【客户】表（这一行没算）'),
             (f'{ci}=0', '客户空着要【客户】表第一行有客户'),
@@ -1082,8 +1083,8 @@ def _kc(ws):
             'mu': f'=IF(ISNUMBER({c("month")}),EOMONTH({c("month")},0),0)',
             'elem_i': f'=IF({tr(c("elem"))}="",0,IFERROR(MATCH({tr(c("elem"))},{ELEM_A},0),0))',
             'ok': f'=IF(AND({c("mu")}>0,{ei}>0,{ei}<>1,{ei}<>8,ISNUMBER({c("amt")})),1,0)',
-            'key': f'=IF({c("ok")}=1,{ei}*100000+{c("mu")},"")',
-            'first': f'=IF({c("key")}="",0,IF(MATCH({c("key")},${C["key"]}${R0}:${C["key"]}${KC1},0)={i},1,0))',
+            'key': f'=IF({c("ok")}=1,{ei}*100000+{c("mu")},-1)',
+            'first': f'=IF({c("key")}<0,0,IF(MATCH({c("key")},${C["key"]}${R0}:${C["key"]}${KC1},0)={i},1,0))',
         }
         f['tip'] = codechain([
             (optdate(c('month')), '月份不对（填那个月任何一天）'),

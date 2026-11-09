@@ -498,7 +498,7 @@ def build_fph(ws, r):
         total(ws, 11, colx, f'=SUM({colx}8:{colx}10)', INT if colx == 'H' else MONEY)
     m0 = rt + 2
     section(ws, m0, '③ 每个月（截止日那一年）')
-    heads(ws, m0 + 1, 'A', ['月份', '销项金额', '销项税额', '进项金额', '可抵扣进项税', '销项－可抵扣\n（负数＝留抵）'], height=30)
+    heads(ws, m0 + 1, 'A', ['月份', '销项金额', '销项税额', '可抵扣进项税', '销项－可抵扣\n（负数＝留抵）'], height=30)
     for m in range(1, 13):
         rr = m0 + 1 + m
         lo, hi = f'DATE(年份,{m},1)-1', f'DATE(年份,{m + 1},1)-1'
@@ -506,12 +506,11 @@ def build_fph(ws, r):
         plain(ws, rr, 'A', f'=年份&"年{m}月"')
         plain(ws, rr, 'B', f'=SUMIFS({x("amt")},{x("use")},1,{mper(x("date_u"))})', MONEY)
         plain(ws, rr, 'C', f'=SUMIFS({x("tax")},{x("use")},1,{mper(x("date_u"))})', MONEY)
-        plain(ws, rr, 'D', f'=SUMIFS({j("amt")},{j("use")},1,{mper(j("date_u"))})', MONEY)
-        plain(ws, rr, 'E', f'=SUMIFS({j("ded")},{j("use")},1,{mper(j("date_u"))})', MONEY)
-        plain(ws, rr, 'F', f'=C{rr}-E{rr}', MONEY)
+        plain(ws, rr, 'D', f'=SUMIFS({j("ded")},{j("use")},1,{mper(j("date_u"))})', MONEY)
+        plain(ws, rr, 'E', f'=C{rr}-D{rr}', MONEY)
     mt = m0 + 14
     total(ws, mt, 'A', '全年')
-    for colx in 'BCDEF':
+    for colx in 'BCDE':
         total(ws, mt, colx, f'=SUM({colx}{m0 + 2}:{colx}{mt - 1})', MONEY)
     l0 = mt + 2
     section(ws, l0, '④ 客户未开票（要发票的）')
@@ -629,7 +628,7 @@ def build_home(ws, r):
         cf_remind(ws, f'C{x}', f'C{x}>0')
     x = rr + 2 + len(ENTRY_TIPS)
     chk = f"'{ZC}'!B{ROWS['zc']['chk']}"
-    checks = [('库存流水（负库存；库存是 0 按参考成本）', LS, '=COUNTIF(ls_tip,"负库存*")', '=COUNTIF(ls_tip,"注意*")'),
+    checks = [('库存流水：负库存／按参考成本', LS, '=COUNTIF(ls_tip,"负库存*")', '=COUNTIF(ls_tip,"注意*")'),
               (f'库存流水放不下（超过 {NL} 个动作）', LS, f'=MAX(0,动账数-{NL})', '=0'),
               ('资产负债表核对不是 0', ZC, f'=IF(OR(ABS(N({chk}))>0.005,ABS(N(\'{ZC}\'!C{ROWS["zc"]["chk"]}))>0.005),1,0)', '=0'),
               ('仓库库存是负数的', CK, f'=COUNTIF(wd_qty,"<-0.00005")', '=0')]

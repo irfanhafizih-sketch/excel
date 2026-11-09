@@ -51,8 +51,10 @@ def build_yd(ws, r):
             'sales': f'={c("rev")}+{c("adj")}+{c("oi")}',
             'wage1': f'=SUMIFS({r.gz("cost")},{r.gz("line_i")},1,{P(r.gz("mu"))})',
             'wage2': f'=SUMIFS({r.gz("cost")},{r.gz("line_i")},2,{P(r.gz("mu"))})',
-            'dep1': '=SUMIFS(ad_A0,ad_line,1)' if n_ == 0 else f'=SUMIFS(ad_A{n_},ad_line,1)-SUMIFS(ad_A{n_ - 1},ad_line,1)',
-            'dep2': '=SUMIFS(ad_A0,ad_line,2)' if n_ == 0 else f'=SUMIFS(ad_A{n_},ad_line,2)-SUMIFS(ad_A{n_ - 1},ad_line,2)',
+            'dep1': '=SUMIFS(ad_A0,ad_line,1)' if n_ == 0 else
+                    f'=IF(DATE(选年,{n_},1)>计提到,0,SUMIFS(ad_A{n_},ad_line,1)-SUMIFS(ad_A{n_ - 1},ad_line,1))',
+            'dep2': '=SUMIFS(ad_A0,ad_line,2)' if n_ == 0 else
+                    f'=IF(DATE(选年,{n_},1)>计提到,0,SUMIFS(ad_A{n_},ad_line,2)-SUMIFS(ad_A{n_ - 1},ad_line,2))',
         }
         for k in range(1, len(ELEM) + 1):
             e = f'{zpl(k)}+{cpl(k)}'

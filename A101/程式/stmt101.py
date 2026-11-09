@@ -28,7 +28,7 @@ def spec(r, kind):
                 f'INDEX({x("unit")},{{i}})&"")')
         return [
             ('A', '序号', 5, INT, 'K', None, 'K', '', None),
-            ('B', '日期', 13, DATE_CN, 'D', None, 'D', '"本期合计"', ('"客户签章："', '"日期："')),
+            ('B', '日期', 16, DATE_CN, 'D', None, 'D', '"本期合计"', ('"客户签章："', '"日期："')),
             ('C', '单号', 11, None, f'INDEX({x("no")},{{i}})&""', None, '""', '', None),
             ('D', '商品／摘要', 26, None, prod, None,
              f'IF(INDEX({z("recv")},{{i}})<0,"退款","收款")&IF({note("memo")}="","","："&{note("memo")})', '', None),
@@ -48,8 +48,8 @@ def spec(r, kind):
               f'+{pct("INDEX(" + c("di") + ",{i})")})')
     freight = (f'"运杂费（"&INDEX({r.gy("name")},MAX(1,INDEX({c("sup_i")},{{i}})))&"："&INDEX({c("prod")},{{i}})&"）"')
     return [
-        ('A', '序号', 5, INT, 'K', 'K', 'K', '', None),
-        ('B', '日期', 13, DATE_CN, 'D', 'D', 'D', '"本期合计"', ('"供应商签章："', '"日期："')),
+        ('A', '序号', 7, INT, 'K', 'K', 'K', '', None),
+        ('B', '日期', 16, DATE_CN, 'D', 'D', 'D', '"本期合计"', ('"供应商签章："', '"日期："')),
         ('C', '单号', 11, None, f'INDEX({c("no")},{{i}})&""', f'INDEX({c("no")},{{i}})&""', '""', '', None),
         ('D', '商品／摘要', 24, None, prod, freight,
          f'IF(INDEX({z("paid")},{{i}})<0,"退款","付款")&IF({note("memo")}="","","："&{note("memo")})', '', None),
