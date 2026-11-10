@@ -241,7 +241,7 @@ def build_dpg(ws, r):
                          f'{r.dz("bad")},1))')
             f['sbad'] = f'=IF(OR({ok}=0,{g}<1),0,COUNTIFS({r.dz("s_i")},{s},{r.dz("kind")},2,{r.dz("mi")},{g},{r.dz("bad")},1))'
             f['nact'] = (f'=IF(OR(ABS({c("rev")})>0.005,ABS({c("settle")})>0.005,ABS({c("rend")})>0.005,{c("wbad")}+{c("sbad")}>0),1,0)')
-            f['stat'] = (f'=IF(OR({ok}=0,{g}<1,{c("nact")}=0),"",IF({c("wbad")}+{c("sbad")}>0,"余额不符",IF({c("over")}>0.005,"超期",'
+            f['stat'] = (f'=IF(OR({ok}=0,{g}<1,{g}>最后月序号,{c("nact")}=0),"",IF({c("wbad")}+{c("sbad")}>0,"余额不符",IF({c("over")}>0.005,"超期",'
                          f'IF({c("rend")}<-0.005,"多结",IF({c("rend")}>0.005,"待结","✓")))))')
             for k, v in f.items():
                 fm = INT if k in ('s', 'm', 'g', 'ok', 'co', 'pl', 'acc', 'cyc', 'wbad', 'sbad', 'nact') else DATE if k == 'me' \

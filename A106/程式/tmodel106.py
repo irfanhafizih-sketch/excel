@@ -700,7 +700,7 @@ class Model:
                     o.wbad = 0 if (not S.acc_i or g < 1) else sum(1 for z in self.dz if z.acc_i == S.acc_i and z.kind == 1 and z.mi == g and z.bad)
                     o.sbad = 0 if g < 1 else sum(1 for z in self.dz if z.s_i == S.i and z.kind == 2 and z.mi == g and z.bad)
                     nact = abs(o.rev) > 0.005 or abs(o.settle) > 0.005 or abs(o.rend) > 0.005 or o.wbad + o.sbad > 0
-                    o.stat = '' if (g < 1 or not nact) else ('余额不符' if o.wbad + o.sbad > 0 else '超期' if o.over > 0.005 else
+                    o.stat = '' if (g < 1 or g > self.lastm or not nact) else ('余额不符' if o.wbad + o.sbad > 0 else '超期' if o.over > 0.005 else
                                                             '多结' if o.rend < -0.005 else '待结' if o.rend > 0.005 else '✓')
                 else:
                     for k in ('rev', 'feex', 'cogs', 'fee', 'ad', 'ship', 'sfee', 'pen', 'pinc', 'wage', 'rent', 'office', 'tax', 'fin', 'oexp', 'it',

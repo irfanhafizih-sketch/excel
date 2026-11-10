@@ -146,6 +146,11 @@ def check_entry(M, B, ck):
             ck.true(f'往来单位 {p.name} 提示「{p.hint}」', p.hint in tx(p.tip))
         for k in ('ap', 'o', 'ninv'):
             ck.eq(f'往来单位 {p.name} {k}', B.v(DW, DWc[k], x), p.get(k) if p.ok else '')
+    for sh, C, spec, inp, end in ((DP, DPc, DP_SPEC, DP_INPUT, DP1), (DW, DWc, DW_SPEC, DW_INPUT, DW1)):
+        keys_ = [k for k, _ in spec]
+        for k in keys_[:keys_.index('tip') + 1]:
+            if k not in inp:
+                ck.eq(f'{sh} 空行 第{end}行 {k}', B.v(sh, C[k], end), '')
     # list sheets
     for sh, C, rows, keys in ((XS, XSc, M.xs, ('net', 'fee', 'wh', 'tip', 'ok', 'mi', 'pc', 'qn', 'co_i')),
                               (ZD, ZDc, M.zd, ('wchg', 'wallet', 'tip', 'ok', 'snet', 'aco_i')),
@@ -166,6 +171,15 @@ def check_entry(M, B, ck):
                 ck.true(f'{sh} 第{x}行 提示应有「{o.hint}」，实际「{o.tip}」', o.hint in tx(o.tip))
         # the next empty row
         ck.eq(f'{sh} 空行提示', B.v(sh, C['tip'], R0 + len(rows)), '')
+        # the automatic columns she sees stay empty on rows nothing is typed in (the next one and the last one)
+        spec, inp, end = {XS: (XS_SPEC, XS_INPUT, XS1), ZD: (ZD_SPEC, ZD_INPUT, ZD1), CG: (CG_SPEC, CG_INPUT, CG1),
+                          KC: (KC_SPEC, KC_INPUT, KC1), ZJ: (ZJ_SPEC, ZJ_INPUT, ZJ1), DZ: (DZ_SPEC, DZ_INPUT, DZ1),
+                          QC: (QC_SPEC, QC_INPUT, QC1), FP: (FP_SPEC, FP_INPUT, FP1)}[sh]
+        keys_ = [k for k, _ in spec]
+        for x in (R0 + len(rows), end):
+            for k in keys_[:keys_.index('tip') + 1]:
+                if k not in inp:
+                    ck.eq(f'{sh} 空行 第{x}行 {k}', B.v(sh, C[k], x), '')
 
 
 # ============================================================================= compare: report book
@@ -189,6 +203,12 @@ def check_view(M, V, B, ck, label):
         rev = sum(V.CO[(c, m)]['rev'] for c in range(1, N_CO + 1) for m in months)
         np_ = sum(V.CO[(c, m)]['np'] for c in range(1, N_CO + 1) for m in months)
         ck.eq(f'{L} 利润表{blk} 净利率', B.v(LR, 'J', r0 + len(PL_LINES) + 1), np_ / rev if abs(rev) >= 0.005 else '', 1e-6)
+        gp_ = sum(V.CO[(c, m)]['gp'] for c in range(1, N_CO + 1) for m in months)
+        ck.eq(f'{L} 利润表{blk} 毛利率', B.v(LR, 'J', r0 + len(PL_LINES)), gp_ / rev if abs(rev) >= 0.005 else '', 1e-6)
+        for c in range(1, N_CO + 1):
+            rc = sum(V.CO[(c, m)]['rev'] for m in months)
+            ck.eq(f'{L} 利润表{blk} 毛利率 公司{c}', B.v(LR, co_cols[c - 1], r0 + len(PL_LINES)),
+                  sum(V.CO[(c, m)]['gp'] for m in months) / rc if abs(rc) >= 0.005 else '', 1e-6)
     # ---------------- 店铺损益
     dpl = ROWS['dpl']
     stores = V.stores
@@ -248,9 +268,14 @@ def check_view(M, V, B, ck, label):
                 want = {'fpos': max(0, b.fnet), 'fneg': max(0, -b.fnet), 'qpos': max(0, b.qnet), 'qneg': max(0, -b.qnet),
                         'ipos': max(0, b.inet), 'ineg': max(0, -b.inet), 'tle': xr(b.tl + b.te)}.get(key, b.get(key))
                 ck.eq(f'{L} 资产负债表{X} {key} 公司{c}', B.v(ZC, co_cols[c - 1], x), want)
-            ck.eq(f'{L} 资产负债表{X} 核对 合计', B.v(ZC, 'J', rows['chk']), 0)
-            net = sum(V.BS[(c, X)].inet for c in range(1, N_CO + 1))
-            ck.eq(f'{L} 资产负债表{X} 内部往来合计', B.v(ZC, 'J', rows['ipos']), max(0, xr(net)))
+            if key not in ('ipos', 'ineg', 'ta', 'tl', 'te', 'tle', 'chk'):
+                ck.eq(f'{L} 资产负债表{X} {key} 合计', B.v(ZC, 'J', x), tot_of(V, X, key))
+        ck.eq(f'{L} 资产负债表{X} 核对 合计', B.v(ZC, 'J', rows['chk']), 0)
+        net = sum(V.BS[(c, X)].inet for c in range(1, N_CO + 1))
+        ck.eq(f'{L} 资产负债表{X} 内部往来合计（应收）', B.v(ZC, 'J', rows['ipos']), max(0, xr(net)))
+        ck.eq(f'{L} 资产负债表{X} 内部往来合计（应付）', B.v(ZC, 'J', rows['ineg']), max(0, -xr(net)))
+        ck.eq(f'{L} 资产负债表{X} 资产合计 合计', B.v(ZC, 'J', rows['ta']),
+              sum(tot_of(V, X, k) for k in report106.BS_ASSET if k != 'ipos') + max(0, xr(net)))
     # ---------------- 进销存汇总
     x0 = ROWS['jxc']['list0']
     jkeys = [k for k, _ in report106.JXC_COLS]
@@ -277,15 +302,33 @@ def check_view(M, V, B, ck, label):
         for q, k in enumerate(pkeys):
             ck.eq(f'{L} 平台对账 {S.name} {k}', B.v(PDZ, CL(5 + q), x), want[k])
         ck.true(f'{L} 平台对账 {S.name} 月初＋应结－结算＝月末', abs(Rb + o.rev - o.feex - o.settle - Re) < 0.006 or V.SM < 1)
+    for q, k in enumerate(pkeys):
+        if k in ('rb', 'due', 'settle', 're', 'over', 'feex', 'feebill', 'fdiff'):
+            tot = {'rb': sum(V.R[S.i][1] for S in stores), 're': sum(V.R[S.i][2] for S in stores)}.get(k)
+            if tot is None:
+                o_ = [V.ST[(S.i, V.M)] for S in stores]
+                tot = {'due': sum(o.rev - o.feex for o in o_), 'settle': sum(o.settle for o in o_), 'over': sum(o.over for o in o_),
+                       'feex': sum(o.feex for o in o_), 'feebill': sum(o.feebill for o in o_), 'fdiff': sum(o.feex - o.feebill for o in o_)}[k]
+            ck.eq(f'{L} 平台对账 合计 {k}', B.v(PDZ, CL(5 + q), 7), tot)
     m0 = ROWS['pdz']['m0']
     for j, S in enumerate(stores):
         for m in range(1, 13):
             ck.eq(f'{L} 平台对账 12个月 {S.name} {m}月', B.v(PDZ, CL(2 + m), m0 + j), V.ST[(S.i, m)].stat)
     d0 = ROWS['pdz']['d0']
     for j, z in enumerate(V.dzlist):
-        ck.eq(f'{L} 平台对账③ 第{j + 1}行 对象', B.v(PDZ, 'C', d0 + j), z.obj)
-        ck.eq(f'{L} 平台对账③ 第{j + 1}行 差额', B.v(PDZ, 'F', d0 + j), z.diff)
-    ck.eq(f'{L} 平台对账③ 下一行', B.v(PDZ, 'C', d0 + len(V.dzlist)), '')
+        if z.kind == 1:
+            name, kind, c_ = M.accs[z.acc_i - 1], '账户', M.acc_co[z.acc_i - 1]
+            co = M.cos[c_ - 1] if c_ else ''
+        elif z.kind == 2:
+            name, kind, c_ = M.st_names[z.s_i - 1], '待结算', M.st[z.s_i - 1].co_i
+            co = M.cos[c_ - 1] if c_ else ''
+        else:
+            name, kind = M.pt_names[z.p_i - 1], '供应商'
+            co = M.cos[z.co_i - 1] if z.co_i else '全部'
+        for col, k, want in (('B', '对象', name), ('C', '类别', kind), ('D', '公司', co), ('E', '日期', z.du), ('F', '我方', z.ours),
+                             ('G', '对方', z.theirs), ('H', '差额', z.diff)):
+            ck.eq(f'{L} 平台对账③ 第{j + 1}行 {k}', B.v(PDZ, col, d0 + j), want)
+    ck.eq(f'{L} 平台对账③ 下一行', B.v(PDZ, 'B', d0 + len(V.dzlist)), '')
     # ---------------- 店铺对账单
     if V.dstore:
         ck.eq(f'{L} 店铺对账单 期初', B.v(DPD, 'B', 5), V.dopen)
@@ -373,6 +416,13 @@ def check_view(M, V, B, ck, label):
             ck.eq(f'{L} 资金汇总 {M.accs[a - 1]} {col}', B.v(ZB, col, x), want)
         ck.true(f'{L} 资金汇总 {M.accs[a - 1]} 月初＋收－支＋转入－转出＋账单＝月末', abs(bb + inc - out + tin - tout + bill - be) < 0.006)
     ck.eq(f'{L} 资金汇总 下一行', B.v(ZB, 'B', z0 + len(V.accts)), '')
+    ck.eq(f'{L} 资金汇总 合计月末', B.v(ZB, 'K', 6), sum(V.bal[a][2] for a in V.accts))
+    for c in range(1, N_CO + 1):
+        x = ROWS['zb']['c0'] + c - 1
+        accs = [a for a in V.bal if M.acc_co[a - 1] == c]
+        ck.eq(f'{L} 资金汇总 按公司{c} 名称', B.v(ZB, 'B', x), M.cos[c - 1] or '')
+        ck.eq(f'{L} 资金汇总 按公司{c} 月初', B.v(ZB, 'E', x), sum(V.bal[a][1] for a in accs) if M.cos[c - 1] else '')
+        ck.eq(f'{L} 资金汇总 按公司{c} 月末', B.v(ZB, 'K', x), sum(V.bal[a][2] for a in accs) if M.cos[c - 1] else '')
     # ---------------- 发票汇总
     fph = ROWS['fph']
     for c in range(1, N_CO + 1):
@@ -397,12 +447,14 @@ def check_view(M, V, B, ck, label):
         for col, v in (('B', sum(f.tot for f in fs if f.d_i == 1)), ('C', sum(N(f.get('tax')) for f in fs if f.d_i == 1)),
                        ('D', sum(f.tot for f in fs if f.d_i == 2)), ('E', sum(N(f.get('tax')) for f in fs if f.d_i == 2)), ('F', rev)):
             ck.eq(f'{L} 发票汇总 {m}月 {col}', B.v(FPH, col, x), v)
+        ck.eq(f'{L} 发票汇总 {m}月 没开票', B.v(FPH, 'G', x), xr(rev - sum(f.tot for f in fs if f.d_i == 1)))
     for j, o in enumerate(V.pinv):
         x = fph['s0'] + j
         for col, k in (('B', 'name'), ('C', 'npur'), ('D', 'ivd'), ('E', 'ninv')):
             ck.eq(f'{L} 发票汇总③ {o.name} {k}', B.v(FPH, col, x), o.get(k))
     ck.eq(f'{L} 发票汇总③ 下一行', B.v(FPH, 'B', fph['s0'] + len(V.pinv)), '')
     # ---------------- 首页
+    ck.eq(f'{L} 首页 期间', B.v(HOME, 'G', 4), f'期间：{V.Y}年{V.M}月\u3000' + (M.cos[V.sel - 1] if V.sel else '全部公司'))
     h0 = ROWS['home_left']
     for colx, months in (('B', [V.M]), ('C', range(1, V.M + 1))):
         s = lambda k: sum(V.CO[(c, m)][k] for c in range(1, N_CO + 1) if V.sel in (0, c) for m in months)
@@ -438,6 +490,14 @@ def check_view(M, V, B, ck, label):
     ck.eq(f'{L} 首页⑤ 负库存', B.v(HOME, 'B', c0 + 3), '✔ 没有' if neg == 0 else f'✘ {neg} 个（看【进销存汇总】红字）')
     qn = sum(V.BS[(c, 'e')].qnet for c in range(1, N_CO + 1))
     ck.eq(f'{L} 首页⑤ 待查', B.v(HOME, 'B', c0 + 4), '✔ 没有' if abs(qn) < 0.005 else f'✘ {qn:,.2f}（看资金台帐红字）')
+
+
+def tot_of(V, X, key):
+    out = 0
+    for c in range(1, N_CO + 1):
+        b = V.BS[(c, X)]
+        out += {'fpos': max(0, b.fnet), 'fneg': max(0, -b.fnet), 'qpos': max(0, b.qnet), 'qneg': max(0, -b.qnet)}.get(key, b.get(key))
+    return out
 
 
 def M_dzinfo(M, V, S):
@@ -477,7 +537,7 @@ def main():
     else:
         wb = Workbook()
         report106.build_report(wb, ext=False)              # ROWS
-    sheets = ENTRY_SHEETS[:-1] + [HOME, LR, DPL, YD, ZC, JXC, PDZ, DPD, YF, GYD, FYF, ZB, FPH]
+    sheets = ENTRY_SHEETS[1:-1] + [HOME, LR, DPL, YD, ZC, JXC, PDZ, DPD, YF, GYD, FYF, ZB, FPH]
     for k, view in enumerate(VIEWS):
         M = tmodel106.Model(view.get('alloc'))
         B = Book(grab(os.path.join(outdir, f'test106_v{k + 1}.xlsx'), sheets))

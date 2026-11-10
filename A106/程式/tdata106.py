@@ -160,7 +160,7 @@ def cg_rows():
         rows.append(dict(date=d, wh='乙仓', sup='义乌毛巾厂', cat='毛巾', qty=1500, amt=15000))
         rows.append(dict(date=d, wh='乙仓', sup='南通家纺厂', cat='夏凉被', qty=200, amt=16400 + 200 * k))
         if k in (1, 3, 5):
-            rows.append(dict(date=d, wh='主仓', sup='宁波枕芯厂', cat='枕芯', qty=600, amt=18600, need='否'))
+            rows.append(dict(date=d, wh='主仓', sup='宁波枕芯厂', cat='枕芯', qty=600, amt=18600))
     rows.append(dict(date=D(2025, 12, 20), wh=None, sup='南通家纺厂', cat='赠品', qty=200, amt=1000, note='仓库空着＝第一个仓库'))
     rows.append(dict(date=D(2026, 1, 15), wh='主仓', sup='南通家纺厂', cat='床品四件套', qty=-20, amt=-4100, note='退货'))
     rows.append(dict(date=D(2026, 2, 10), wh='主仓', sup='示范快递', cat='床品四件套', amt=800, hint='注意：只有金额没有数量',
@@ -187,13 +187,43 @@ def z(date, memo, inc=None, out=None, acct=None, store=None, party=None, peer=No
     return r
 
 
+WALLETS = [  # wallet, bank, day of the month, memo
+    ('甲天猫支付宝', '甲基本户', 15, '天猫钱包提现'), ('甲京东钱包', '甲基本户', 15, '京东钱包提现'), ('乙抖音钱包', '乙基本户', 16, '抖音钱包提现'),
+    ('乙拼多多钱包', '乙基本户', 16, '拼多多钱包提现'), ('丙支付宝', '丙银行卡', 18, '闲鱼、快手提现')]
+KEEP = 3000                            # 钱包里留着的（推广、快递从钱包付）
+
+
+def withdrawals(k):
+    """每个月钱包提现：钱包里（期初＋平台账单记到提现那天的）留 3000，整千提走"""
+    wallet_of = {s['name']: s.get('wallet') for s in STORES}
+    out = []
+    for w, bank, day, memo in WALLETS:
+        bal = [a[3] or 0 for a in ACCS if a[0] == w][0]
+        events = [(b['date'], 0, wchg(b)) for b in zd_rows() if wallet_of.get(b['store']) == w]
+        events += [(D(y, m, day), 1, j) for j, (y, m) in enumerate(MONTHS)]
+        if w == '乙抖音钱包':
+            events.append((D(2026, 3, 2), 0, -500))                           # 3/2 抖音钱包付的快递费
+        for d, kind, v in sorted(events):
+            if kind == 0:
+                bal += v
+                continue
+            amt = int(max(0, bal - KEEP) // 1000) * 1000
+            bal -= amt
+            if v == k and amt > 0:
+                out.append(z(d, memo, out=amt, acct=w, peer=bank))
+    return out
+
+
+def wchg(b):
+    g = lambda key: b.get(key) or 0
+    return g('settle') - g('pfee') - g('refund') - g('adpay') - g('pen') + g('pinc') - g('dep')
+
+
 def zj_rows():
     rows = []
     for k, (y, m) in enumerate(MONTHS):
         e = mend(y, m)
-        rows += [z(D(y, m, 15), '天猫钱包提现', out=40000 if k else 70000, acct='甲天猫支付宝', peer='甲基本户'),
-                 z(D(y, m, 16), '抖音钱包提现', out=25000 if k else 40000, acct='乙抖音钱包', peer='乙基本户'),
-                 z(D(y, m, 20), '千川推广充值（天猫店）', out=3500 if k == 2 else 4000, acct='甲基本户', store='甲·天猫旗舰店', cat='推广充值'),
+        rows += [z(D(y, m, 20), '千川推广充值（天猫店）', out=3500 if k == 2 else 4000, acct='甲基本户', store='甲·天猫旗舰店', cat='推广充值'),
                  z(D(y, m, 21), '千川充值（抖音）', out=6000, acct='乙基本户', store='乙·抖音小店', cat='推广充值'),
                  z(D(y, m, 25), '付快递月结', out=3000, acct='甲基本户', party='示范快递'),
                  z(D(y, m, 25), '乙付快递月结', out=2400, acct='乙基本户', party='示范快递', gco='乙电商'),
@@ -202,11 +232,8 @@ def zj_rows():
                  z(e, '丁办公室房租', out=5000, acct='丁基本户', party='房东王', cat='房租水电'),
                  z(D(y, m, 10), '付南通家纺厂货款', out=80000, acct='甲基本户', party='南通家纺厂')]
         if k >= 1:
-            rows.append(z(D(y, m, 15), '京东钱包提现', out=20000, acct='甲京东钱包', peer='甲基本户'))
-            rows.append(z(D(y, m, 16), '拼多多钱包提现', out=12000, acct='乙拼多多钱包', peer='乙基本户'))
             rows.append(z(D(y, m, 12), '付义乌毛巾厂', out=15000, acct='乙基本户', party='义乌毛巾厂'))
-        if k >= 2:
-            rows.append(z(D(y, m, 18), '闲鱼、快手提现', out=4000 if k < 5 else 9000, acct='丙支付宝', peer='丙银行卡'))
+        rows += withdrawals(k)
     rows += [
         z(D(2025, 12, 28), '线下批发回款', inc=20000, acct='丙银行卡', store='丙·线下批发'),
         z(D(2026, 2, 26), '线下批发回款', inc=30000, acct='丙银行卡', store='丙·线下批发'),
@@ -238,7 +265,7 @@ def zj_rows():
         z(D(2026, 2, 15), '收房东押金退回', inc=2000, acct='丁基本户', party='房东王', cat='往来款'),
         z(D(2026, 3, 2), '抖音钱包付快递费', out=500, acct='乙抖音钱包', store='乙·抖音小店', cat='快递费结算'),
     ]
-    return rows
+    return sorted(rows, key=lambda r: r['date'])                               # 照日期记（余额才接得上）
 
 
 ZJ_BAD = [z(D(2025, 9, 28), '开账前的', inc=1000, acct='甲基本户', cat='其他收入', hint='（开账以前的'),

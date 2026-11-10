@@ -145,7 +145,7 @@ def build_lr(ws, r):
     r1 = pl_block(ws, 5, '① 本月', 'gsd_m,选月')
     r2 = pl_block(ws, r1 + len(PL_LINES) + 3, '② 本年累计（1 月～选的月份）', 'gsd_m,"<="&选月')
     ROWS['lr'] = dict(m0=r1, y0=r2)
-    widths(ws, dict({'A': 34, TOT_COL: 15}, **{c: 13 for c in CO_COLS}))
+    widths(ws, dict({'A': 40, TOT_COL: 15}, **{c: 13 for c in CO_COLS}))
     ws.freeze_panes = 'B5'
     landscape(ws)
     ws.print_area = f'A1:{last}{r2 + len(PL_LINES) + 1}'
@@ -186,8 +186,9 @@ def store_table(ws, top, label, month):
         cols.append((CL(SC0 + j), h, 12, PCT if k in ('gpr', 'cr') else MONEY,
                      (lambda kk: (lambda i, x: store_metric(kk, val_i(i))))(k)))
     hid = CL(SC0 + len(STORE_COLS) + 1)
-    last = listing(ws, top + 1, N_DP, 'dpb_kk', cols, hid, height=44)
-    tr_ = last + 1
+    last = listing(ws, top + 1, N_DP, 'dpb_kk', cols, hid, height=44, skip=3)
+    tr_, un = top + 2, top + 3
+    list0 = top + 5
     total(ws, tr_, 'A')
     total(ws, tr_, 'B', '合计')
     total(ws, tr_, 'C')
@@ -199,15 +200,14 @@ def store_table(ws, top, label, month):
         elif k == 'cr':
             total(ws, tr_, colx, f'={ratio(CL(SC0 + 9) + str(tr_), CL(SC0) + str(tr_))}', PCT)
         else:
-            total(ws, tr_, colx, f'=SUM({colx}{top + 2}:{colx}{last})', MONEY)
-    un = tr_ + 1
+            total(ws, tr_, colx, f'=SUM({colx}{list0}:{colx}{last})', MONEY)
     npcol = CL(SC0 + len(STORE_COLS) - 1)
     mc = 'gsd_m,选月' if month else 'gsd_m,"<="&选月'
     plain(ws, un, 'B', '减：没分到店铺的公共费用（公司那个月没有销售）')
     plain(ws, un, npcol, f'=SUMIFS(gsd_unalloc,gsd_c,公司准则,{mc})', MONEY)
     plain(ws, un + 1, 'B', '公司净利润（＝利润表）')
     total(ws, un + 1, npcol, f'={npcol}{tr_}-{npcol}{un}', MONEY)
-    return dict(list0=top + 2, last=last, tot=tr_, un=un, hid=hid)
+    return dict(list0=list0, last=last, tot=tr_, un=un, hid=hid)
 
 
 def plat_table(ws, top, label, month):
@@ -245,11 +245,11 @@ def build_dpl(ws, r):
     title(ws, '="店铺损益（"&期间&"，"&范围&"）"', last)
     note(ws, '每家店一行：净销售额、营业成本（出库数量×加权单价）、平台扣点、推广费、快递费、其他店铺费用、平台扣款净额（罚款、运费险－补贴、奖励）＝店铺利润；'
              '平台扣款净额＝平台账单的其他扣款－其他收入；资金台帐记到这家店的工资、房租等是「其他直接费用」；公司层面的费用（没选店铺的）和存货损失按【基础资料】的分摊方式（按销售额或按权重）'
-             '每个月分到这家公司的店铺，是「分摊公共费用」。公司那个月没有销售的，分不出去，列在合计下面。下面按平台汇总（同一个平台的店加起来）。', last, height=48)
+             '每个月分到这家公司的店铺，是「分摊公共费用」。公司那个月没有销售的，分不出去，列在合计下面。③④按平台汇总（同一个平台的店加起来）。', last, height=48)
     period_line(ws, 3, last)
     t1 = store_table(ws, 5, '① 本月（每家店）', True)
-    t2 = store_table(ws, t1['un'] + 3, '② 本年累计（每家店）', False)
-    p1 = plat_table(ws, t2['un'] + 3, '③ 本月按平台', True)
+    t2 = store_table(ws, t1['last'] + 2, '② 本年累计（每家店）', False)
+    p1 = plat_table(ws, t2['last'] + 2, '③ 本月按平台', True)
     p2 = plat_table(ws, p1['tot'] + 3, '④ 本年累计按平台', False)
     ROWS['dpl'] = dict(m=t1, y=t2, pm=p1, py=p2)
     ws.freeze_panes = 'C5'
@@ -283,7 +283,7 @@ def build_yd(ws, r):
             colx = CL(cc)
             plain(ws, rr, colx, f'={ratio(colx + str(num), colx + str(rv))}', PCT)
     ROWS['yd'] = dict(r0=r0)
-    widths(ws, dict({'A': 34, 'N': 15}, **{CL(1 + m): 12 for m in range(1, 13)}))
+    widths(ws, dict({'A': 40, 'N': 15}, **{CL(1 + m): 12 for m in range(1, 13)}))
     ws.freeze_panes = 'B6'
     landscape(ws)
     ws.print_area = f'A1:N{r0 + len(PL_LINES) + 1}'
@@ -390,7 +390,7 @@ def build_jxc(ws, r):
     cols = [('A', '序号', 5, INT, lambda i, x: str(x))]
     for j, (k, h) in enumerate(JXC_COLS):
         fm = None if k in ('whn', 'catn', 'unit') else NUM if k in ('qb', 'pq', 'sq', 'jq', 'qe') else '#,##0.00##' if k == 'ue' else MONEY
-        w = 12 if k in ('whn', 'catn') else 6 if k == 'unit' else 11
+        w = 12 if k in ('whn', 'catn') else 6 if k == 'unit' else 10 if k in ('qb', 'pq', 'sq', 'jq', 'qe') else 11 if k == 'ue' else 14
         cols.append((CL(2 + j), h, w, fm, I(k)))
     hid = CL(3 + len(JXC_COLS))
     lst = listing(ws, 5, N_PAIR, 'kcd_kk', cols, hid, height=36, skip=1)
@@ -411,7 +411,7 @@ def build_jxc(ws, r):
 
 
 # ===================================================================================== 平台对账
-PDZ_COLS = [('rb', '月初未结算'), ('due', '本月应结\n（净销售额－平台扣点）'), ('settle', '本月结算到账\n（账单结算净额＋店铺回款）'),
+PDZ_COLS = [('rb', '月初未结算'), ('due', '本月应结\n（净销售额－平台扣点）'), ('settle', '本月结算到账'),
             ('re', '月末未结算'), ('over', '其中超期'), ('feex', '平台扣点\n（销售汇总）'), ('feebill', '平台扣费\n（平台账单）'),
             ('fdiff', '扣点差额'), ('wbe', '结算账户\n月末余额'), ('wthe', '平台显示余额\n（对账登记）'), ('wdiff', '余额差额'),
             ('sthe', '平台显示待结算\n（对账登记）'), ('sdiff', '待结算差额'), ('stat', '状态')]
@@ -423,7 +423,7 @@ def build_pdz(ws, r):
     note(ws, '① 每家店这个月：月初未结算＋本月应结（净销售额－平台扣点）－本月结算到账（平台账单的结算货款－平台扣费－售后退款，加上资金台帐的店铺回款）＝月末未结算'
              '（就是应收平台款）。超期＝月末未结算里，比结算周期＋宽限天数还早的销售还没结算的部分。扣点差额＝销售汇总记的平台扣点－平台账单实际扣的（日子不同会有差，'
              '一直累积就要查）。结算账户月末余额跟对账登记里平台显示的余额比，待结算跟平台后台显示的待结算比。状态：✓＝结清，待结＝还在结算周期里，超期、多结'
-             '（结算比销售多：漏记销售？）、余额不符要查。② 每家店每个月的状态。③ 这个月对账登记有差额的（银行、钱包、待结算、供应商）。', last, height=72)
+             '（结算比销售多：漏记销售？）、余额不符要查。② 每家店每个月的状态（最后一笔记账那个月以后空着）。③ 这个月对账登记有差额的（银行、钱包、待结算、供应商）。', last, height=72)
     period_line(ws, 3, last)
     row_of = lambda i: f'(INDEX(dpb_s2,{i})-1)*12+选月'
     src = {'rb': lambda i: f'INDEX(dpb_rb,{i})', 'due': lambda i: f'INDEX(dpg_rev,{row_of(i)})-INDEX(dpg_feex,{row_of(i)})',
@@ -468,12 +468,24 @@ def build_pdz(ws, r):
     top3 = lst2 + 2
     section(ws, top3, '③ 这个月对账登记有差额的（银行、钱包、平台待结算、供应商）')
     dz = r.dz
-    dcols = [('A', '序号', None, INT, lambda i, x: str(x)), ('B', '日期', None, DATE, lambda i, x: f'INDEX({dz("date_u")},{i})'),
-             ('C', '对账对象', None, None, lambda i, x: f'INDEX({dz("obj")},{i})&""'),
-             ('D', '我方余额', None, MONEY, lambda i, x: f'INDEX({dz("ours")},{i})'),
-             ('E', '对方余额', None, MONEY, lambda i, x: f'INDEX({dz("theirs")},{i})'),
-             ('F', '差额（我方－对方）', None, MONEY, lambda i, x: f'INDEX({dz("diff")},{i})'),
-             ('G', '备注', None, None, lambda i, x: f'INDEX({dz("note")},{i})&""')]
+    # same columns as ①: B 名称（账户、店铺、供应商）, C 类别, D 公司; the numbers in the 12-wide columns from E
+    kd = lambda i: f'MAX(1,INDEX({dz("kind")},{i}))'
+    ai, si, pi = (lambda i: f'MAX(1,INDEX({dz("acc_i")},{i}))'), (lambda i: f'MAX(1,INDEX({dz("s_i")},{i}))'), \
+        (lambda i: f'MAX(1,INDEX({dz("p_i")},{i}))')
+    aco = lambda i: f'N(INDEX(zhd_co,{ai(i)}))'
+    dco = lambda i: f'N(INDEX({dz("co_i")},{i}))'
+    dcols = [('A', '序号', None, INT, lambda i, x: str(x)),
+             ('B', '对账对象', None, None,
+              lambda i, x: f'CHOOSE({kd(i)},INDEX(zhd_name,{ai(i)}),INDEX(dpb_name,{si(i)}),INDEX(wld_name,{pi(i)}))&""'),
+             ('C', '类别', None, None, lambda i, x: f'CHOOSE({kd(i)},"账户","待结算","供应商")'),
+             ('D', '公司', None, None,
+              lambda i, x: (f'CHOOSE({kd(i)},IF({aco(i)}=0,"",INDEX(gsb_cn,MAX(1,{aco(i)}))&""),INDEX(dpb_con,{si(i)})&"",'
+                            f'IF({dco(i)}=0,"全部",INDEX(gsb_cn,MAX(1,{dco(i)}))&""))')),
+             ('E', '日期', None, DATE, lambda i, x: f'INDEX({dz("date_u")},{i})'),
+             ('F', '我方余额', None, MONEY, lambda i, x: f'INDEX({dz("ours")},{i})'),
+             ('G', '对方余额', None, MONEY, lambda i, x: f'INDEX({dz("theirs")},{i})'),
+             ('H', '差额（我方－对方）', None, MONEY, lambda i, x: f'INDEX({dz("diff")},{i})'),
+             ('I', '备注', None, None, lambda i, x: f'INDEX({dz("note")},{i})&""')]
     hid3 = CL(6 + len(PDZ_COLS) + 2)
     lst3 = listing(ws, top3 + 1, 60, 'dzd_kr', dcols, hid3, height=24)
     ROWS['pdz'] = dict(list0=8, last=lst, m0=top + 2, d0=top3 + 2, dlast=lst3)
@@ -534,14 +546,14 @@ def stmt_head(ws, labels, sel):
 
 def build_dpd(ws, r):
     last = 'I'
-    title(ws, '="店铺对账单（"&IF(单店=0,"选一家店",INDEX(dpb_name,单店))&"）"', last)
+    title(ws, '="店铺对账单（"&IF(单店=0,"选一家店",INDEX(dpb_name,单店)&" · "&INDEX(dpb_pln,单店)&" · "&INDEX(dpb_con,单店))&"）"', last)
     note(ws, '黄格选店铺和起止日期（日期空着＝首页选的那个月）。按日期列出这家店的销售汇总（应结＝净销售额－平台扣点）、平台账单的结算净额（结算货款－平台扣费－售后退款）'
              '和资金台帐的店铺回款，逐行算未结算余额（应收平台款）。期末未结算应该等于平台后台显示的「待结算」，不一样的在【对账登记】登一行就会比较。'
              '最多列 300 行。', last, height=48)
     stmt_head(ws, ['期初未结算', '本期应结', '本期结算到账', '期末未结算'],
               [('店铺', 'B3', None, 'C3'), ('起始日期（空＝首页的月）', 'E3', DATE_CN, None), ('截止日期', 'G3', DATE_CN, None)])
     ws.merge_cells('H3:I3')
-    plain(ws, 3, 'H', '=IF(单店=0,"",INDEX(dpb_pln,单店)&" · "&INDEX(dpb_con,单店)&" · "&TEXT(单起,"yyyy-mm-dd")&"～"&TEXT(单止,"yyyy-mm-dd"))')
+    plain(ws, 3, 'H', '=TEXT(单起,"yyyy-m-d")&" ～ "&TEXT(单止,"yyyy-m-d")')
     dv = DataValidation_list(f"='{DPG}'!${DPB['name']}${D0}:${DPB['name']}${D0 + N_DP - 1}")
     ws.add_data_validation(dv)
     dv.add('B3')
@@ -780,7 +792,7 @@ def build_zb(ws, r):
             ('K', '月末余额', 14, MONEY, Z('be')), ('L', '年初余额', 13, MONEY, Z('bs')),
             ('M', '最近对账日', 12, DATE, lambda i, x: nz_date(f'INDEX(zhd_ld,{i})')), ('N', '对账单余额', 13, MONEY, Z('lthe')),
             ('O', '差额\n（我方－对方）', 12, MONEY, Z('ldiff'))]
-    lst = listing(ws, 5, N_ACC, 'zhd_kk', cols, 'Q', height=36, skip=1)
+    lst = listing(ws, 5, N_ACC, 'zhd_kk', cols, 'Q', height=44, skip=1)
     total(ws, 6, 'A')
     total(ws, 6, 'B', '合计')
     total(ws, 6, 'C')
@@ -792,12 +804,15 @@ def build_zb(ws, r):
     cf_remind(ws, f'O7:O{lst}', 'ABS(N(O7))>0.005')
     t2 = lst + 2
     section(ws, t2, '按公司（所有账户，不管首页选的公司）')
-    heads(ws, t2 + 1, 'A', ['公司', '月初余额', '本月收入', '本月支出', '平台账单净额', '月末余额'], height=24)
+    for colx, h in (('B', '公司'), ('E', '月初余额'), ('F', '本月收入'), ('G', '本月支出'), ('H', '转入'), ('I', '转出'), ('J', '平台账单净额'),
+                    ('K', '月末余额')):
+        head(ws, t2 + 1, colx, h)
+    ws.row_dimensions[t2 + 1].height = 24
     for c in range(1, N_CO + 1):
         rr = t2 + 1 + c
-        plain(ws, rr, 'A', f'=INDEX(gsd_clist,{c})&""')
-        for colx, key in (('B', 'bb'), ('C', 'inc'), ('D', 'out'), ('E', 'bill'), ('F', 'be')):
-            plain(ws, rr, colx, f'=IF(A{rr}="","",SUMIFS(zhd_{key},zhd_co,{c}))', MONEY)
+        plain(ws, rr, 'B', f'=INDEX(gsd_clist,{c})&""')
+        for colx, key in (('E', 'bb'), ('F', 'inc'), ('G', 'out'), ('H', 'tin'), ('I', 'tout'), ('J', 'bill'), ('K', 'be')):
+            plain(ws, rr, colx, f'=IF(B{rr}="","",SUMIFS(zhd_{key},zhd_co,{c}))', MONEY)
     ROWS['zb'] = dict(list0=7, last=lst, c0=t2 + 2)
     ws.freeze_panes = 'C7'
     landscape(ws)
@@ -858,7 +873,7 @@ def build_fph(ws, r):
     cols = [('A', '序号', None, INT, lambda i, x: str(x)), ('B', '供应商', None, None, W('name')),
             ('C', '要票的采购（累计）', None, MONEY, W('npur')), ('D', '收到的进项票（累计）', None, MONEY, W('ivd')),
             ('E', '未收票（负数＝多收了）', None, MONEY, W('ninv'))]
-    lst = listing(ws, t3 + 1, N_DW, 'wld_kki', cols, 'M', height=30)
+    lst = listing(ws, t3 + 1, N_DW, 'wld_kki', cols, 'M', height=40)
     cf_remind(ws, f'E{t3 + 2}:E{lst}', f'N(E{t3 + 2})>0.005')
     ROWS['fph'] = dict(c0=7, ct=ct, m0=m0, mt=mt, s0=t3 + 2, slast=lst)
     widths(ws, {'A': 14, 'B': 14, 'C': 14, 'D': 13, 'E': 13, 'F': 13, 'G': 13, 'H': 13, 'I': 13, 'J': 14, 'K': 15})

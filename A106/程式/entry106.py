@@ -14,6 +14,7 @@ from common import *
 from layout106 import *
 from presets106 import *
 from calc106 import esc, tr, idx, rate_of, mon, numok
+import guide106
 
 DATE_CN = 'yyyy"年"m"月"d"日"'
 GEN = 'General'
@@ -86,7 +87,7 @@ def dv(ws, formula1, sqref, warn=False, prompt=None, stop=True):
     return d
 
 
-def list_sheet(ws, spec, cmap, inputs_, hidden, r1, title_text, note_text, widths_, freeze, tab, note_h=64, hdr_h=44, fmts=None):
+def list_sheet(ws, spec, cmap, inputs_, hidden, r1, title_text, note_text, widths_, freeze, tab, note_h=64, hdr_h=58, fmts=None):
     ws.sheet_properties.tabColor = tab
     vis = [k for k, _ in spec if k not in hidden]
     last = cmap[vis[-1]]
@@ -213,6 +214,7 @@ def build_entry():
     wb = Workbook()
     wb.remove(wb.active)
     s = {n: wb.create_sheet(n) for n in ENTRY_SHEETS}
+    _gd(s[GD])
     _jc(s[JC])
     _dp(s[DP])
     _dw(s[DW])
@@ -259,6 +261,28 @@ def build_entry():
     return wb
 
 
+# ===================================================================== 填写说明
+def _gd(ws):
+    ws.sheet_properties.tabColor = TAB_GRAY
+    title(ws, f'{CO} · 填写说明（录入本）', 'B')
+    widths(ws, {'A': 4, 'B': 120})
+    x = 3
+    for head_, body in guide106.ENTRY_GUIDE:
+        section(ws, x, head_)
+        x += 1
+        for line in body:
+            c_ = ws.cell(x, 2, line)
+            c_.alignment = A_TOPWRAP
+            c_.font = F_PLAIN
+            ws.row_dimensions[x].height = max(16, 16 * (1 + len(line) // 70))
+            x += 1
+        x += 1
+    ws.print_area = f'A1:B{x}'
+    ws.page_setup.fitToWidth = 1
+    ws.page_setup.fitToHeight = 0
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+
+
 # ===================================================================== 基础资料
 def _jc(ws):
     ws.sheet_properties.tabColor = TAB_GRAY
@@ -268,15 +292,19 @@ def _jc(ws):
              '店铺没填就按这里。④ 资金账户：银行、平台钱包（支付宝、抖音、拼多多货款账户…）、私户、现金都在这里，期初余额＝开账那天的余额。'
              '⑤ 收支类别的「类型」决定资金台帐怎么记，「费用」要选利润表项目。⑥ 商品类别：进销存按类别汇总（不用到每个 SKU）。', 'AB', height=78)
     ws.freeze_panes = 'A4'
-    widths(ws, {'A': 40, 'B': 14, 'C': 2, 'D': 14, 'E': 22, 'F': 12, 'G': 24, 'H': 30, 'I': 2, 'J': 16, 'K': 12, 'L': 9, 'M': 13,
-                'N': 16, 'O': 16, 'P': 13, 'Q': 30, 'R': 2, 'S': 18, 'T': 11, 'U': 13, 'V': 34, 'W': 28, 'X': 2, 'Y': 14, 'Z': 6,
+    need = {}
+
+    def want(row, h):
+        need[row] = max(need.get(row, 0), h)
+    widths(ws, {'A': 44, 'B': 18, 'C': 2, 'D': 14, 'E': 22, 'F': 12, 'G': 26, 'H': 30, 'I': 2, 'J': 16, 'K': 12, 'L': 9, 'M': 13,
+                'N': 16, 'O': 22, 'P': 13, 'Q': 30, 'R': 2, 'S': 20, 'T': 13, 'U': 13, 'V': 50, 'W': 28, 'X': 2, 'Y': 14, 'Z': 6,
                 'AA': 20, 'AB': 26})
     section(ws, 3, '设置', 'A')
     heads(ws, 4, 'A', ['项目', '内容'])
     for k, row in SET.items():
         plain(ws, row, 'A', SET_LABELS[k], wrap=True)
         inp(ws, row, 'B', SET_DEFAULTS.get(k), DATE_CN if k == 'open' else None)
-        ws.row_dimensions[row].height = 30
+        want(row, 32)
     ws[f'B{SET["name"]}'] = COMPANY or None
     ws[f'B{SET["open"]}'] = _datetime.date(2026, 1, 1)
     dv(ws, ','.join(ALLOC), f'B{SET["alloc"]}')
@@ -306,11 +334,14 @@ def _jc(ws):
     tip_rules(ws, COc['tip'], CO0, CO1)
     # ② 仓库
     section(ws, WH0 - 2, '② 仓库（最多 8 个）', 'D')
-    heads(ws, WH0 - 1, 'D', ['仓库名称★', '所属公司★\n（库存算哪家的）', '备注'], height=30)
+    heads(ws, WH0 - 1, 'D', ['仓库名称★', '所属公司★\n（库存算哪家的）', '备注', ''], height=36)
+    ws.merge_cells(f'F{WH0 - 1}:G{WH0 - 1}')
     head(ws, WH0 - 1, 'H', '提示')
     for i in range(WH0, WH1 + 1):
         for k in ('name', 'co', 'note'):
             inp(ws, i, WHc[k])
+        inp(ws, i, 'G')
+        ws.merge_cells(f'F{i}:G{i}')
         a = f'{WHc["name"]}{i}'
         coc = f'{WHc["co"]}{i}'
         helper(ws, i, JCh['whco'], f'=IF({a}="",0,{idx(coc, "公司")})', INT)
@@ -324,7 +355,7 @@ def _jc(ws):
     tip_rules(ws, WHc['tip'], WH0, WH1)
     # ③ 平台
     section(ws, PF0 - 2, '③ 平台（店铺没填扣点率、结算周期就按这里）', 'D')
-    heads(ws, PF0 - 1, 'D', ['平台★', '默认扣点率\n（佣金＋技术服务费）', '默认结算周期\n（天）', '说明', '提示'], height=30)
+    heads(ws, PF0 - 1, 'D', ['平台★', '默认扣点率\n（佣金＋技术服务费）', '默认结算周期\n（天）', '说明', '提示'], height=36)
     for i in range(PF0, PF1 + 1):
         p = PLATFORMS[i - PF0] if i - PF0 < len(PLATFORMS) else (None,) * 4
         for k, v in zip(('name', 'rate', 'cyc', 'note'), p):
@@ -341,7 +372,7 @@ def _jc(ws):
             (f'AND({tr(rt)}<>"",{rate_of(rt)}="")', '扣点率要填数字（5% 这样）'),
             (f'AND({tr(cy)}<>"",NOT(ISNUMBER({cy})))', '结算周期填天数（例如 15）'),
         ], empty_if=f'{a}=""'))
-        ws.row_dimensions[i].height = 18
+        want(i, 18 if not p[3] or len(p[3]) <= 13 else 30 if len(p[3]) <= 26 else 44)
     tip_rules(ws, PFc['tip'], PF0, PF1)
     # ④ 资金账户
     section(ws, 3, '④ 资金账户（最多 30 个：银行、平台钱包、私户、现金…）', 'J')
@@ -396,7 +427,7 @@ def _jc(ws):
             (f'AND({JCh["cattype"]}{i}={CT["费用"]},{JCh["catitem"]}{i}=0)', '「费用」要选利润表项目'),
             (f'AND({JCh["cattype"]}{i}<>{CT["费用"]},{it_}<>"")', '注意：只有「费用」才用利润表项目（这个不算）'),
         ], empty_if=f'{a}=""'))
-        ws.row_dimensions[i].height = 18
+        want(i, 18 if not p[3] or len(p[3]) <= 25 else 30 if len(p[3]) <= 50 else 44)
     dv(ws, ','.join(CAT_TYPES), f'{CATc["type"]}{CAT0}:{CATc["type"]}{CAT1}')
     dv(ws, ','.join(PL_ITEMS), f'{CATc["item"]}{CAT0}:{CATc["item"]}{CAT1}')
     tip_rules(ws, CATc['tip'], CAT0, CAT1)
@@ -412,6 +443,10 @@ def _jc(ws):
             (f'COUNTIF(${SKUc["name"]}${SKU0}:{SKUc["name"]}{i},{esc(a)})>1', '类别重复（只认第一个）'),
         ], empty_if=f'{a}=""'))
     tip_rules(ws, SKUc['tip'], SKU0, SKU1)
+    for row in (4, WH0 - 1, PF0 - 1):                  # header rows of the blocks (the 收支类别 rows go through them)
+        want(row, 36)
+    for row, h in need.items():
+        ws.row_dimensions[row].height = h
     for c in [HC] + list(JCh.values()):
         ws.column_dimensions[c].hidden = True
 
@@ -424,8 +459,8 @@ def _dp(ws):
                       '加账户），平台账单记的结算、扣费都进这个账户；空着＝平台直接打到银行（资金台帐记「店铺回款」）。发货仓库＝销售汇总记出库数量默认的仓库。'
                       '扣点率、结算周期空着按【基础资料】③ 平台。分摊权重：公共费用「按权重」分到店铺才用。期初未结算＝开账那天平台还没结给我们的货款，'
                       '期初保证金＝开账那天交在平台的保证金。右边灰格记到最后：未结算（应收平台款）、保证金、结算账户余额。',
-                      {'name': 18, 'co': 12, 'plat': 9, 'wallet': 16, 'wh': 12, 'rate': 8, 'cyc': 9, 'weight': 8, 'opend': 14, 'state': 7,
-                       'r0': 13, 'd0': 12, 'note': 16, 'unset': 13, 'dep': 12, 'wbal': 13, 'tip': 36},
+                      {'name': 18, 'co': 12, 'plat': 9, 'wallet': 16, 'wh': 12, 'rate': 10, 'cyc': 11, 'weight': 10, 'opend': 14, 'state': 9,
+                       'r0': 14, 'd0': 12, 'note': 16, 'unset': 13, 'dep': 12, 'wbal': 13, 'tip': 48},
                       'B4', TAB_GRAY, note_h=78, fmts={'opend': DATE_CN, 'r0': MONEY, 'd0': MONEY, 'rate': RATE, 'weight': GEN, 'cyc': GEN})
     for r in range(R0, DP1 + 1):
         c = lambda k: f'{C[k]}{r}'
@@ -655,7 +690,8 @@ def _cg(ws):
         w = c('wh_i')
         f = {
             'price': f'=IF(AND(ISNUMBER({c("qty")}),N({c("qty")})<>0,ISNUMBER({c("amt")})),ROUND({c("amt")}/{c("qty")},4),"")',
-            'co': f'=IF({c("co_i")}=0,"",INDEX(公司,{c("co_i")})&"")',
+            'co': (f'=IF(OR({c("co_i")}=0,AND({tr(c("date"))}="",{tr(c("wh"))}="",{tr(c("sup"))}="",{tr(c("cat"))}="",'
+                   f'{tr(c("qty"))}="",{tr(c("amt"))}="")),"",INDEX(公司,{c("co_i")})&"")'),
             'date_u': f'=IF(ISNUMBER({c("date")}),INT({c("date")}),0)',
             'wh_i': f'=IF({tr(c("wh"))}="",IF(INDEX(仓库,1)&""<>"",1,0),{idx(c("wh"), "仓库")})',
             'co_i': f'=IF({w}=0,0,INDEX(仓库公司序,{w}))',
@@ -712,7 +748,8 @@ def _kc(ws):
         isq, isa = f'ISNUMBER({c("qty")})', f'ISNUMBER({c("amt")})'
         content = f'OR({tr(c("qty"))}<>"",{tr(c("amt"))}<>"")'
         f = {
-            'co': f'=IF({c("co_i")}=0,"",INDEX(公司,{c("co_i")})&"")',
+            'co': (f'=IF(OR({c("co_i")}=0,AND({tr(c("date"))}="",{tr(c("wh"))}="",{tr(c("cat"))}="",{tr(c("type"))}="",'
+                   f'{tr(c("qty"))}="",{tr(c("amt"))}="")),"",INDEX(公司,{c("co_i")})&"")'),
             'date_u': f'=IF(ISNUMBER({c("date")}),INT({c("date")}),0)',
             'wh_i': f'=IF({tr(c("wh"))}="",IF(INDEX(仓库,1)&""<>"",1,0),{idx(c("wh"), "仓库")})',
             'co_i': f'=IF({w}=0,0,INDEX(仓库公司序,{w}))',
@@ -859,8 +896,8 @@ def _dz(ws):
                       '拿到对账单、看到平台显示的余额就登一行，跟账上记到那一天的数比：① 账户：银行对账单余额、平台钱包（支付宝、货款账户）显示的余额；'
                       '② 店铺：平台后台显示的「待结算」金额，跟这家店的未结算（应收平台款）比；③ 供应商：供应商对账单上我们欠他的（公司空着＝几家公司合起来）。'
                       '账户、店铺、供应商一行只填一个。差额＝我方－对方，对不上的橙色提示：查漏记、重复记（平台对账、资金汇总、应付供应商表也会列出来）。',
-                      {'date': 15, 'acct': 14, 'store': 14, 'party': 14, 'co': 10, 'theirs': 13, 'note': 16, 'obj': 24, 'ours': 13,
-                       'diff': 12, 'tip': 40},
+                      {'date': 15, 'acct': 16, 'store': 16, 'party': 14, 'co': 12, 'theirs': 13, 'note': 16, 'obj': 26, 'ours': 13,
+                       'diff': 13, 'tip': 44},
                       'B4', TAB_PURPLE, note_h=64, fmts={'date': DATE_CN, 'theirs': MONEY})
     for r in range(R0, DZ1 + 1):
         c = lambda k: f'{C[k]}{r}'

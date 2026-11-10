@@ -10,6 +10,7 @@ ENTRY_FILE = 'A106-1_录入本.xlsx'
 REPORT_FILE = 'A106-2_报表本.xlsx'
 CO = 'A106'
 
+GD = '填写说明'
 JC = '基础资料'
 DP = '店铺'
 DW = '往来单位'
@@ -22,7 +23,7 @@ DZ = '对账登记'
 QC = '期初余额'
 FP = '发票登记'
 MSG = '提示文字'
-ENTRY_SHEETS = [JC, DP, DW, XS, ZD, CG, KC, ZJ, DZ, QC, FP, MSG]
+ENTRY_SHEETS = [GD, JC, DP, DW, XS, ZD, CG, KC, ZJ, DZ, QC, FP, MSG]
 
 R0 = 4
 N_MON = 60                      # 开账起 60 个月（5 年）：库存按月加权平均算到这里
@@ -51,8 +52,8 @@ def hidden_after(spec, first):
 # ---------------------------------------------------------------- 基础资料（一张表分几块，表头第 4 行，资料从第 5 行）
 SET = dict(name=5, open=6, alloc=7, grace=8)
 SET_LABELS = {'name': '账套名称（报表抬头）', 'open': '开账日期（从这一天开始用这套帐）',
-              'alloc': '公共费用分到店铺：按销售额／按权重（权重在【店铺】表填）',
-              'grace': '超期宽限天数（过了店铺的结算周期再等几天还没结算，才算超期）'}
+              'alloc': '公共费用分到店铺：按销售额／按权重（权重在【店铺】填）',
+              'grace': '超期宽限天数（过了结算周期再等几天才算超期）'}
 SET_DEFAULTS = {'alloc': '按销售额', 'grace': 3}
 ALLOC = ['按销售额', '按权重']
 HC = 'AD'                # hidden helpers: AD5 开账日, AD6 分摊码, AD7 宽限天, AD8 最后记录日, AD9 最后月序

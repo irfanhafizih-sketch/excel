@@ -84,7 +84,7 @@ try:
     print('首页 A3:', cell(d, HOME, 'A3'))
     home = d.Sheets.getByName(HOME)
     h0 = ROWS['home_left']
-    zc = ROWS['zc']['e']
+    zc, zs = ROWS['zc']['e'], ROWS['zc']['s']
     for y, mo, co in views:
         for ref, x in (('B4', y), ('D4', mo), ('F4', co)):
             c_ = home.getCellRangeByName(ref)
@@ -97,7 +97,9 @@ try:
         d.calculateAll()
         print(f'view {y} {mo} {co}:', cell(d, HOME, 'G4'), '| 本月净销售额', round(cell(d, HOME, f'B{h0}') or 0, 2), '| 本年净利润',
               round(cell(d, HOME, f'C{h0 + 7}') or 0, 2), '| 资金余额', round(cell(d, HOME, f'F{h0}') or 0, 2), '| 应收平台款',
-              round(cell(d, HOME, f'F{h0 + 1}') or 0, 2), '| 资产负债表核对', [cell(d, ZC, f'{CL(2 + c)}{zc["chk"]}') for c in range(4)],
+              round(cell(d, HOME, f'F{h0 + 1}') or 0, 2), '| 店铺损益第一家', cell(d, DPL, 'B12'), '| 平台对账第一家状态', cell(d, PDZ, 'R8'))
+        chk = [cell(d, ZC, f'{CL(2 + c)}{r_}') for r_ in (zc['chk'], zs['chk']) for c in range(9)]
+        print('   资产负债表核对（每家公司＋合计，月末、年初）:', 'all 0' if all(abs(x or 0) < 0.005 for x in chk) else chk,
               '| 首页⑤', cell(d, HOME, f'B{ROWS["home_chk"]}'))
 finally:
     if d is not None:
