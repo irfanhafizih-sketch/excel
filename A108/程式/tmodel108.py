@@ -864,6 +864,7 @@ class Model:
             ks = [c for c in self.cg if c['prod_i'] == i and c['mv'] and c['qty_n'] > 0 and c['date_u'] <= a]
             last = max(ks, key=lambda c: c['key']) if ks else None
             p['lastp'] = xr(last['amt_u'] / last['qty_n'], 4) if last else ''
+        self.master_tips()
         # 代购单 as of 截止
         prev = {}
         for o in self.dg:
@@ -885,3 +886,52 @@ class Model:
                 state = '采购中' if cost != 0 else '还没采购'
             o['e'] = dict(cost=cost, inc=inc, chg=chg, paid=paid, due=due, state=state)
             prev[o['cus_i']] = pv + chg
+
+    # ---------------------------------------------------------------- tips of the master sheets
+    def master_tips(self):
+        numbad = lambda v: v is not None and not isnum(v)
+        keys = [p['key'] for p in self.sp]
+        for p, raw in zip(self.sp, T.PRODUCTS):
+            price, cost, q0, v0 = raw[5], raw[6], raw[7], raw[8]
+            p['tip'] = '' if p['key'] == '' else chain([
+                (sum(1 for k in keys if k and eq(k, p['key'])) > 1, '型号重复（只认第一个）'),
+                (numbad(price), '参考售价要填数字'),
+                (numbad(cost), '参考成本要填数字'),
+                (numbad(q0), '期初数量要填数字'),
+                (numbad(v0), '期初金额要填数字'),
+                (N(q0) != 0 and v0 is None, '注意：有期初数量没填期初金额（成本按 0 算）'),
+                (N(q0) == 0 and N(v0) != 0, '注意：期初数量是 0 却有期初金额'),
+                (p['stock'] < -0.00005, '注意：当前库存是负数（卖的比买的多：采购漏记了？）'),
+                (p['name'] == '', '注意：品名没填'),
+            ])
+        wild = lambda n: any(ch in n for ch in '*?~')
+        note = '注意：名称里有 * ? ~（贴发票按名称对单位时会当通配符，最好改掉，或者填开票名称）'
+        for lst, src, who, kinds in ((self.kh, T.CUS, '客户', None), (self.gy, T.SUP, '供应商', KINDS)):
+            names = [p['name'] for p in lst]
+            nms = [p['nm_u'] for p in lst]
+            for p, raw in zip(lst, src):
+                n = p['name']
+                nd = tx(p['need'])
+                if who == '客户':
+                    need_bad = (nd != '' and nd not in ('是', '否'), '要发票填 是 或 否（空着＝要）')
+                    opens = (raw[4], raw[5], raw[6], raw[7])
+                else:
+                    need_bad = (nd != '' and nd not in kinds, '默认发票只选 专票、普票、无票（空着＝专票）')
+                    opens = (raw[4], raw[5], raw[6])
+                term = p['term']
+                p['tip'] = '' if n == '' else chain([
+                    (sum(1 for x in names if x and eq(x, n)) > 1, '名称重复（只认第一个）'),
+                    need_bad,
+                    (tx(term) != '' and (not isnum(term) or N(term) < 0), '账期填天数（例如 30）'),
+                    (any(numbad(v) for v in opens), '期初要填数字'),
+                    (wild(n), note),
+                    (p['inv_name'] != '' and sum(1 for x in nms if x and eq(x, p['nm_u'])) > 1, f'注意：开票名称跟别的{who}一样（发票只认第一个）'),
+                    (p['inv_name'] == '' and len(n) < 2, '注意：名称只有一个字，发票的全称可能对错（填开票名称就不会）'),
+                ])
+        for k, acc in enumerate(self.acc):
+            acc['tip'] = chain([(sum(1 for x in self.acc_names if eq(x, acc['name'])) > 1, '账户名称重复（台帐只算在第一个）'),
+                                (tx(acc['type']) == '', '注意：类型没选')])
+        for o in self.ot:
+            n = tx(o['name'])
+            o['tip'] = chain([(sum(1 for x in self.ot_names if eq(x, n)) > 1, '名称重复（只认第一个）'),
+                              (any(eq(x, n) for x in self.kh_names + self.gy_names if x), '注意：客户或供应商里也有这个名称（资金台帐填在哪一栏就算哪一边）')])

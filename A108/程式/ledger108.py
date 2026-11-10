@@ -105,8 +105,8 @@ def build_ls(ws, r):
     for k, h in LS_VIS:
         head(ws, D0 - 1, V[k], h)
     ws.row_dimensions[D0 - 1].height = 32
-    widths(ws, {'A': 6, 'B': 11, 'C': 9, 'D': 11, 'E': 16, 'F': 18, 'G': 16, 'H': 9, 'I': 9, 'J': 13, 'K': 10, 'L': 10, 'M': 13,
-                'N': 10, 'O': 14, 'P': 40})
+    widths(ws, {'A': 6, 'B': 11, 'C': 9, 'D': 11, 'E': 16, 'F': 18, 'G': 16, 'H': 9, 'I': 9, 'J': 13, 'K': 12, 'L': 10, 'M': 13,
+                'N': 12, 'O': 14, 'P': 40})
     for k, h in LS_CALC:
         head(ws, D0 - 1, C[k], h, helper=True)
     dy = lambda k, x: f'INDEX(dy_{k},{x})'

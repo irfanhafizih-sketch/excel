@@ -15,7 +15,7 @@ QTY3 = '#,##0.###;[Red]-#,##0.###;0'
 RATE = '0%'
 PCT1 = '0.0%'
 FILL_CALC = fill('FFE2EFDA')             # light green: a formula by default, can be typed over
-USE_FMT = '"计入";"计入";"不算"'
+USE_FMT = '"计入";"计入";""'                 # 0 (not counted, or an empty row) shows nothing: the tip says why
 WILD_NOTE = '注意：名称里有 * ? ~（贴发票按名称对单位时会当通配符，最好改掉，或者填开票名称）'
 
 MSGS = ['']

@@ -180,7 +180,7 @@ def build_fp(ws, kind):
     for k, h in FP_SPEC:
         head(ws, 3, C[k], labels.get(k, h), helper=k in FP_HIDDEN)
     ws.row_dimensions[3].height = 44
-    widths(ws, {C['pick']: 14, C['party']: 14, C['date_u']: 14, C['amt']: 12, C['tax']: 11, C['total']: 13, C['rate']: 7, C['use']: 6,
+    widths(ws, {C['pick']: 14, C['party']: 14, C['date_u']: 16, C['amt']: 12, C['tax']: 11, C['total']: 13, C['rate']: 7, C['use']: 6,
                 C['tip']: 44})
     for r in range(R0, r1 + 1):
         inp(ws, r, C['pick'])

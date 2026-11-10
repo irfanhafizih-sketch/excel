@@ -17,8 +17,8 @@ def build_cg(ws):
                       '替客户代购的：「代购单号」填【代购单】的单号，这一行不进库存，钱算在那个客户的代购余款里（型号可以不在【商品】表，随便写）。'
                       '退货给供应商：数量、金额填负数。型号空着、只填金额＝折让、返利、价保补差（不动库存，冲减营业成本）。付款在【资金台帐】记。'
                       '红字的行先不算，改好了就算。不要在中间插行，在下面空行接着填。',
-                      {'date': 15, 'no': 11, 'sup': 13, 'model': 16, 'name': 18, 'qty': 8, 'price': 10, 'amt': 12, 'kind': 7, 'rate': 7,
-                       'dg': 12, 'note': 14, 'cost': 13, 'tax': 10, 'uc': 10, 'tip': 40},
+                      {'date': 15, 'no': 11, 'sup': 13, 'model': 16, 'name': 18, 'qty': 8, 'price': 10, 'amt': 12, 'kind': 8, 'rate': 8,
+                       'dg': 12, 'note': 14, 'cost': 15, 'tax': 10, 'uc': 10, 'tip': 40},
                       'D4', TAB_BLUE, note_h=80, hdr_h=48,
                       fmts={'date': DATE_CN, 'model': '@', 'qty': QTY3, 'price': NUM4, 'dg': '@'})
     for r in range(R0, CG1 + 1):
@@ -96,7 +96,7 @@ def build_xs(ws):
                       '税率（淡绿）＝默认销售税率（小规模按征收率）。要发票空着＝按【客户】的设置。客户退货：数量填负数（按当时的平均成本退回库存）。'
                       '型号空着、只填金额＝折让（负数）、代收运费等（不动库存，算营业收入）。成本按移动加权平均在报表本算（库存流水、销售毛利）。'
                       '收款在【资金台帐】记。替客户代购的不记在这里（记【代购单】和【采购】）。红字的行先不算，改好了就算。',
-                      {'date': 15, 'no': 11, 'cus': 14, 'model': 16, 'name': 18, 'qty': 8, 'price': 10, 'amt': 12, 'rate': 7, 'need': 8,
+                      {'date': 15, 'no': 11, 'cus': 14, 'model': 16, 'name': 18, 'qty': 8, 'price': 10, 'amt': 12, 'rate': 8, 'need': 9,
                        'note': 16, 'net': 12, 'tax': 10, 'tip': 40},
                       'D4', TAB_BLUE, note_h=80, hdr_h=48, fmts={'date': DATE_CN, 'model': '@', 'qty': QTY3})
     for r in range(R0, XS1 + 1):
@@ -159,8 +159,8 @@ def build_dg(ws):
                       '（不进库存）；客户付的代购款、退还的余款在【资金台帐】选「收代购款」「退代购余款」并填客户。交货了填交付日期：那天起收益算进利润表'
                       '（不含税：收益÷(1＋税率)），应扣客户款＝已采购＋收益。客户的代购款按单的先后扣（先登的单先扣），扣不够的显示「待客户补」，'
                       '客户还剩多少代购款看【客户】的「代购余款」。不做了选「取消」（不算收益，已经买了的照样算在客户账上）。',
-                      {'no': 12, 'date': 15, 'cus': 14, 'content': 20, 'mode': 8, 'frate': 8, 'fee': 11, 'price': 12, 'rate': 7, 'dd': 15,
-                       'status': 7, 'need': 7, 'note': 14, 'cost': 12, 'inc': 11, 'chg': 12, 'paid': 12, 'due': 11, 'state': 14, 'tip': 40},
+                      {'no': 12, 'date': 15, 'cus': 14, 'content': 20, 'mode': 9, 'frate': 9, 'fee': 11, 'price': 12, 'rate': 8, 'dd': 15,
+                       'status': 8, 'need': 9, 'note': 14, 'cost': 12, 'inc': 11, 'chg': 12, 'paid': 12, 'due': 11, 'state': 19, 'tip': 40},
                       'D4', TAB_BLUE, note_h=92, hdr_h=48,
                       fmts={'no': '@', 'date': DATE_CN, 'fee': MONEY, 'price': MONEY, 'dd': DATE_CN})
     cg = lambda k: rng(CG, CGc[k], R0, CG1)
@@ -247,7 +247,7 @@ def build_tz(ws):
                       '盘点：一个型号一行，数量填实盘数量（盘出来是 0 就填 0），右边自动算当时的账面数量和盘盈盘亏（按当时的平均成本记，盘点算在当天所有进出之后）。'
                       '损坏报废、其他出库（自用、样品、送人）：填正数，按平均成本出库。其他入库（不是买的，例如厂商送的、找到的）：填数量和金额（成本；空着按平均成本）。'
                       '盘盈盘亏、损坏报废、其他出入库都进利润表「盘点盘亏、损坏报废及其他出入库」。红字的行先不算，改好了就算。',
-                      {'date': 15, 'typ': 9, 'model': 16, 'name': 18, 'qty': 11, 'amt': 13, 'note': 22, 'book': 11, 'diff': 13, 'tip': 40},
+                      {'date': 15, 'typ': 9, 'model': 16, 'name': 18, 'qty': 11, 'amt': 15, 'note': 22, 'book': 11, 'diff': 13, 'tip': 40},
                       'D4', TAB_BLUE, note_h=64, hdr_h=48, fmts={'date': DATE_CN, 'model': '@', 'qty': QTY3, 'amt': MONEY})
     T = lambda k: f'${C[k]}${R0}:${C[k]}${TZ1}'
     cg = lambda k: rng(CG, CGc[k], R0, CG1)

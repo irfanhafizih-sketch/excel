@@ -127,7 +127,7 @@ def build_lr(ws, r):
     period_line(ws, 3, 'O', '月份是截止日期那一年')
     hdr = ['项目', '本期', '本年累计'] + [f'{m}月' for m in range(1, 13)]
     heads(ws, 4, 'A', hdr, height=22)
-    widths(ws, {'A': 42, 'B': 14, 'C': 14})
+    widths(ws, {'A': 50, 'B': 14, 'C': 14})
     for j in range(3, 16):
         ws.column_dimensions[CL(j + 1)].width = 12
     ws.freeze_panes = 'B5'
@@ -349,7 +349,7 @@ def build_dgh(ws, r):
              ('G', '已采购\n（到截止日）', 12, MONEY, Dd('c1')), ('H', '代购收益', 12, MONEY, Dd('i1')),
              ('I', '应扣客户款', 14, MONEY, Dd('ch1')), ('J', '已用预付款扣', 12, MONEY, Dd('paid1')),
              ('K', '待客户补', 12, MONEY, Dd('due1')), ('L', '交付日期', 12, DATE, lambda i, x: nz_date(f'INDEX(dd_d_u,{i})')),
-             ('M', '进度', 16, None, Dd('state'))]
+             ('M', '进度', 20, None, Dd('state'))]
     last2 = listing(ws, top2 + 1, N_DG, 'dd_k', cols2, 'P', height=36)
     cf_remind(ws, f'K{top2 + 2}:K{last2}', f'N(K{top2 + 2})>0.005')
     ws.column_dimensions['E'].width = 18
@@ -366,14 +366,14 @@ def build_dgh(ws, r):
 def build_wlh(ws, r):
     last_col = 'I'
     title(ws, '往来款汇总（借款、押金、员工借支等；跟货款、代购分开）', last_col)
-    note(ws, '① 每个有往来款的单位一行（客户、供应商、其他往来单位）：期初＋本期增加（我们付出去、借出去的）－本期减少（收回来的、对方借给我们的）'
-             '＋调整（往来款抵货款、核销）＝期末，正数＝对方欠我们（其他应收款），负数＝我们欠对方（其他应付款）。往来款在【资金台帐】选往来款的类别'
-             '（借出款、借入款、押金保证金、员工借支、其他往来）并填单位。② 银行借款、股东投入（不分单位）。', last_col, height=48)
+    note(ws, '① 银行借款、股东投入（不分单位）。② 每个有往来款的单位一行（客户、供应商、其他往来单位）：期初＋本期增加（我们付出去、借出去的）'
+             '－本期减少（收回来的、对方借给我们的）＋调整（往来款抵货款、核销）＝期末，正数＝对方欠我们（其他应收款），负数＝我们欠对方（其他应付款）。'
+             '往来款在【资金台帐】选往来款的类别（借出款、借入款、押金保证金、员工借支、其他往来）并填单位。', last_col, height=48)
     period_line(ws, 3, last_col)
     z = r.zj
-    section(ws, 4, '② 借款、股东投入')
+    section(ws, 4, '① 银行借款、股东投入（不分单位）')
     heads(ws, 5, 'A', ['', '项目', '期初', '本期增加', '本期减少', '期末'], height=22)
-    for k_, (lab, cls, h0) in enumerate((('短期借款（银行借款）', 5, '期初借款'), ('实收资本（股东投入）', 6, '期初实收资本'))):
+    for k_, (lab, cls, h0) in enumerate((('银行借款', 5, '期初借款'), ('股东投入', 6, '期初实收资本'))):
         rr = 6 + k_
         bal = lambda d: f'ROUND(N({r.helper(h0)})+SUMIFS({z("net")},{z("cls")},{cls},{upto(z("date_u"), d)}),2)'
         plain(ws, rr, 'B', lab)
@@ -381,7 +381,7 @@ def build_wlh(ws, r):
         plain(ws, rr, 'D', f'=SUMIFS({z("net")},{z("cls")},{cls},{z("net")},">0",{per(z("date_u"))})', MONEY)
         plain(ws, rr, 'E', f'=-SUMIFS({z("net")},{z("cls")},{cls},{z("net")},"<0",{per(z("date_u"))})', MONEY)
         plain(ws, rr, 'F', '=' + bal('止日'), MONEY)
-    section(ws, 9, '① 按单位（正数＝对方欠我们，负数＝我们欠对方）')
+    section(ws, 9, '② 按单位（正数＝对方欠我们，负数＝我们欠对方）')
     summary(ws, 10, last_col, ('="其他应收（对方欠我们）"&' + money_text('SUMIF(wd_b1,">0")') + '&"，其他应付（我们欠对方）"&'
                                + money_text('-SUMIF(wd_b1,"<0")')))
     W = lambda key: I('wd', key)
@@ -622,8 +622,8 @@ def build_fph(ws, r):
         cf_remind(ws, f'{sc}{top + 2}:{sc}{last}', f'LEFT({sc}{top + 2},2)="还要"')
         cf_bad(ws, f'{sc}{top + 2}:{sc}{last}', f'LEFT({sc}{top + 2},1)="多"')
         sec.append(dict(top=top, list0=top + 2, last=last, c0=c0))
-    widths(ws, {'A': 10, 'B': 14, 'C': 13, 'D': 13, 'E': 14, 'F': 14, 'G': 13, 'H': 14, 'I': 13, 'J': 14, 'K': 13, 'L': 13, 'M': 13,
-                'N': 13, 'O': 14})
+    widths(ws, {'A': 10, 'B': 14, 'C': 13, 'D': 13, 'E': 14, 'F': 14, 'G': 18, 'H': 14, 'I': 13, 'J': 14, 'K': 13, 'L': 13, 'M': 13,
+                'N': 13, 'O': 18})
     ROWS['fph'] = dict(r0=8, tot=tr0, m0=m0, mt=mt, sec=sec)
     ws.freeze_panes = 'A5'
     landscape(ws)
@@ -740,7 +740,7 @@ def build_home(ws, r):
     checks = [('库存流水：负库存（卖的比库存多）', '=COUNTIF(ls_tip,"负库存*")', LS, INT),
               ('库存流水：动作超过 6,000 个（成本不全）', f'=MAX(0,动账数-{NL})', LS, INT),
               ('资金台帐：待查款项（类别、单位没对上）', f"='{ZC}'!B{zc['dc']}", ZC, MONEY),
-              ('代购：交付了还要客户补的钱', '=SUM(dd_due1)', DGH, MONEY)]
+              ('代购：预付款不够、待客户补的钱', '=SUM(dd_due1)', DGH, MONEY)]
     ROWS['home_checks'] = x
     for k, (label, f, sh, fm) in enumerate(checks):
         c_ = plain(ws, x + k, 'F', f'=HYPERLINK("#\'{sh}\'!A1","{label}")')

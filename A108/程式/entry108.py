@@ -94,8 +94,8 @@ def _jc(ws):
              '代购余款、往来款、库存分别填在资金账户、客户、供应商、其他往来单位、商品表的期初。收支类别的「类型」决定资金台帐怎么算，'
              '「报表项目」决定费用、其他收入进利润表哪一行。', 'P', height=80)
     ws.freeze_panes = 'A4'
-    widths(ws, {'A': 44, 'B': 18, 'C': 2, 'D': 14, 'E': 10, 'F': 16, 'G': 16, 'H': 26, 'I': 14, 'J': 34, 'K': 2, 'L': 13,
-                'M': 11, 'N': 11, 'O': 34, 'P': 30})
+    widths(ws, {'A': 44, 'B': 24, 'C': 2, 'D': 14, 'E': 10, 'F': 19, 'G': 16, 'H': 26, 'I': 14, 'J': 34, 'K': 2, 'L': 13,
+                'M': 11, 'N': 11, 'O': 46, 'P': 30})
     section(ws, 3, '设置', 'A')
     section(ws, 3, '资金账户（最多 20 个）', 'D')
     section(ws, 3, '收支类别（资金台帐分类用）', 'L')
@@ -218,6 +218,15 @@ def _jc(ws):
     tip_rules(ws, CATc['tip'], CAT0, CAT1)
     for c in (HC, 'U', 'V'):
         ws.column_dimensions[c].hidden = True
+    # the 设置 and 收支类别 tables share rows: each row high enough for the longest wrapped text in it (说明 ≈ 22 characters a line)
+    lines = {}
+    for k, row in SET.items():
+        lines[row] = max(lines.get(row, 1), -(-len(SET_LABELS[k]) // 21))
+    for i, p in enumerate(CATS):
+        if p[3]:
+            lines[CAT0 + i] = max(lines.get(CAT0 + i, 1), -(-len(p[3]) // 22))
+    for row, n in lines.items():
+        ws.row_dimensions[row].height = max(ws.row_dimensions[row].height or 0, 16 if n <= 1 else 15 * n + 2)
 
 
 # ===================================================================== 商品
@@ -228,8 +237,8 @@ def _sp(ws):
                       '销售的单价自动带（可以改）。参考成本：库存是 0 还卖出去时，成本按这个算（空着＝按平均进价）。期初＝开账那天的库存数量和成本金额。'
                       '右边灰格是到截止日期的库存数量和最近一次的进价。替客户代购的东西不用登在这里（【采购】填代购单号就行，型号随便写）。'
                       '型号可以是数字（例如 980），也可以有 * 号（例如 16G*2）。',
-                      {'model': 18, 'name': 22, 'cat': 9, 'brand': 9, 'unit': 6, 'price': 11, 'cost': 12, 'q0': 9, 'v0': 13, 'note': 16,
-                       'stock': 11, 'lastp': 11, 'tip': 40},
+                      {'model': 18, 'name': 22, 'cat': 9, 'brand': 9, 'unit': 6, 'price': 11, 'cost': 12, 'q0': 9, 'v0': 13, 'note': 22,
+                       'stock': 13, 'lastp': 12, 'tip': 40},
                       'B4', TAB_GRAY, note_h=64, hdr_h=44,
                       fmts={'model': '@', 'price': NUM4, 'cost': NUM4, 'q0': QTY3, 'v0': MONEY})
     cg = lambda k: rng(CG, CGc[k], R0, CG1)
@@ -281,8 +290,8 @@ def _kh(ws):
     for k, h in KH_SPEC:
         head(ws, 3, C[k], h, helper=k in KH_HIDDEN)
     ws.row_dimensions[3].height = 60
-    widths(ws, {'A': 16, 'B': 26, 'C': 10, 'D': 9, 'E': 14, 'F': 16, 'G': 13, 'H': 12, 'I': 9, 'J': 13, 'K': 16, 'L': 14, 'M': 12,
-                'N': 14, 'O': 13, 'P': 13, 'Q': 36})
+    widths(ws, {'A': 19, 'B': 26, 'C': 10, 'D': 13, 'E': 14, 'F': 16, 'G': 13, 'H': 12, 'I': 9, 'J': 13, 'K': 18, 'L': 14, 'M': 12,
+                'N': 14, 'O': 14, 'P': 15, 'Q': 36})
     for r in range(R0, KH1 + 1):
         for k in KH_INPUT:
             inp(ws, r, C[k], None, MONEY if k in ('open', 'dg0', 'wl0', 'inv0') else None)
@@ -358,8 +367,8 @@ def _gy(ws):
     for k, h in GY_SPEC:
         head(ws, 3, C[k], h, helper=k in GY_HIDDEN)
     ws.row_dimensions[3].height = 60
-    widths(ws, {'A': 16, 'B': 26, 'C': 12, 'D': 9, 'E': 14, 'F': 13, 'G': 12, 'H': 9, 'I': 13, 'J': 16, 'K': 14, 'L': 12, 'M': 13,
-                'N': 13, 'O': 36})
+    widths(ws, {'A': 19, 'B': 26, 'C': 12, 'D': 13, 'E': 14, 'F': 13, 'G': 12, 'H': 9, 'I': 13, 'J': 18, 'K': 14, 'L': 12, 'M': 14,
+                'N': 15, 'O': 36})
     for r in range(R0, GY1 + 1):
         for k in GY_INPUT:
             inp(ws, r, C[k], None, MONEY if k in ('open', 'wl0', 'inv0') else None)

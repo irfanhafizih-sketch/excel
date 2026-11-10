@@ -1,7 +1,9 @@
 """A108 report book: 客户对账单 and 供应商对账单. Pick one customer / supplier and the dates (空＝首页的期间). The statement keeps the
 streams apart, each in its own section with 上期结转, the lines in date order with a running balance, and 本期合计:
-  客户: 一、货款（销售和收款）  二、代购（代购款和代购支出）  三、往来款（借款、押金等）
-  供应商: 一、货款（采购和付款，含代购采购）  二、往来款
+  客户: 一、货款（销售和收款）  二、代购（代购款和替他买的东西）  三、往来款（借款、押金等）
+  供应商: 一、货款（采购和付款，含代购采购）  二、往来款（押金、借款等）
+The section name goes in column B and its explanation in D and E: a cell whose neighbour holds a formula (even one that gives "")
+cannot run over into it, so every piece has to fit its own column.
 A section with nothing in it is left out. The lines of each section come from a chain of MINIFS in hidden columns (the next
 对账键 after the one above, over the entry sheets that feed that section), so no helper sheet is needed; the visible grid works out
 which section and which line each row is (sections stack one under the other) and the print area ends at the signature lines."""
@@ -15,7 +17,7 @@ CAPS = {'kh': (300, 150, 100), 'gy': (300, 100)}
 BIG = '9E+15'
 F_BIG_TITLE = Font(name=FONT, size=16, bold=True)
 A_CENTER = Alignment(horizontal='center', vertical='center')
-COLS = [('A', 5, INT), ('B', 12, 'yyyy-mm-dd'), ('C', 12, None), ('D', 24, None), ('E', 20, None), ('F', 8, QTY), ('G', 10, NUM4),
+COLS = [('A', 7, INT), ('B', 12, 'yyyy-mm-dd'), ('C', 12, None), ('D', 24, None), ('E', 24, None), ('F', 8, QTY), ('G', 10, NUM4),
         ('H', 13, MONEY), ('I', 13, MONEY), ('J', 14, MONEY), ('K', 22, None)]
 FIELDS = ['no', 'desc', 'name', 'qty', 'price', 'plus', 'minus', 'note']     # → C D E F G H I K
 SRC_CG, SRC_XS, SRC_DG, SRC_WT, SRC_ZJ = 2, 1, 3, 4, 5
@@ -44,7 +46,7 @@ def sections(r, kind, P):
     wsrc = lambda flag: (SRC_WT, w('wkey'), f'{w("pt")},{pt},{w("pi")},{sel},{w(flag)},1')
     wl_row = sel if kind == 'kh' else f'({N_KH}+{sel})'
     wl_sec = dict(
-        title='往来款（借款、押金等；正数＝对方欠我们）', heads=('', '摘要', '说明', '增加（对方欠我们）', '减少', '往来款余额'),
+        title='往来款', sub=('借款、押金等', '正数＝对方欠我们'), heads=('', '摘要', '说明', '增加', '减少', '往来款余额'),
         sources=[wsrc('f_wl'), zsrc(3)],
         lines={'desc': {SRC_WT: wtyp, SRC_ZJ: f'INDEX({z("cat")},{{i}})&""'}, 'name': {SRC_WT: wnote, SRC_ZJ: memo},
                'plus': {SRC_WT: pos(wd('d_wl')), SRC_ZJ: pos(f'INDEX({z("wl")},{{i}})')},
@@ -58,7 +60,7 @@ def sections(r, kind, P):
     if kind == 'kh':
         model = f'INDEX({x("model")},{{i}})&""'
         trade = dict(
-            title='货款（销售和收款）', heads=('单号', '型号／摘要', '品名／说明', '销售金额', '收款金额', '未收余额'),
+            title='货款', sub=('销售和收款', ''), heads=('单号', '型号／摘要', '品名／说明', '销售金额', '收款金额', '未收余额'),
             sources=[(SRC_XS, x('skey'), f'{x("cus_i")},{sel}'), wsrc('f_ar'), zsrc(1)],
             lines={'no': {SRC_XS: f'INDEX({x("no")},{{i}})&""'},
                    'desc': {SRC_XS: f'IF({model}="","折让／其他",{model})', SRC_WT: wtyp,
@@ -75,7 +77,8 @@ def sections(r, kind, P):
             minus=(f'SUMIFS({z("recv")},{z("cus_i")},{sel},{inper(z("date_u"))})'
                    f'-SUMIFS({w("d_ar")},{w("pt")},1,{w("pi")},{sel},{w("d_ar")},"<0",{inper(w("date_u"))})'))
         dgsec = dict(
-            title='代购（代购款和替你买的东西；正数＝钱还在我们这里）', heads=('代购单号', '型号／摘要', '品名／内容', '收代购款', '代购支出', '代购余款'),
+            title='代购', sub=('代购款和替你买的东西', '正数＝钱还在我们这里'),
+            heads=('代购单号', '型号／摘要', '品名／内容', '收代购款', '代购支出', '代购余款'),
             sources=[(SRC_CG, cg('dkey'), f'{cg("dcus")},{sel}'), (SRC_DG, dg('ikey'), f'{dg("cus_i")},{sel}'), wsrc('f_dg'), zsrc(2)],
             lines={'no': {SRC_CG: f'INDEX({cg("dg")},{{i}})&""', SRC_DG: f'INDEX({dg("no")},{{i}})&""'},
                    'desc': {SRC_CG: f'INDEX({cg("model")},{{i}})&""', SRC_DG: f'IF(INDEX({dg("mc")},{{i}})=2,"代购差价","代购服务费")',
@@ -101,7 +104,7 @@ def sections(r, kind, P):
     dgno = f'INDEX({cg("dg")},{{i}})&""'
     cnote = f'INDEX({cg("note")},{{i}})&""'
     trade = dict(
-        title='货款（采购和付款，含代购采购）', heads=('单号', '型号／摘要', '品名／说明', '采购金额', '付款金额', '未付余额'),
+        title='货款', sub=('采购和付款，含代购采购', ''), heads=('单号', '型号／摘要', '品名／说明', '采购金额', '付款金额', '未付余额'),
         sources=[(SRC_CG, cg('skey'), f'{cg("sup_i")},{sel}'), wsrc('f_ap'), zsrc(1)],
         lines={'no': {SRC_CG: f'INDEX({cg("no")},{{i}})&""'},
                'desc': {SRC_CG: f'IF({model}="","折让／返利",{model})', SRC_WT: wtyp, SRC_ZJ: f'IF(INDEX({z("paid")},{{i}})<0,"退款","付款")'},
@@ -116,7 +119,7 @@ def sections(r, kind, P):
               f'+SUMIFS({w("d_ap")},{w("pt")},2,{w("pi")},{sel},{w("d_ap")},">0",{inper(w("date_u"))})'),
         minus=(f'SUMIFS({z("paid")},{z("sup_i")},{sel},{inper(z("date_u"))})'
                f'-SUMIFS({w("d_ap")},{w("pt")},2,{w("pi")},{sel},{w("d_ap")},"<0",{inper(w("date_u"))})'))
-    wl_sec = dict(wl_sec, title='往来款（押金、借款等；正数＝对方欠我们）')
+    wl_sec = dict(wl_sec, sub=('押金、借款等', '正数＝对方欠我们'))
     return [trade, wl_sec]
 
 
@@ -263,10 +266,10 @@ def build_st(ws, r, kind):
     ws.row_dimensions[8].height = 22
     ws.merge_cells(f'A9:{last}9')
     dz_ = '开票' if kh else '收票'
-    ws.cell(9, 1, (f'="发票："&IF(AND({P}_want=0,{P}_nip=0,{P}_nid=0,ABS({P}_ni1)<0.005),"这个{who}不要发票",'
+    ws.cell(9, 1, (f'=IF({sel}=0,"","发票："&IF(AND({P}_want=0,{P}_nip=0,{P}_nid=0,ABS({P}_ni1)<0.005),"这个{who}不要发票",'
                    f'"本期要{dz_}的{"销售和代购" if kh else "采购"} "&{money_text(P + "_nip")}&"，本期已{dz_} "&{money_text(P + "_nid")}'
                    f'&"；截至 "&TEXT({d1},"yyyy年m月d日")&IF({P}_ni1>=0.005," 还没{dz_} "&{money_text(P + "_ni1")},'
-                   f'IF({P}_ni1<=-0.005," 多{"开" if kh else "收"}了 "&{money_text("-" + P + "_ni1")}," 票已{"开" if kh else "收"}齐")))')
+                   f'IF({P}_ni1<=-0.005," 多{"开" if kh else "收"}了 "&{money_text("-" + P + "_ni1")}," 票已{"开" if kh else "收"}齐"))))')
             ).font = F_PLAIN
     ws.merge_cells(f'A10:{last}10')
     c_ = ws.cell(10, 1, '请核对：同一天先列货、再列钱；有不对的地方请告诉我们。')
@@ -322,14 +325,15 @@ def build_st(ws, r, kind):
         sec_pick = lambda vals: 'CHOOSE(' + s_ + ',' + ','.join(vals) + ')'
         title_v = sec_pick([f'CHOOSE({P}_rk{t + 1},"一、","二、","三、")&"{secs[t]["title"]}"' for t in range(ns)])
         hdr = lambda h: sec_pick([f'"{secs[t]["heads"][h]}"' for t in range(ns)])
+        subt = lambda h: sec_pick([f'"{secs[t]["sub"][h]}"' for t in range(ns)])
         opn = sec_pick([f'{P}_o{t + 1}' for t in range(ns)])
         tot = lambda c: sec_pick([f'{P}_{c}{t + 1}' for t in range(ns)])
         cells = {
             'A': ['""', '"序号"', '""', j, '""', '""', '""', '""'],
-            'B': ['""', '"日期"', '"上期结转"', pick('date'), '"本期合计"', '""', sig[0], '"日期："'],
+            'B': [title_v, '"日期"', '"上期结转"', pick('date'), '"本期合计"', '""', sig[0], '"日期："'],
             'C': ['""', hdr(0), '""', pick('no'), '""', '""', '""', '""'],
-            'D': [title_v, hdr(1), f'"（"&TEXT({d0},"yyyy年m月d日")&" 以前）"', pick('desc'), '""', '""', '""', '""'],
-            'E': ['""', hdr(2), '""', pick('name'), '""', '""', '""', '""'],
+            'D': [subt(0), hdr(1), f'"（"&TEXT({d0},"yyyy年m月d日")&" 以前）"', pick('desc'), '""', '""', '""', '""'],
+            'E': [subt(1), hdr(2), '""', pick('name'), '""', '""', '""', '""'],
             'F': ['""', '"数量"', '""', pick('qty'), '""', '""', '""', '""'],
             'G': ['""', '"单价"', '""', pick('price'), '""', '""', '""', '""'],
             'H': ['""', hdr(3), '""', pick('plus'), tot('p'), '""', sig[1], '"日期："'],
