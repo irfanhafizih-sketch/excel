@@ -141,8 +141,12 @@ def list_sheet(ws, spec, C, inputs_, hidden, r1, title_text, note_text, widths_,
     for k, h in spec:
         head(ws, hdr_row, C[k], h, helper=k in hidden)
     ws.row_dimensions[hdr_row].height = hdr_h
-    widths(ws, {C[k]: w for k, w in widths_.items()})
     fmts = fmts or {}
+    wd = dict(widths_)
+    for k in list(wd):                    # dates and store names: wide enough for 2026-04-05 and 示范西街店
+        if fmts.get(k) == DATE or k in ('store', 'out', 'inn'):
+            wd[k] = max(wd[k], 12)
+    widths(ws, {C[k]: w for k, w in wd.items()})
     for k in inputs_:
         if k in calc:
             continue
@@ -248,8 +252,8 @@ def _jc(ws):
              '公司的银行卡、微信、支付宝属于总部），资金流水的门店默认就是账户所属。总部的费用每个月分摊到各门店：按销售额（当月各店营业收入的比例），'
              '或按比例（下面的分摊比例表，比例表没填按门店的分摊权重）。', 'R', height=72)
     ws.freeze_panes = 'A5'
-    widths(ws, {'A': 30, 'B': 13, 'C': 7, 'D': 14, 'E': 13, 'F': 11, 'G': 12, 'H': 11, 'I': 10, 'J': 9, 'K': 24, 'L': 26,
-                'M': 9, 'N': 5, 'O': 9, 'P': 7, 'Q': 9, 'R': 6, 'S': 6, 'T': 6})
+    widths(ws, {'A': 30, 'B': 13, 'C': 8, 'D': 14, 'E': 13, 'F': 11, 'G': 13, 'H': 14, 'I': 10, 'J': 26, 'K': 24, 'L': 30,
+                'M': 9, 'N': 9, 'O': 9, 'P': 9, 'Q': 16, 'R': 30})
     for c, t in (('A', '公司设置'), ('D', '门店（最多 12 家）')):
         section(ws, 3, t, c)
     heads(ws, 4, 'A', ['项目', '内容'])
@@ -267,13 +271,16 @@ def _jc(ws):
     dv(ws, ','.join(LY_MODES), f'B{SET["ly"]}')
     dv(ws, ','.join(ALLOC_MODES), f'B{SET["alloc"]}')
     dv(ws, ','.join(POSCOST_MODES), f'B{SET["poscost"]}')
-    for i, t in enumerate(['联营：总额法＝收银的钱全算营业收入，返还专柜的算成本；净额法＝营业收入只算扣点（毛利一样）。',
-                           '总部费用：总部（不是哪一家店的）的收入、费用、工资、折旧每个月加起来，按销售额或按比例分到各店（利润表「总部费用分摊」）。',
-                           '银豹的销售成本：销售汇总里有成本（或毛利）就用它算销售成本；月末库存有登记的月份还是按登记倒算。']):
-        c = ws.cell(SET['poscost'] + 2 + i, 1, t)
+    for i, (t, h) in enumerate([('联营：总额法＝收银全额算营业收入、返还专柜的算成本；净额法＝收入只算扣点和扣费（毛利一样）。', 30),
+                                ('总部费用：总部自己的收入、费用、工资、折旧每个月加起来，按销售额或按比例分到各店。', 30),
+                                ('银豹成本：销售汇总有成本（或毛利）就用它（只能是自营商品的，联营商品在银豹里成本要是 0）；'
+                                 '有月末库存的月份按库存倒算。', 42)]):
+        rr = SET['poscost'] + 2 + i
+        c = ws.cell(rr, 1, t)
         c.font = F_NOTE
         c.alignment = A_WRAP
-        ws.row_dimensions[SET['poscost'] + 2 + i].height = 36
+        ws.merge_cells(f'A{rr}:B{rr}')
+        ws.row_dimensions[rr].height = h
     # -- 门店
     S = STc
     for k, h in ST_SPEC:
@@ -336,7 +343,7 @@ def _jc(ws):
             (f'AND({tr(A["unit"] + str(r))}<>"",ISNA(MATCH({tr(A["unit"] + str(r))},门店位,0)))', '所属不对（填门店名称或「总部」；先算总部）'),
             (nonnum(f'{A["open"]}{r}'), '期初余额要填数字'),
             (f'ISNA(MATCH({A["type"]}{r},{arr(ACC_TYPES)},0))', '注意：类型没选（个人代付的余额为负＝公司欠他）'),
-            (f'AND(N({A["bal"]}{r})<0,{A["type"]}{r}<>"个人代付")', '注意：余额为负：期初没填或漏记收入'),
+            (f'AND(N({A["bal"]}{r})<-0.005,{A["type"]}{r}<>"个人代付")', '注意：余额为负：期初没填或漏记收入'),
         ], empty_if=f'AND({n}="",COUNTA({A["type"]}{r}:{A["open"]}{r})=0)'))
         auto(ws, r, A['tip'])
     t = ACC1 + 1
@@ -346,6 +353,8 @@ def _jc(ws):
     for c in ('open', 'bal'):
         total(ws, t, A[c], f'=SUM({A[c]}{ACC0}:{A[c]}{ACC1})', MONEY)
     tip_rules(ws, A['tip'], ACC0, ACC1)
+    for k in ACC_HIDDEN:
+        ws.column_dimensions[A[k]].hidden = True
     dv(ws, ','.join(ACC_TYPES), f'{A["type"]}{ACC0}:{A["type"]}{ACC1}')
     dv(ws, '=L_门店', f'{A["unit"]}{ACC0}:{A["unit"]}{ACC1}')
     # -- 总部费用分摊比例
@@ -392,7 +401,7 @@ def _hs(ws):
              '右边是银豹导出的支付方式名称归到哪个渠道：支付方式表里出现新的名称，加在下面空行；归到「未分渠道」＝不单独算。扣款项目：供应商对账每一栏扣款怎么记。', 'O', height=72)
     ws.freeze_panes = 'A5'
     widths(ws, {'A': 11, 'B': 9, 'C': 13, 'D': 8, 'E': 46, 'F': 5, 'G': 2, 'H': 14, 'I': 11, 'J': 30, 'K': 5, 'L': 2, 'M': 14,
-                'N': 13, 'O': 36, 'P': 5})
+                'N': 13, 'O': 46, 'P': 5})
     section(ws, 3, '收银渠道', 'A')
     section(ws, 3, '银豹支付方式 → 渠道', 'H')
     section(ws, 3, '供应商扣款项目', 'M')
@@ -526,9 +535,9 @@ def _qc(ws):
              '待到账营业款（开账那天收银了还没到账的，按店填）、会员储值和购物卡券余额（欠顾客的）、借款、欠员工的工资、代扣还没交的社保个税、实收资本。'
              '会员储值、借款、工资、实收资本这些是全公司的，填在「总部」栏就好。下面是开账汇总：未分配利润＝资产－负债－实收资本，自动倒算。', 'Q', height=60)
     ws.freeze_panes = 'C4'
-    widths(ws, {'A': 34, 'B': 5, 'P': 14, 'Q': 22})
+    widths(ws, {'A': 34, 'B': 5, 'P': 15, 'Q': 22})
     for u in range(1, HQ + 1):
-        ws.column_dimensions[qc_col(u)].width = 12
+        ws.column_dimensions[qc_col(u)].width = 14 if u == HQ else 13
     heads(ws, 3, 'A', ['项目', '方向'])
     for u in range(1, HQ + 1):
         head(ws, 3, qc_col(u), f"={q(JC)}${STc['name']}${ST0 + u - 1}&\"\"" if u <= N_ST else PUB)
@@ -573,10 +582,10 @@ def _zj(ws):
     last = list_sheet(ws, ZJ_SPEC, C, ZJ_INPUT, ZJ_HIDDEN, ZJ1, f'{CO} 资金流水（九家店、总部所有账户混合登记，一笔一行）',
                       '一行一笔，收入、支出只填一边，每行自动算这个账户记到这一行的余额。门店（淡绿）自动＝账户所属（门店的现金就是那家店，总部的卡就是总部），'
                       '这笔钱其实是哪家店的就改成那家店。收银款到账（门店现金交款、存银行，微信支付宝银行卡结算到账）类别选「收银到账」并选收银渠道，扣了手续费的，收入填实际到账、'
-                      '手续费填扣掉的；一笔到账有好几家店的，门店选总部（按各店的收银比例分）。付供应商、付费用欠款、收客户欠款、往来要选往来单位。'
+                      '手续费填扣掉的；一笔到账有好几家店的，门店选总部（按各店还没到账的收银比例分）。付供应商、付费用欠款、收客户欠款、往来要选往来单位。'
                       '自己账户互转、门店现金交到总部选「内部转账」并填对方账户（一行就记两边）。发工资、缴社保个税冲工资表计提的。灰色列自动。',
-                      {'date': 11, 'acct': 13, 'store': 9, 'cat': 13, 'party': 18, 'ch': 9, 'memo': 24, 'inc': 12, 'out': 12, 'fee': 9,
-                       'peer': 12, 'person': 8, 'doc': 10, 'note': 14, 'bal': 13, 'tip': 32}, 'E4', TAB_BLUE, note_h=84, hdr_h=48,
+                      {'date': 11, 'acct': 13, 'store': 11, 'cat': 14, 'party': 18, 'ch': 9, 'memo': 24, 'inc': 13, 'out': 13, 'fee': 10,
+                       'peer': 12, 'person': 8, 'doc': 10, 'note': 14, 'bal': 14, 'tip': 32}, 'E4', TAB_BLUE, note_h=84, hdr_h=48,
                       fmts=fm, calc=['store'])
     for r in range(R0, ZJ1 + 1):
         g = lambda k: f'${C[k]}{r}'
@@ -614,6 +623,7 @@ def _zj(ws):
             (f'{g("cat_i")}=0', '类别不在收支类别（这笔先算待查）'),
             (f'AND({rawt}={TC["收银到账"]},{tr(g("ch"))}="")', '收银到账要选收银渠道（这笔先算待查）'),
             (f'AND({tr(g("ch"))}<>"",{g("ch_i")}=0)', '收银渠道不对（从下拉选）'),
+            (f'{ct}={DC}', '这个类别的类型不对：到收支类别选类型（这笔先算待查）'),
             (f'AND({ct}={TC["内部转账"]},{tr(g("peer"))}="")', '内部转账要填对方账户（这笔先算待查）'),
             (f'AND({tr(g("peer"))}<>"",{g("peer_i")}=0)', '对方账户不在基础资料（这笔先算待查）'),
             (f'AND({g("peer_i")}>0,{g("peer_i")}={ai})', '对方账户不能是本账户'),
@@ -624,7 +634,7 @@ def _zj(ws):
             (f'AND({tr(g("ch"))}<>"",{ct}<>{TC["收银到账"]})', '注意：填了收银渠道，但类别不是收银到账'),
             (f'AND({ct}=1,N({g("out")})<>0)', '注意：收入类别记在支出（退款可以，其他请看一下）'),
             (f'AND({ct}=2,N({g("inc")})<>0)', '注意：费用类别记在收入（退回可以，其他请看一下）'),
-            (f'AND(N({g("bal")})<0,INDEX(账户类型,{ai})<>"个人代付")', '注意：余额为负：期初没填或漏记收入'),
+            (f'AND(N({g("bal")})<-0.005,INDEX(账户类型,{ai})<>"个人代付")', '注意：余额为负：期初没填或漏记收入'),
         ], empty_if=f'AND({g("date")}="",{tr(g("acct"))}="",N({g("inc")})=0,N({g("out")})=0,{tr(g("cat"))}="")')
         put(ws, r, C, f, ZJ_HIDDEN, {'bal': MONEY, 'net': MONEY, 'fee_n': MONEY, 'gr': MONEY})
     finish(ws, C, ZJ_HIDDEN, C['tip'], ZJ1, last)
@@ -709,7 +719,7 @@ class Paste:
         if d_ok:
             out += [
                 (f'AND({g("d_raw")}="",NOT(ISNUMBER({g("d_c")})),NOT({self.has("date", r)}))', '导出没有日期栏：在右边「日期」填这一批的日期（这行不算）'),
-                (f'AND({g("d_raw")}<>"",NOT(ISNUMBER({g("date")})))', '日期认不出来（要像 2026-01-05 这样；这行不算）'),
+                (f'AND({g("d_raw")}<>"",NOT(ISNUMBER({g("date")})),{g("st")}>0)', '日期认不出来（要像 2026-01-05 这样；这行不算）'),
                 (f'NOT(ISNUMBER({g("date")}))', '（没有日期的行，不算）'),
             ]
         out += [
@@ -745,7 +755,7 @@ def paste_sheet(ws, sheet, C, H, hspec, last, miss, r1, spec, hidden, title_text
     note(ws, note_text, vis_last, height=72)
     ws.freeze_panes = 'A4'
     for c in range(1, col_no(last) + 1):
-        ws.column_dimensions[L(c)].width = 10
+        ws.column_dimensions[L(c)].width = 11
     ws.column_dimensions[L(miss)].width = 2
     c3 = ws.cell(3, 1, f'↓ 从这一格开始贴银豹导出的整张表（A～{last}，连表头一起）；下一次接着往下贴')
     c3.font = F_NOTE
@@ -779,7 +789,7 @@ def _sk(ws):
                     '每个月导出一次（九家店一起、按门店按天；或者一家店一张），从 A4 开始整张贴（标题、表头、合计一起贴也没关系，只算认得出门店和日期的行；同一家店同一天'
                     '贴了两次只算第一次）。右边自动认出：门店（门店栏，或银豹门店名称、编号；导出没有门店栏的在「门店」填）、日期、营业收入（实收金额；没有实收就用'
                     '销售额－优惠－退货）、银豹的销售成本（成本，或销售额－毛利）、单数、会员充值。每一批的表头决定栏位，表头名称不一样的话请联系改。',
-                    {'st_in': 10, 'd_in': 11, 'st_name': 10, 'date': 11, 'rev': 12, 'cost': 12, 'cnt': 8, 'topup': 10, 'use': 6, 'tip': 40},
+                    {'st_in': 12, 'd_in': 12, 'st_name': 12, 'date': 12, 'rev': 12, 'cost': 12, 'cnt': 8, 'topup': 10, 'use': 6, 'tip': 40},
                     TAB_PURPLE)
     P.header_table(ws, {'p_store': HDR['store'], 'p_no': HDR['no'], 'p_date': HDR['date'], 'p_sales': HDR['sales'],
                         'p_disc': HDR['disc'], 'p_ret': HDR['ret'], 'p_rev': HDR['rev'], 'p_cost': HDR['cost'], 'p_gp': HDR['gp'],
@@ -823,7 +833,7 @@ def _zf(ws):
                     '每家店每个月导出一次（或按天），从 A4 开始整张贴。导出里没有门店、日期栏的，在右边「门店」「日期」填这一批是哪家店、哪个月（日期填这个月 1 号），'
                     '填在这一批的第一行就好（往下沿用到下一个表头）。支付方式按「核算设置」右边的对照表归到收银渠道（现金、微信、支付宝、银行卡、会员储值……），'
                     '对照表里没有的名称是红字，加上就算。金额＝实收金额（没有实收就用金额－退款）。同一家店同一天同一种支付方式贴了两次只算第一次。',
-                    {'st_in': 10, 'd_in': 11, 'st_name': 10, 'date': 11, 'method': 11, 'ch': 9, 'amt': 12, 'use': 6, 'tip': 40}, TAB_PURPLE)
+                    {'st_in': 12, 'd_in': 12, 'st_name': 12, 'date': 12, 'method': 11, 'ch': 9, 'amt': 12, 'use': 6, 'tip': 40}, TAB_PURPLE)
     P.header_table(ws, {'p_method': HDR['method'], 'p_net': HDR['net'], 'p_gross': HDR['gross'], 'p_refund': HDR['refund'],
                         'p_store': HDR['store'], 'p_no': HDR['no'], 'p_date': HDR['date']})
     P.H = {**H, 'method': H['p_method'], 'net': H['p_net'], 'gross': H['p_gross'], 'refund': H['p_refund'], 'store': H['p_store'],
@@ -863,7 +873,7 @@ def _fl(ws):
                     f'{CO} 分类销售（银豹「商品分类销售汇总」，一行一个分类，整张贴在 A4，往下接着贴）',
                     '每家店每个月导出一次，从 A4 开始整张贴；导出里没有门店、日期栏的，在右边「门店」「日期」填（日期填这个月 1 号）。只用来看各店各分类的销售额、毛利'
                     '（报表本「销售分析」），利润表的营业收入、成本还是按销售汇总、进销存算。同一家店同一天同一个分类贴了两次只算第一次。',
-                    {'st_in': 10, 'd_in': 11, 'st_name': 10, 'date': 11, 'cat': 14, 'qty': 9, 'amt': 12, 'cost': 12, 'use': 6, 'tip': 40},
+                    {'st_in': 12, 'd_in': 12, 'st_name': 12, 'date': 12, 'cat': 14, 'qty': 9, 'amt': 12, 'cost': 12, 'use': 6, 'tip': 40},
                     TAB_PURPLE)
     P.header_table(ws, {'p_cat': HDR['cat'], 'p_qty': HDR['qty'], 'p_amt': HDR['amt_fl'], 'p_cost': HDR['cost'], 'p_gp': HDR['gp'],
                         'p_store': HDR['store'], 'p_no': HDR['no'], 'p_date': HDR['date']})
@@ -906,7 +916,7 @@ def _jh(ws):
                     '正常采购（购销）的进货、退货：每个月导出一次（九家店一起、或一家店一张），从 A4 开始整张贴。右边自动认出门店（收货门店栏；没有门店栏的在「门店」填）、'
                     '日期（进货日期、单据日期…）、单号、供应商（按往来单位的编码或名称认；认不出来的在「供应商」手选，或先加进往来单位）、金额（单据类型是退货的记负数）。'
                     '作废、未审核的单不算；同一家店同一张单（明细的话同一个商品、数量、金额）贴了两次只算第一次。进货记门店库存、记应付（全公司）。',
-                    {'st_in': 10, 'd_in': 11, 'sup_pick': 16, 'st_name': 10, 'date': 11, 'doc': 15, 'sup': 20, 'amt': 12, 'use': 6, 'tip': 40},
+                    {'st_in': 12, 'd_in': 12, 'sup_pick': 16, 'st_name': 12, 'date': 12, 'doc': 15, 'sup': 20, 'amt': 12, 'use': 6, 'tip': 40},
                     TAB_PURPLE)
     for r in range(R0, JH1 + 1):
         inp(ws, r, C['sup_pick'])
@@ -1016,7 +1026,7 @@ def _dz(ws):
         ws.column_dimensions[c].width = 10
     for k, h in DZ_SPEC:
         head(ws, DZ0 - 1, C[k], h, helper=k in hidden)
-    ws.row_dimensions[DZ0 - 1].height = 36
+    ws.row_dimensions[DZ0 - 1].height = 44
     plain(ws, 3, C['due'], '处理方式 →')
     for i, c in enumerate(items):
         helper(ws, 3, c, f'=INDEX(扣款方式,{i + 1})&""', None)
@@ -1186,7 +1196,7 @@ def _fy(ws):
                       '当场就付掉的费用只记资金流水（类别选费用类别），这里不要再记。这里记：①发生了还没付的（电费账单、修理费月结、员工自己垫付的报销）：往来单位填欠谁，'
                       '以后付钱在资金流水选「付费用欠款」、同一个往来单位；②一次付了好几个月的（房租、保险、系统年费）：资金流水付款选「付费用欠款」付给房东，'
                       '这里登记总金额和摊销月数，每个月自动摊一份。门店空着＝总部（总部的费用每个月分摊到各店）。收入类别也可以登记（应收的收入，例如场地租金）。',
-                      {'date': 11, 'store': 9, 'cat': 12, 'amt': 12, 'months': 8, 'start': 10, 'party': 18, 'handler': 8, 'memo': 24,
+                      {'date': 11, 'store': 11, 'cat': 13, 'amt': 12, 'months': 9, 'start': 11, 'party': 18, 'handler': 8, 'memo': 24,
                        'doc': 10, 'note': 14, 'mamt': 11, 'tip': 32}, 'D4', TAB_BLUE, note_h=72, hdr_h=48, fmts=fm)
     for r in range(R0, FY1 + 1):
         g = lambda k: f'${C[k]}{r}'
@@ -1281,8 +1291,8 @@ def _gz(ws):
                       '缺勤扣款（淡绿）＝基本工资÷应出勤天数×缺勤天数；个税（淡绿）按当月应发－个人社保公积金－5000 估算（不算专项附加扣除），以实际申报的为准直接改。'
                       '应发＝基本＋津贴＋加班＋提成奖金＋其他补贴－缺勤扣款－其他扣款；实发＝应发－个人社保公积金－个税。人工成本（应发＋公司社保公积金）按工资月份记到门店的利润表；'
                       '实发记欠员工的工资（发的时候资金流水选「发工资」），代扣的和公司交的社保公积金、个税记代扣代缴（交的时候选「缴社保公积金个税」）。',
-                      {'month': 10, 'emp': 8, 'store': 9, 'days': 7, 'act': 7, 'base': 10, 'allow': 9, 'ot': 9, 'bonus': 9, 'other': 9,
-                       'absent': 10, 'ded': 9, 'gross': 11, 'soc_p': 9, 'fund_p': 9, 'tax': 9, 'net': 11, 'soc_c': 9, 'fund_c': 9,
+                      {'month': 12, 'emp': 8, 'store': 11, 'days': 7, 'act': 7, 'base': 10, 'allow': 10, 'ot': 10, 'bonus': 10, 'other': 10,
+                       'absent': 10, 'ded': 10, 'gross': 11, 'soc_p': 10, 'fund_p': 10, 'tax': 9, 'net': 11, 'soc_c': 10, 'fund_c': 10,
                        'note': 14, 'tip': 32}, 'C4', TAB_GREEN, note_h=84, hdr_h=48, fmts=fm, calc=GZ_CALC)
     brk = '{' + ','.join(str(a) for a, _ in TAX_BRACKETS) + '}'
     qd = '{' + ','.join(str(b) for _, b in TAX_BRACKETS) + '}'

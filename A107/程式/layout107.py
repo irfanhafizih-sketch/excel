@@ -76,17 +76,20 @@ ALLOC_MODES = ['按销售额', '按比例']
 POSCOST_MODES = ['用', '不用']
 ST0, ST1 = 5, 4 + N_ST                     # 门店 rows 5..16; the positional list (门店位) and the compact list go to row 17 (总部)
 ST_SPEC = [('name', '门店名称'), ('ybname', '银豹门店名称\n（空＝跟门店名称一样）'), ('ybno', '银豹门店编号'),
-           ('inv0', '开账库存\n（成本金额）'), ('margin', '预估毛利率\n（没有月末库存、\n银豹成本时用）'), ('weight', '分摊权重\n（按比例分摊、\n比例表没填时用）'),
+           ('inv0', '开账库存\n（成本金额）'), ('margin', '预估毛利率\n（没有月末库存、\n银豹成本时用）'), ('weight', '分摊权重\n（比例表\n没填时用）'),
            ('area', '营业面积\n（㎡）'), ('note', '备注'), ('tip', '提示'),
            ('pos', '门店位'), ('ke', '累计'), ('list', '门店清单'), ('nokey', '编号键'), ('ybkey', '银豹名(用)'), ('w_u', '权重(用)')]
-STc = cols_of(ST_SPEC, 4)                  # D..
 ST_INPUT = ['name', 'ybname', 'ybno', 'inv0', 'margin', 'weight', 'area', 'note']
 ST_HIDDEN = ['pos', 'ke', 'list', 'nokey', 'ybkey', 'w_u']
+HID0 = 23                                  # W: hidden helper columns of 基础资料 (right of the 分摊比例 table, which uses D..T)
+STc = {**cols_of([x for x in ST_SPEC if x[0] not in ST_HIDDEN], 4),      # D..L
+       **cols_of([x for x in ST_SPEC if x[0] in ST_HIDDEN], HID0)}       # W..AB
 ACC0, ACC1 = 21, 50                        # 资金账户 rows (30)
-ACC_SPEC = [('name', '账户名称'), ('type', '类型'), ('unit', '所属\n（门店／总部；\n空＝总部）'), ('open', '期初余额\n（开账那天）'), ('bal', '当前余额'),
+ACC_SPEC = [('name', '账户名称'), ('type', '类型'), ('unit', '所属\n（门店或总部）'), ('open', '期初余额\n（开账那天）'), ('bal', '当前余额'),
             ('note', '备注'), ('tip', '提示'), ('unit_i', '所属序'), ('first', '第一个')]
-ACCc = cols_of(ACC_SPEC, 4)
 ACC_HIDDEN = ['unit_i', 'first']
+ACCc = {**cols_of([x for x in ACC_SPEC if x[0] not in ACC_HIDDEN], 4),   # D..J
+        **cols_of([x for x in ACC_SPEC if x[0] in ACC_HIDDEN], HID0 + len(ST_HIDDEN))}   # AC..AD
 ACC_TYPES = ['银行', '现金', '微信', '支付宝', '收款平台', '个人代付', '其他']
 RT0, RT1 = 55, 64                          # 分摊比例 rows (10)
 RTc = dict(start='D', note='Q', tip='R', mi='S', sum='T')   # E..P = the 12 stores
@@ -153,7 +156,7 @@ QC_RE = QC_SUM0 + len(QC_SUM_LINES)        # ＝未分配利润（倒算）
 
 # ---------------------------------------------------------------- 资金流水
 ZJ1 = 6003
-ZJ_SPEC = [('date', '日期'), ('acct', '账户'), ('store', '门店\n（淡绿＝账户所属，\n可改）'), ('cat', '类别'), ('party', '往来单位'),
+ZJ_SPEC = [('date', '日期'), ('acct', '账户'), ('store', '门店\n（淡绿＝\n账户所属）'), ('cat', '类别'), ('party', '往来单位'),
            ('ch', '收银渠道\n（收银到账才填）'), ('memo', '摘要'), ('inc', '收入'), ('out', '支出'), ('fee', '手续费\n（收银到账扣的）'),
            ('peer', '对方账户\n（内部转账）'), ('person', '经办人'), ('doc', '单据号'), ('note', '备注'), ('bal', '本账户余额'), ('tip', '问题提示'),
            ('acct_i', '账户序'), ('st', '店序'), ('cat_i', '类别序'), ('ct', '类型码'), ('line', '利润表行'), ('party_i', '往来序'),
@@ -177,7 +180,7 @@ def paste_layout(last_paste, spec, hspec):
 
 PASTE_HIDDEN = [('is_hdr', '是表头'), ('hk', '第几个表头'), ('st_c', '门店(沿用)'), ('d_c', '日期(沿用)'), ('nm', '门店名(原)'),
                 ('no', '门店编号(原)'), ('d_raw', '日期(原)'), ('st', '店序'), ('ym', '年月'), ('tot', '合计行')]
-PASTE_IN = [('st_in', '门店\n（导出没有门店栏才填；\n每次贴填在第一行）'), ('d_in', '日期\n（导出没有日期栏才填，\n例如这个月 1 号）')]
+PASTE_IN = [('st_in', '门店\n（导出没有\n门店栏才填）'), ('d_in', '日期\n（导出没有\n日期栏才填）')]
 
 # ---- 销售汇总（银豹「销售汇总」按门店按天：销售额、优惠、退货、实收、成本、单数、会员充值）
 SK1 = 4003
@@ -212,7 +215,7 @@ FL_MISS, FLc, FLh = paste_layout(FL_LAST, FL_SPEC, FL_HSPEC)
 # ---- 进货单（银豹「进货单／收货单」：一行一张单或一个商品；退货单记负数）
 JH1 = 4003
 JH_LAST = 'AD'
-JH_SPEC = PASTE_IN + [('sup_pick', '供应商\n（手选；空＝按导出的\n名称或编码）'), ('st_name', '门店（认出的）'), ('date', '日期（认出的）'),
+JH_SPEC = PASTE_IN + [('sup_pick', '供应商\n（手选；\n空＝自动认）'), ('st_name', '门店（认出的）'), ('date', '日期（认出的）'),
                       ('doc', '单号'), ('sup', '供应商（认出的）'), ('amt', '金额\n（退货为负）'), ('use', '计入'), ('tip', '问题提示')] + \
           PASTE_HIDDEN + [('party_i', '往来序'), ('key', '查重键'), ('bad', '作废')]
 JH_HSPEC = [('h_row', '表头行'), ('p_doc', '单号栏'), ('p_store', '门店栏'), ('p_no', '门店编号栏'), ('p_sup', '供应商栏'),

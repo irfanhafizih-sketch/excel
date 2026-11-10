@@ -18,11 +18,12 @@ STORES = [('示范东门店', '东门店', '1001', 300000, None, 3, 900), ('示�
           ('示范河畔店', None, None, 100000, 0.25, 1, 350), ('示范山前店', None, None, 90000, None, 1, 280),
           ('示范湾区店', None, None, 110000, None, 1, 320)]
 SN = [s[0] for s in STORES]
-LEVEL = [32000, 21000, 18000, 15000, 26000, 12000, 10000, 9000, 11000]   # daily 营业收入 level
+LEVEL = [16000, 10500, 9000, 7500, 13000, 6000, 5000, 4500, 5500]       # daily 营业收入 level
 TRUE_M = [0.21, 0.19, 0.23, 0.2, 0.18, 0.22, 0.24, 0.2, 0.21]           # 银豹 cost margin
+LY_FRAC = [0.047, 0.115] + [0] * 7          # share of the 联营 counters in the takings (银豹 has no cost for their goods)
 
 # 资金账户：名称、类型、所属、期初
-ACCOUNTS = [('总部基本户', '银行', '总部', 500000), ('总部一般户', '银行', '总部', 80000), ('总部微信', '微信', '总部', 2000),
+ACCOUNTS = [('总部基本户', '银行', '总部', 600000), ('总部一般户', '银行', '总部', 80000), ('总部微信', '微信', '总部', 2000),
             ('总部支付宝', '支付宝', '总部', 1000), ('总部现金', '现金', '总部', 3000)] + \
            [(f'现金-{n[2:]}', '现金', n, 2000 + 500 * i) for i, n in enumerate(SN)] + \
            [('东门店微信', '微信', SN[0], 0), ('老板代付', '个人代付', None, 0)]
@@ -44,7 +45,7 @@ PARTIES = [(None, '收银赊账', '客户', None, None, None, None, None, None),
 PARTIES_BAD = [('2001', G1, '供应商', '购销', None, None, None, 100, None)]          # duplicate name and code
 
 QC_DATA = {('待到账营业款', 1): 5000, ('待到账营业款', 2): 3000, ('会员储值余额', HQ): 40000, ('购物卡券余额', HQ): 10000,
-           ('短期借款', HQ): 200000, ('应付职工薪酬', HQ): 60000, ('代扣社保个税', HQ): 8000, ('实收资本', HQ): 1000000}
+           ('短期借款', HQ): 200000, ('应付职工薪酬', HQ): 125000, ('代扣社保个税', HQ): 30000, ('实收资本', HQ): 1000000}
 
 RATIOS = [(D(2025, 10, 1), [3, 2, 2, 1, 1, 1, 1, 1, 1]), (D(2026, 1, 1), [4, 3, 2, 1, 1, 1, 1, 1, 0])]
 RATIOS_BAD = [(D(2026, 1, 20), [1, 1, 1, 1, 1, 1, 1, 1, 1]), (None, [1, 1])]
@@ -57,6 +58,7 @@ EMPS = []
 for k in range(9):
     EMPS.append((f'店长{k + 1}', SN[k], '店长', '在职', 6000 + 200 * k, 800, 420, 200, 980, 200))
     EMPS.append((f'收银{k + 1}', SN[k], '收银员', '在职', 3200 + 50 * k, 200, 300, None, 700, None))
+    EMPS.append((f'理货{k + 1}', SN[k], '理货员', '在职', 3000 + 30 * k, 150, 280, None, 650, None))
 EMPS += [('财务甲', PUB, '会计', '在职', 5500, 500, 400, 200, 900, 200), ('采购乙', PUB, '采购', '在职', 5000, 300, 380, None, 860, None),
          ('经理丙', PUB, '经理', '在职', 9000, 1000, 600, 300, 1300, 300)]
 EMPS_BAD = [('无门店丁', None, '理货', '在职', 3000, None, None, None, None, None)]
@@ -90,7 +92,7 @@ def pos_day(k, d):
     disc = r2(rev * rnd.uniform(0.01, 0.03))
     ret = r2(rev * rnd.uniform(0, 0.008))
     sales = r2(rev + disc + ret)
-    cost = r2(rev * (1 - TRUE_M[k]) * rnd.uniform(0.98, 1.02))
+    cost = r2(rev * (1 - LY_FRAC[k]) * (1 - TRUE_M[k]) * rnd.uniform(0.98, 1.02))
     cnt = int(rev / rnd.uniform(55, 70))
     topup = r2(rnd.choice([0, 0, 0, 500, 1000, 2000]))
     return dict(rev=rev, sales=sales, disc=disc, ret=ret, cost=cost, cnt=cnt, topup=topup, gp=r2(rev - cost))
@@ -111,7 +113,7 @@ def sk_paste(clean):
     for (y, m) in MONTHS:
         # F1: stores 1..3, one block per store, 门店名称 (银豹 name for 1 and 3)
         for k in (0, 1, 2):
-            add(['销售汇总报表', None, f'{y}-{m:02d}'])
+            add(['销售汇总报表', None, '按门店按日'])
             add(['门店名称', '日期', '销售额', '优惠金额', '退货金额', '实收金额', '销售成本', '单数', '会员充值'])
             nm = STORES[k][1] or STORES[k][0]
             tot = [0] * 7
@@ -167,8 +169,10 @@ def sk_paste(clean):
 
 
 # ---------------------------------------------------------------------------------------------------- 支付方式
-SPLIT = [('现金', 0.25), ('微信支付', 0.30), ('支付宝', 0.20), ('银联卡', 0.10), ('储值卡', 0.08), ('积分抵现', 0.01), ('优惠券', 0.01),
-         ('赊账', 0.02), ('美团外卖', 0.03)]
+SPLIT = [('现金', None), ('微信支付', 0.33), ('支付宝', 0.22), ('银联卡', 0.10), ('储值卡', 0.045), ('积分抵现', 0.005), ('优惠券', 0.01),
+         ('赊账', 0.01), ('美团外卖', 0.03)]                       # 现金 takes the rest (25 %)
+P3_SPLIT = [('现金', 0.40), ('微信', 0.30), ('支付宝', 0.20), ('其他', 0.03), ('赊账', 0.05)]   # 98 %: 未分渠道 = 2 % + 其他 3 %
+CH_OF = dict(METHOD_MAP)
 
 
 def month_pos(k, y, m):
@@ -180,6 +184,39 @@ def month_pos(k, y, m):
     return {key: r2(v) for key, v in tot.items()}
 
 
+def has_p3(k, y, m):
+    """stores 7 and 8 paste the short 付款方式 layout (store 8 only from 2026-01)"""
+    return k == 6 or (k == 7 and (y, m) >= (2026, 1))
+
+
+def pos_base(k, y, m):
+    """营业收入 + 会员充值 of the month as the entry reads it (the F3 / F4 layouts of stores 7..9 have no 会员充值)"""
+    mp = month_pos(k, y, m)
+    return r2(mp['rev'] + (mp['topup'] if k <= 5 else 0))
+
+
+def pay_parts(k, y, m):
+    """{银豹支付方式: amount} of store k in month (y, m) as pasted in 支付方式 ({} = not pasted)"""
+    base = pos_base(k, y, m)
+    if k <= 5:
+        parts = {meth: r2(base * w) for meth, w in SPLIT[1:]}
+        return {'现金': r2(base - sum(parts.values())), **parts}
+    if has_p3(k, y, m):
+        return {meth: r2(base * w) for meth, w in P3_SPLIT}
+    return {}
+
+
+def chan_amounts(k, y, m):
+    """{收银渠道: amount} of store k in month (y, m); 未分渠道 = base − the methods mapped to a channel of its own"""
+    out = {}
+    for meth, amt in pay_parts(k, y, m).items():
+        ch = CH_OF[meth]
+        if ch != '未分渠道':
+            out[ch] = r2(out.get(ch, 0) + amt)
+    out['未分渠道'] = r2(pos_base(k, y, m) - sum(out.values()))
+    return out
+
+
 def zf_paste(clean):
     rows, ins = [], []
 
@@ -188,38 +225,28 @@ def zf_paste(clean):
         ins.append(dict(st_in=st_in, d_in=d_in))
     for (y, m) in MONTHS:
         for k in (0, 1, 2):                                    # P1: one store per block, batch store / date
-            mp = month_pos(k, y, m)
-            base = mp['rev'] + mp['topup']
+            parts = pay_parts(k, y, m)
             add(['支付方式汇总'])
             add(['支付方式', '笔数', '实收金额'])
             first = True
-            parts = [r2(base * w) for _, w in SPLIT]
-            parts[0] = r2(base - sum(parts[1:]))              # 现金 takes the rounding
-            for (meth, _), amt in zip(SPLIT, parts):
+            for meth, amt in parts.items():
                 add([meth, 100, amt], st_in=SN[k] if first else None, d_in=D(y, m, 1) if first else None)
                 first = False
-            add(['合计', None, r2(sum(parts))])
+            add(['合计', None, r2(sum(parts.values()))])
             add([])
         add(['门店', '日期', '支付方式', '收款金额', '退款金额'])     # P2: stores 4..6, gross − refund
         for k in (3, 4, 5):
-            mp = month_pos(k, y, m)
-            base = mp['rev'] + mp['topup']
-            parts = [r2(base * w) for _, w in SPLIT]
-            parts[0] = r2(base - sum(parts[1:]))
-            for (meth, _), amt in zip(SPLIT, parts):
+            for meth, amt in pay_parts(k, y, m).items():
                 ref = 50.0 if meth == '微信支付' else 0
                 add([SN[k], f'{y}-{m:02d}-01', meth, money_txt(amt + ref), money_txt(ref)])
         add([])
         for k in (6, 7):                                       # P3: 付款方式／金额, 98% only (未分 2%), store 8 from 2026-01
-            if k == 7 and (y, m) < (2026, 1):
+            if not has_p3(k, y, m):
                 continue
-            mp = month_pos(k, y, m)
-            base = mp['rev'] + mp['topup']
             add(['付款方式', '金额'])
-            meths = [('现金', 0.40), ('微信', 0.30), ('支付宝', 0.20), ('其他', 0.03), ('赊账', 0.05)]
             first = True
-            for meth, w in meths:
-                add([meth, r2(base * w)], st_in=SN[k] if first else None, d_in=D(y, m, 1) if first else None)
+            for meth, amt in pay_parts(k, y, m).items():
+                add([meth, amt], st_in=SN[k] if first else None, d_in=D(y, m, 1) if first else None)
                 first = False
             if not clean and k == 6 and (y, m) == (2026, 2):
                 add(['翼支付', 300])                            # not in the 对照表
@@ -264,7 +291,16 @@ def fl_paste(clean):
 # ---------------------------------------------------------------------------------------------------- 进货单
 def jh_amount(k, y, m, j):
     rnd = random.Random(f'jh-{k}-{y}-{m}-{j}')
-    return r2(LEVEL[k] * rnd.uniform(4, 8))
+    days = (eom(y, m) - D(y, m, 1)).days + 1
+    return r2(LEVEL[k] * (1 - LY_FRAC[k]) * (1 - TRUE_M[k]) * 16 * days / 30.4 * rnd.uniform(0.92, 1.08))   # two suppliers ≈ the cost of sales
+
+
+JH_SUPS = [(G1, '2001'), (G2, '2002'), (G4, '2004')]
+
+
+def jh_month(j, y, m):
+    """this month's 进货 (list rows) from supplier j"""
+    return r2(sum(jh_amount(k, y, m, j) for k in range(9) if (k + j) % 3 != 2))
 
 
 def jh_paste(clean):
@@ -273,7 +309,7 @@ def jh_paste(clean):
     def add(cells, st_in=None, sup_pick=None):
         rows.append(list(cells))
         ins.append(dict(st_in=st_in, d_in=None, sup_pick=sup_pick))
-    sups = [(G1, '2001'), (G2, '2002'), (G4, '2004')]
+    sups = JH_SUPS
     for (y, m) in MONTHS:
         add(['进货单列表', f'{y}年{m}月'])
         add(['单号', '收货门店', '供应商', '供应商编码', '进货日期', '进货金额', '单据类型', '状态'])
@@ -323,6 +359,15 @@ def ly_rows(clean):
     return out
 
 
+LY_RATE = {L1: 0.18, L2: 0.08}
+
+
+def ly_ret(r):
+    """返还 (应付专柜) of a 联营结算 row as the entry computes it"""
+    comm = r['comm'] if 'comm' in r else r2(r['sales'] * LY_RATE[r['party']])
+    return r2(r['sales'] - comm - (r.get('fees') or 0))
+
+
 def dz_rows(clean):
     out = [dict(date=D(2025, 11, 10), store=SN[0], period='2025-10', party=G1, due=50000, ded={'后台返点': 1000, '新品费': 2000}),
            dict(date=D(2025, 12, 15), store=None, period='2025-11', party=G2, due=30000, ded={'堆头及端架': 1500, '质保金': 3000}),
@@ -366,7 +411,7 @@ YK_STORE1 = {(2025, 10): 305000, (2025, 11): 311000, (2025, 12): 309500, (2026, 
 
 def yk_rows(clean):
     out = [dict(store=SN[0], month=D(y, m, 28), amt=v, src='银豹库存') for (y, m), v in YK_STORE1.items()]
-    out += [dict(store=SN[1], month=D(2025, 12, 31), amt=226000, src='盘点'), dict(store=SN[1], month=D(2026, 3, 31), amt=231000, src='银豹库存'),
+    out += [dict(store=SN[1], month=D(2025, 12, 31), amt=226000, src='盘点'), dict(store=SN[1], month=D(2026, 3, 31), amt=210000, src='银豹库存'),
             dict(store=SN[5], month=D(2026, 2, 1), amt=118000, src='盘点')]
     if not clean:
         out += [dict(store=SN[0], month=D(2025, 12, 1), amt=1, src='盘点'), dict(store=SN[1], month=D(2025, 9, 1), amt=2, src='盘点')]
@@ -425,47 +470,92 @@ def zj_rows(clean):
     """资金流水 rows: dict(date, acct, store, cat, party, ch, memo, inc, out, fee, peer)"""
     out = []
     z = lambda **kw: out.append(kw)
-    pay_ch = [('现金', 0.25), ('微信', 0.30), ('支付宝', 0.20), ('银行卡', 0.10)]
-    for i, (y, m) in enumerate(MONTHS[:-1]):
-        ny, nm_ = MONTHS[i + 1]
+    last = MONTHS[-1]
+
+    def arrive(d, acct, ch, amt, store=None, rate=0.0, memo=None):
+        """收银到账 of `amt` (实收 + 手续费); rows after the last test month are left out (still 待到账)"""
+        if (d.year, d.month) > last or not amt:
+            return
+        fee = r2(amt * rate)
+        z(date=d, acct=acct, store=store, cat='收银到账', ch=ch, inc=r2(amt - fee), fee=fee or None, memo=memo)
+    # 开账时还没到的营业款（9 月 30 日的）：10 月 2 日到
+    arrive(D(2025, 10, 2), CASH[0], '现金', QC_DATA[('待到账营业款', 1)], memo='9月30日的现金营业款（开账时待到账）')
+    arrive(D(2025, 10, 2), '总部微信', '微信', QC_DATA[('待到账营业款', 2)], store=SN[1], rate=CH_RATE['微信'],
+           memo='9月30日的微信结算（开账时待到账）')
+    for (y, m) in MONTHS:
+        ny, nm_ = y + m // 12, m % 12 + 1
+        d_mid, d_end, d_next = D(y, m, 16), eom(y, m), D(ny, nm_, 2)
+        takeout = credit = 0
         for k in range(9):
-            mp = month_pos(k, y, m)
-            base = mp['rev'] + mp['topup']
-            d = D(ny, nm_, 5)
-            if k == 8:                                     # no 支付方式 data: deposits on 未分渠道
-                z(date=d, acct=CASH[k], cat='收银到账', ch='未分渠道', inc=r2(base * 0.9), memo='营业款')
-                continue
-            for ch, w in pay_ch:
-                if k >= 6 and ch == '银行卡':
+            ch = chan_amounts(k, y, m)
+            revs = [pos_day(k, d)['rev'] for d in days_of(y, m)]
+            w_a = sum(revs[:15]) / sum(revs)                 # days 1..15 settle on the 16th
+            w_c = 0.8 * revs[-1] / sum(revs)                 # 80 % of the last day's takings settle on the 2nd of next month
+            takeout += ch.get('外卖平台', 0)
+            credit += ch.get('赊账', 0)
+            for c_, amt in ch.items():
+                if c_ not in ('现金', '微信', '支付宝', '银行卡', '未分渠道') or not amt:
                     continue
-                amt = r2(base * w)
-                rate = CH_RATE.get(ch, 0)
-                fee = r2(amt * rate)
-                if ch == '现金':
-                    z(date=d, acct=CASH[k], cat='收银到账', ch=ch, inc=amt, memo='现金营业款')
-                elif k == 0 and ch == '微信':
-                    z(date=d, acct='东门店微信', cat='收银到账', ch=ch, inc=r2(amt - fee), fee=fee, memo='东门店微信结算')
-                elif k <= 2:
-                    acct = {'微信': '总部微信', '支付宝': '总部支付宝', '银行卡': '总部基本户'}[ch]
-                    z(date=d, acct=acct, store=SN[k], cat='收银到账', ch=ch, inc=r2(amt - fee), fee=fee, memo=f'{SN[k]}结算')
-                else:
-                    acct = {'微信': '总部微信', '支付宝': '总部支付宝', '银行卡': '总部基本户'}[ch]
-                    z(date=d, acct=acct, store=PUB, cat='收银到账', ch=ch, inc=r2(amt - fee), fee=fee, memo='几家店一起结算')
-            if k <= 5:
-                amt = r2(base * 0.03)
-                z(date=D(ny, nm_, 8), acct='总部基本户', store=PUB, cat='收银到账', ch='外卖平台', inc=r2(amt * 0.92), fee=r2(amt * 0.08),
-                  memo='美团结算')
-            z(date=D(ny, nm_, 6), acct=CASH[k], cat='内部转账', peer='总部基本户', out=r2(base * 0.24), memo='现金交总部')
-        # 门店房租（店 2..9）、总部办公费、门店杂费、废品收入
-        for k in range(1, 9):
-            z(date=D(y, m, 10), acct='总部基本户', store=SN[k], cat='房租', out=r2(6000 + 500 * k), memo='房租')
+                a_a, a_c = r2(amt * w_a), r2(amt * w_c)
+                for d_, a_ in ((d_mid, a_a), (d_end, r2(amt - a_a - a_c)), (d_next, a_c)):
+                    if c_ == '现金':
+                        arrive(d_, CASH[k], c_, a_, memo='现金营业款')
+                    elif c_ == '微信' and k == 0:
+                        arrive(d_, '东门店微信', c_, a_, rate=CH_RATE[c_], memo='东门店微信结算')
+                    elif c_ == '微信':
+                        arrive(d_, '总部微信', c_, a_, store=SN[k], rate=CH_RATE[c_], memo=f'{SN[k][2:]}微信结算')
+                    elif c_ == '支付宝' and k == 0:         # 东门店's own 支付宝 merchant: tagged, into the same account
+                        arrive(d_, '总部支付宝', c_, a_, store=SN[0], rate=CH_RATE[c_], memo='东门店支付宝结算')
+                    elif c_ == '支付宝':                    # one settlement for the other stores: 门店空着, split by what each has pending
+                        arrive(d_, '总部支付宝', c_, a_, rate=CH_RATE[c_], memo='支付宝结算（几家店一起）')
+                    elif c_ == '银行卡':
+                        arrive(d_, '总部基本户', c_, a_, rate=CH_RATE[c_], memo='银联结算（几家店一起）')
+                    elif pay_parts(k, y, m):                # 未分渠道 of a store with 支付方式 (其他 + the 2 % not exported)
+                        arrive(d_, CASH[k], c_, a_, memo='其他付款方式')
+                    else:                                   # no 支付方式 export: 30 % cash, 70 % to the bank (tagged with the store)
+                        a_k = r2(a_ * 0.3)
+                        arrive(d_, CASH[k], c_, a_k, memo='营业款（没导入支付方式）')
+                        arrive(d_, '总部基本户', c_, r2(a_ - a_k), store=SN[k], rate=0.0038, memo='营业款（没导入支付方式）')
+        arrive(D(ny, nm_, 8), '总部基本户', '外卖平台', r2(takeout), store=PUB, rate=0.08, memo=f'美团{m}月结算（扣8%佣金）')
+        if (ny, nm_) <= last and credit:
+            z(date=D(ny, nm_, 20), acct='总部基本户', cat='收客户欠款', party='收银赊账', inc=r2(credit * 0.9), memo=f'收{m}月的赊账')
+        # 门店房租（店 2..9）、水电（12 月的在费用登记）、包装耗材，总部配送运费、办公费，门店杂费、废品收入
+        for k in range(9):
+            rev = month_pos(k, y, m)['rev']
+            if k:
+                z(date=D(y, m, 10), acct='总部基本户', store=SN[k], cat='房租', out=r2(6000 + 500 * k), memo='房租')
+            if (y, m) != (2025, 12):
+                z(date=D(y, m, 18), acct='总部基本户', store=SN[k], cat='水电费', out=r2(rev * 0.012), memo=f'{m}月水电')
+            z(date=D(y, m, 19), acct='总部基本户', store=SN[k], cat='包装耗材', out=r2(rev * 0.003), memo='购物袋、保鲜膜')
+        z(date=D(y, m, 22), acct='总部基本户', cat='运输费', out=r2(sum(month_pos(k, y, m)['rev'] for k in range(9)) * 0.004),
+          memo='配送运费（几家店一起）')
         z(date=D(y, m, 12), acct='总部现金', cat='办公费', out=850, memo='办公用品')
         z(date=D(y, m, 15), acct=CASH[3], cat='门店杂费', out=r2(300 + 10 * m), memo='杂费')
         z(date=D(y, m, 20), acct=CASH[4], cat='废品收入', inc=r2(120 + m), memo='纸箱')
+    # 16 号和月底：门店现金交总部、微信支付宝提现到基本户（上次以后到的）
     for (y, m) in MONTHS:
-        z(date=D(y, m, 25), acct='总部基本户', cat='付供应商货款', party=G1, out=r2(150000 + 1000 * m), memo='付货款')
-        z(date=D(y, m, 26), acct='总部一般户', cat='付供应商货款', party=G2, out=r2(90000 + 500 * m), memo='付货款')
-        z(date=D(y, m, 27), acct='总部基本户', cat='付供应商货款', party=G4, out=r2(100000), memo='付货款')
+        for lo, hi in ((D(y, m, 1), D(y, m, 16)), (D(y, m, 17), eom(y, m))):
+            for acct, memo in [(CASH[k], '现金交总部') for k in range(9)] + [('东门店微信', '微信提现'), ('总部微信', '微信提现'),
+                                                                            ('总部支付宝', '支付宝提现')]:
+                amt = r2(sum(r['inc'] for r in out if r.get('acct') == acct and r.get('cat') == '收银到账' and lo <= r['date'] <= hi))
+                if amt:
+                    z(date=hi, acct=acct, cat='内部转账', peer='总部基本户', out=amt, memo=memo)
+    for i, (y, m) in enumerate(MONTHS):
+        for j, (sname, _), acct, day in ((0, JH_SUPS[0], '总部基本户', 25), (1, JH_SUPS[1], '总部一般户', 26), (2, JH_SUPS[2], '总部基本户', 27)):
+            if i == 0:
+                amt = {G1: 80000, G2: 30000}.get(sname)          # 开账时欠的
+            else:
+                py, pm = MONTHS[i - 1]
+                amt = r2(jh_month(j, py, pm) * 0.95)             # 上个月的货款付 95%
+            if amt and acct == '总部一般户':
+                z(date=D(y, m, day), acct='总部基本户', cat='内部转账', peer=acct, out=amt, memo='转到一般户付货款')
+            if amt:
+                z(date=D(y, m, day), acct=acct, cat='付供应商货款', party=sname, out=amt, memo='付货款')
+        if i:                                                    # 上个月的联营返还（结算单 5 号出、15 号付）
+            py, pm = MONTHS[i - 1]
+            for r in ly_rows(True):
+                if (r['d1'].year, r['d1'].month) == (py, pm):
+                    z(date=D(y, m, 15), acct='总部基本户', cat='付供应商货款', party=r['party'], out=ly_ret(r), memo=f'付{pm}月联营返还')
         z(date=D(y, m, 28), acct='总部基本户', cat='利息收入', inc=r2(80 + m))
     z(date=D(2025, 10, 5), acct='总部基本户', cat='付费用欠款', party='房东王', out=120000, memo='一年房租')
     z(date=D(2025, 10, 8), acct='总部基本户', cat='其他往来', party='房东王', out=10000, memo='押金')
@@ -476,7 +566,6 @@ def zj_rows(clean):
     z(date=D(2026, 1, 5), acct='总部基本户', cat='购置设备装修', out=16000, memo='配送车尾款＋系统部署')
     z(date=D(2026, 1, 10), acct='总部现金', cat='售卡充值', inc=5000, memo='卖购物卡')
     z(date=D(2026, 1, 12), acct='总部基本户', cat='付费用欠款', party='电力公司', out=21000, memo='付电费')
-    z(date=D(2026, 1, 22), acct='总部基本户', cat='收客户欠款', party='收银赊账', inc=8000, memo='赊账回款')
     z(date=D(2026, 2, 1), acct='总部基本户', cat='归还借款', party='借款人赵', out=50000)
     z(date=D(2026, 2, 16), acct='总部基本户', cat='资产处置收款', inc=1500, memo='卖旧货架')
     z(date=D(2026, 2, 25), acct='总部基本户', cat='付费用欠款', party='张三', out=1200, memo='报销')
@@ -499,4 +588,123 @@ def zj_bad():
             dict(date=D(2026, 3, 5), acct='总部现金', store='东门', cat='办公费', out=60),
             dict(date=D(2026, 3, 6), acct='总部微信', cat='收银到账', inc=70),
             dict(date=D(2026, 3, 7), acct='总部现金', cat='办公费', out=80, fee=1),
-            dict(date=D(2026, 3, 8), acct='总部现金', cat='坏类别', out=90)]
+            dict(date=D(2026, 3, 8), acct='总部现金', cat='坏类别', out=90),
+            dict(date=D(2026, 3, 9), acct=CASH[8], cat='维修费', out=9000, memo='现金不够付')]
+
+
+# ---------------------------------------------------------------------------------------------------- everything together
+def payroll(y, m):
+    """实发合计 and 代扣＋公司社保公积金 of month (y, m) as the entry computes them (the clean rows)"""
+    emp = {e[0]: e for e in EMPS}
+    net = wh = 0
+    for r in gz_rows(True):
+        if (r['month'].year, r['month'].month) != (y, m):
+            continue
+        e = emp[r['emp']]
+        base, allow = r.get('base', e[4]), e[5] or 0
+        soc_p, fund_p, soc_c, fund_c = e[6] or 0, e[7] or 0, e[8] or 0, e[9] or 0
+        absent = r2(base / r['days'] * (r['days'] - r['act'])) if r['act'] < r['days'] else 0
+        gross = r2(base + allow + r.get('ot', 0) + r.get('bonus', 0) - absent)
+        tax = r['tax'] if 'tax' in r else r2(max(0, max((gross - soc_p - fund_p - TAX_FREE) * a - b for a, b in TAX_BRACKETS)))
+        net += r2(gross - soc_p - fund_p - tax)
+        wh += r2(soc_p + fund_p + tax + soc_c + fund_c)
+    return r2(net), r2(wh)
+
+
+# 10 号发上个月的工资、15 号交上个月的社保公积金个税（10 月付的是开账时欠的）
+PAY = [(D(2025, 10, 10), '发工资', QC_DATA[('应付职工薪酬', HQ)]), (D(2025, 10, 15), '缴社保公积金个税', QC_DATA[('代扣社保个税', HQ)])]
+for _i, (_y, _m) in enumerate(MONTHS[1:]):
+    _net, _wh = payroll(*MONTHS[_i])
+    PAY += [(D(_y, _m, 10), '发工资', _net), (D(_y, _m, 15), '缴社保公积金个税', _wh)]
+
+
+def data(clean):
+    """every table of the test books (clean: without the rows typed wrong on purpose)"""
+    bad = (lambda lst: []) if clean else (lambda lst: lst)
+    zj = zj_rows(clean) + [dict(date=d_, acct='总部基本户', cat=c_, out=a_, memo=c_) for d_, c_, a_ in PAY]
+    zj.sort(key=lambda r: r['date'])
+    return dict(parties=PARTIES + bad(PARTIES_BAD), ratios=RATIOS + bad(RATIOS_BAD), cats=CATEGORIES + EXTRA_CATS + bad(EXTRA_CATS_BAD),
+                emps=EMPS + bad(EMPS_BAD), sk=sk_paste(clean), zf=zf_paste(clean), fl=fl_paste(clean), jh=jh_paste(clean),
+                ly=ly_rows(clean), dz=dz_rows(clean), db=db_rows(clean), bs=bs_rows(clean), kc=kc_rows(clean), yk=yk_rows(clean),
+                fy=fy_rows(clean), gz=gz_rows(clean), gd=GD_ROWS + bad(GD_BAD), tx=list(TX_ROWS), zj=zj + bad(zj_bad()))
+
+
+CFG0 = dict(ly=LY_MODES[0], alloc=ALLOC_MODES[0], poscost=POSCOST_MODES[0])
+
+
+def fill(wb, clean=False, cfg=None):
+    """write the test data into an entry book built by entry107.build_entry()"""
+    cfg = dict(CFG0, **(cfg or {}))
+    d = data(clean)
+    jc = wb[JC]
+    jc[f'B{SET["name"]}'] = TITLE
+    jc[f'B{SET["open"]}'] = OPEN
+    jc[f'B{SET["maker"]}'] = '测试'
+    for k in ('ly', 'alloc', 'poscost'):
+        jc[f'B{SET[k]}'] = cfg[k]
+    for i in range(N_ST):
+        st = STORES[i] if i < len(STORES) else (None,) * 7
+        for k, v in zip(['name', 'ybname', 'ybno', 'inv0', 'margin', 'weight', 'area'], st):
+            jc[f'{STc[k]}{ST0 + i}'] = v
+        jc[f'{STc["note"]}{ST0 + i}'] = None
+    for i in range(ACC1 - ACC0 + 1):
+        a = ACCOUNTS[i] if i < len(ACCOUNTS) else (None,) * 4
+        for k, v in zip(['name', 'type', 'unit', 'open'], a):
+            jc[f'{ACCc[k]}{ACC0 + i}'] = v
+        jc[f'{ACCc["note"]}{ACC0 + i}'] = None
+    for i, (d0, rs) in enumerate(d['ratios']):
+        jc[f'{RTc["start"]}{RT0 + i}'] = d0
+        for k, v in enumerate(rs, 1):
+            jc[f'{rt_col(k)}{RT0 + i}'] = v
+    hs = wb[HS]
+    for i, (name, _, _) in enumerate(CHANNELS):
+        if name in CH_RATE:
+            hs[f'{CHc["rate"]}{CH0 + i}'] = CH_RATE[name]
+    lb = wb[LB]
+    for i, c in enumerate(d['cats']):
+        for k, v in zip(['name', 'type', 'note'], c):
+            lb[f'{LBc[k]}{R0 + i}'] = v
+    wl = wb[WL]
+    for i, p in enumerate(d['parties']):
+        for k, v in zip(['code', 'name', 'kind', 'mode', 'days', 'rate', 'ar0', 'ap0', 'ot0'], p):
+            wl[f'{WLc[k]}{R0 + i}'] = v
+        wl[f'{WLc["note"]}{R0 + i}'] = None
+    qc = wb[QC]
+    items = [x[0] for x in QC_ITEMS]
+    for (item, u), v in QC_DATA.items():
+        qc[f'{qc_col(u)}{QC0 + items.index(item)}'] = v
+
+    def put(sh, C, rows, r0=R0):
+        ws = wb[sh]
+        for i, r in enumerate(rows):
+            for k, v in r.items():
+                if k in C and v is not None:
+                    ws[f'{C[k]}{r0 + i}'] = v
+    put(ZJ, ZJc, d['zj'])
+    for sh, C, key in ((SK, SKc, 'sk'), (ZF, ZFc, 'zf'), (FL, FLc, 'fl'), (JH, JHc, 'jh')):
+        ws = wb[sh]
+        rows, ins = d[key]
+        for i, (cells, inp_) in enumerate(zip(rows, ins)):
+            for j, v in enumerate(cells):
+                if v is not None and v != '':
+                    c = ws.cell(R0 + i, 1 + j, v)
+                    if isinstance(v, (dt.date, dt.datetime)):
+                        c.number_format = 'yyyy-mm-dd'           # as the export shows it
+            for k, v in inp_.items():
+                if v is not None:
+                    ws[f'{C[k]}{R0 + i}'] = v
+    put(LY, LYc, d['ly'])
+    ws = wb[DZ]
+    for i, r in enumerate(d['dz']):
+        for k in ('date', 'store', 'period', 'party', 'sales', 'due'):
+            if r.get(k) is not None:
+                ws[f'{DZc[k]}{DZ0 + i}'] = r[k]
+        for name, v in r['ded'].items():
+            ws[f'{DZc["d" + str(DED_ITEMS.index(name) + 1)]}{DZ0 + i}'] = v
+    put(DB, DBc, d['db']); put(BS, BSc, d['bs']); put(KC, KCc, d['kc']); put(YK, YKc, d['yk']); put(FY, FYc, d['fy'])
+    ws = wb[YG]
+    for i, e in enumerate(d['emps']):
+        for k, v in zip(['name', 'store', 'post', 'state', 'base', 'allow', 'soc_p', 'fund_p', 'soc_c', 'fund_c'], e):
+            if v is not None:
+                ws[f'{YGc[k]}{R0 + i}'] = v
+    put(GZ, GZc, d['gz']); put(GD, GDc, d['gd']); put(TX, TXc, d['tx'])

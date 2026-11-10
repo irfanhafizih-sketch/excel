@@ -1,6 +1,7 @@
 """Hidden calculation sheets of the A107 report book (units 1..12 = stores, 13 = 总部):
   渠道底稿 — every 收银渠道 × store: 收银 by the 支付方式 sheet (未分渠道 = 营业收入＋会员充值－支付方式合计), 收银到账 tagged to the store,
-             to 总部 (split over the stores by their share of the channel's 收银 so far), 待到账 before the year / month and at the month end
+             to 总部 (split over the stores by what each still has pending in the channel), 待到账 before the year / month and at the
+             month end
   库存底稿 — each store, the 36 months from 开账: 进销存 (月末库存 registered → 倒算; else 银豹成本; else 预估毛利率; else 进货即成本)
   分摊底稿 — the 36 months from 开账: 总部's profit or loss (all its lines), allocated to the stores by sales or by the ratio table
   资产底稿 — fixed assets and 长期待摊: depreciation / amortisation, held cost and accumulated amounts, disposals
@@ -243,8 +244,8 @@ def ft_alloc(U, p):
 
 
 # ===================================================================================== 渠道底稿
-QD_SLOTS = ['PA', 'PB', 'Pm', 'TA', 'TB', 'Tm', 'NA', 'NB', 'NM']        # per store
-QD_CO = ['PA', 'PB', 'Pm', 'TA', 'TB', 'Tm', 'UA', 'UB', 'Um', 'CA', 'CB', 'CM', 'HA', 'HB', 'HM']   # company
+QD_SLOTS = ['PA', 'PB', 'Pm', 'TA', 'TB', 'Tm', 'RA', 'RB', 'RM', 'NA', 'NB', 'NM']        # per store
+QD_CO = ['PA', 'PB', 'Pm', 'TA', 'TB', 'Tm', 'UA', 'UB', 'Um', 'SA', 'SB', 'SM', 'CA', 'CB', 'CM', 'HA', 'HB', 'HM']   # company
 
 
 def qd_col(k, slot):
@@ -265,8 +266,8 @@ def qd_crng(slot):
 
 def build_qd(ws, r):
     zj, zf, sk = r.zj, r.zf, r.sk
-    ws['A1'] = ('渠道底稿（隐藏）：每个收银渠道 × 每家店：收银（P）、记到这家店的收银到账（T）、待到账（N）；年初前（A）、本月前（B）、本月（m）、'
-                '月末（M）；总部收到的（U）按各店这个渠道到目前为止的收银比例分')
+    ws['A1'] = ('渠道底稿（隐藏）：每个收银渠道 × 每家店：收银（P）、记到这家店的收银到账（T）、还没到的（R＝收银－已到，负数算 0）、待到账（N）；'
+                '年初前（A）、本月前（B）、本月（m）、月末（M）；总部收到的（U）按各店这个渠道还没到的比例分（S＝各店 R 合计）')
     heads(ws, 5, 'A', ['序', '渠道', '方式码', '费率'])
     for k in range(1, N_ST + 1):
         for s_ in QD_SLOTS:
@@ -292,26 +293,31 @@ def build_qd(ws, r):
             tag = lambda p: f'SUMIFS({zj("gr")},{zj("ch_i")},{j},{zj("st")},{k},{ymc(zj("ym"), p)})'
             for s_, p in (('PA', 'A'), ('PB', 'B'), ('Pm', 'M')):
                 body = pos(p)
-                if j == N_QD:
+                if j == N_QD:          # to the cent: a channel with nothing left must be exactly 0 (the shares divide by it)
                     col_ = qd_col(k, s_)
-                    body += f'-SUM({col_}{D0}:{col_}{rr - 1})'
+                    body = f'ROUND({body}-SUM({col_}{D0}:{col_}{rr - 1}),2)'
                 helper(ws, rr, qd_col(k, s_), '=' + body, MONEY)
             for s_, p in (('TA', 'A'), ('TB', 'B'), ('Tm', 'M')):
                 helper(ws, rr, qd_col(k, s_), '=' + tag(p), MONEY)
-            for s_, P_, T_, U_, CP in (('NA', c('PA'), c('TA'), qd_cc('UA') + str(rr), qd_cc('PA') + str(rr)),
-                                       ('NB', c('PB'), c('TB'), qd_cc('UB') + str(rr), qd_cc('PB') + str(rr)),
-                                       ('NM', f'({c("PB")}+{c("Pm")})', f'({c("TB")}+{c("Tm")})',
-                                        f'({qd_cc("UB")}{rr}+{qd_cc("Um")}{rr})', f'({qd_cc("PB")}{rr}+{qd_cc("Pm")}{rr})')):
-                helper(ws, rr, qd_col(k, s_), f'={to}*{P_}-{T_}-IF({CP}=0,0,{U_}*{P_}/{CP})', MONEY)
+            for s_, R_, P_, T_ in (('A', 'RA', c('PA'), c('TA')), ('B', 'RB', c('PB'), c('TB')),
+                                   ('M', 'RM', f'({c("PB")}+{c("Pm")})', f'({c("TB")}+{c("Tm")})')):
+                helper(ws, rr, qd_col(k, R_), f'=MAX(0,{to}*{P_}-{T_})', MONEY)
+            for s_, R_, P_, T_, U_, S_ in (('NA', 'RA', c('PA'), c('TA'), qd_cc('UA') + str(rr), qd_cc('SA') + str(rr)),
+                                           ('NB', 'RB', c('PB'), c('TB'), qd_cc('UB') + str(rr), qd_cc('SB') + str(rr)),
+                                           ('NM', 'RM', f'({c("PB")}+{c("Pm")})', f'({c("TB")}+{c("Tm")})',
+                                            f'({qd_cc("UB")}{rr}+{qd_cc("Um")}{rr})', qd_cc('SM') + str(rr))):
+                helper(ws, rr, qd_col(k, s_), f'={to}*{P_}-{T_}-IF({S_}=0,0,{U_}*{c(R_)}/{S_})', MONEY)
         cc = lambda s_: f'{qd_cc(s_)}{rr}'
         for s_ in ('PA', 'PB', 'Pm', 'TA', 'TB', 'Tm'):
             helper(ws, rr, qd_cc(s_), '=' + '+'.join(f'{qd_col(k, s_)}{rr}' for k in range(1, N_ST + 1)), MONEY)
+        for s_ in ('A', 'B', 'M'):
+            helper(ws, rr, qd_cc('S' + s_), '=' + '+'.join(f'{qd_col(k, "R" + s_)}{rr}' for k in range(1, N_ST + 1)), MONEY)
         for s_, p in (('UA', 'A'), ('UB', 'B'), ('Um', 'M')):
             helper(ws, rr, qd_cc(s_), f'=SUMIFS({zj("gr")},{zj("ch_i")},{j},{zj("st")},{HQ},{ymc(zj("ym"), p)})', MONEY)
         for s_, P_, T_, U_ in (('A', cc('PA'), cc('TA'), cc('UA')), ('B', cc('PB'), cc('TB'), cc('UB')),
                                ('M', f'({cc("PB")}+{cc("Pm")})', f'({cc("TB")}+{cc("Tm")})', f'({cc("UB")}+{cc("Um")})')):
             helper(ws, rr, qd_cc('C' + s_), f'={to}*{P_}-{T_}-{U_}', MONEY)
-            helper(ws, rr, qd_cc('H' + s_), f'=IF({P_}=0,-{U_},0)', MONEY)
+            helper(ws, rr, qd_cc('H' + s_), f'=IF({cc("S" + s_)}=0,-{U_},0)', MONEY)
     nm('qd_name', loc(QD, 'B', D0, last))
     nm('qd_mode', loc(QD, 'C', D0, last))
     nm('qd_rate', loc(QD, 'D', D0, last))

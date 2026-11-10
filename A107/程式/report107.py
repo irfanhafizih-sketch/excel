@@ -113,7 +113,7 @@ def _lr(ws):
              '收银到账的手续费，折旧摊销。总部的利润每个月按销售额或按比例分到各店（「总部费用分摊」），所以总部栏的净利润是 0。', 'P', height=72)
     widths(ws, {'A': 36, 'P': 9})
     for u in range(1, HQ + 2):
-        ws.column_dimensions[ucol(UC0, u)].width = 12
+        ws.column_dimensions[ucol(UC0, u)].width = 14 if u > HQ else 13
     ws.freeze_panes = 'B5'
     out = {}
     r0 = 3
@@ -147,7 +147,7 @@ def _mr(ws):
     ws.sheet_properties.tabColor = TAB_GREEN
     title(ws, f'{CO} 月度利润（首页选的门店；合计＝12 家店＋总部）', 'O')
     note(ws, '跟门店利润表同样的项目，按月排开，看首页选的门店（选「合计」看全部加起来，总部费用分摊互相抵掉）。首页月份以后的月份是 0。', 'O', height=30)
-    widths(ws, {'A': 36, 'N': 2, 'O': 14})
+    widths(ws, {'A': 36, 'N': 2, 'O': 15})
     ws.freeze_panes = 'B5'
     c = ws.cell(3, 1, '="门店："&选店&"　　"&选年&"年"')
     c.font = F_SECTION
@@ -155,7 +155,7 @@ def _mr(ws):
     months_head(ws, 4, 'B')
     head(ws, 4, 'O', '本年累计')
     for m in range(1, 13):
-        ws.column_dimensions[CL(1 + m)].width = 11.5
+        ws.column_dimensions[CL(1 + m)].width = 13
 
     def put(rr, key, kind):
         pf = total if kind == 'total' else auto
@@ -178,10 +178,10 @@ def _zb(ws, r):
     title(ws, f'{CO} 资金汇总（每个账户的余额、本月收支；各店、总部的钱）', 'K')
     note(ws, '每个账户：年初、月初、本月收入、本月支出（不含内部转账）、转入、转出、月末。账户属于哪家店或总部看基础资料的「所属」；个人代付账户的余额为负＝公司欠他'
              '（资产负债表算其他应付款）。下面是各店、总部的月末资金和本月资金流向（按资金流水每一笔的门店）。账户名称重复的，流水只算在第一个。', 'K', height=48)
-    widths(ws, {'A': 14, 'B': 8, 'C': 9, 'D': 13, 'E': 13, 'F': 13, 'G': 13, 'H': 13, 'I': 13, 'J': 13, 'K': 24})
+    widths(ws, {'A': 14, 'B': 8, 'C': 9, 'D': 14, 'E': 14, 'F': 14, 'G': 14, 'H': 14, 'I': 14, 'J': 14, 'K': 24})
     ws.freeze_panes = 'B6'
     heads(ws, 5, 'A', ['账户', '类型', '所属', '年初', '月初', '本月收入', '本月支出', '本月转入', '本月转出', '月末', '备注'])
-    hcols = {'unit': 'M', 'first': 'N', 'cash': 'O', 'df': 'P'}
+    hcols = {'unit': 'S', 'first': 'T', 'cash': 'U', 'df': 'V'}   # right of the 资金流向 table (D..Q)
     for k, c_ in hcols.items():
         head(ws, 5, c_, k, helper=True)
     last = ZB0 + N_ACC - 1
@@ -192,24 +192,24 @@ def _zb(ws, r):
         jc = lambda key: r.at(JC, f'${ACCc[key]}${ACC0 + i}')
         auto(ws, rr, 'A', f'={jc("name")}&""')
         auto(ws, rr, 'B', f'={jc("type")}&""')
-        auto(ws, rr, 'C', f'=IF(A{rr}="","",INDEX(单位名,MAX(1,$M{rr})))')
-        helper(ws, rr, 'M', f'=N({jc("unit_i")})', INT)
-        helper(ws, rr, 'N', f'=N({jc("first")})', INT)
-        helper(ws, rr, 'O', f'=IF(AND(N{rr}=1,B{rr}<>"个人代付"),1,0)', INT)
-        helper(ws, rr, 'P', f'=IF(AND(N{rr}=1,B{rr}="个人代付"),1,0)', INT)
-        bal = lambda X: (f'$N{rr}*(N({jc("open")})+SUMIFS({zj("net")},{zj("acct_i")},{a},{ymc(zj("ym"), X)})'
+        auto(ws, rr, 'C', f'=IF(A{rr}="","",INDEX(单位名,MAX(1,$S{rr})))')
+        helper(ws, rr, 'S', f'=N({jc("unit_i")})', INT)
+        helper(ws, rr, 'T', f'=N({jc("first")})', INT)
+        helper(ws, rr, 'U', f'=IF(AND(T{rr}=1,B{rr}<>"个人代付"),1,0)', INT)
+        helper(ws, rr, 'V', f'=IF(AND(T{rr}=1,B{rr}="个人代付"),1,0)', INT)
+        bal = lambda X: (f'$T{rr}*(N({jc("open")})+SUMIFS({zj("net")},{zj("acct_i")},{a},{ymc(zj("ym"), X)})'
                          f'-SUMIFS({zj("net")},{zj("peer_i")},{a},{zj("ct")},{tr_},{ymc(zj("ym"), X)}))')
         auto(ws, rr, 'D', '=' + bal('A'), MONEY)
         auto(ws, rr, 'E', '=' + bal('B'), MONEY)
         mc = ymc(zj('ym'), 'M')
-        auto(ws, rr, 'F', f'=$N{rr}*SUMIFS({zj("net")},{zj("acct_i")},{a},{zj("ct")},"<>{tr_}",{zj("net")},">0",{mc})', MONEY)
-        auto(ws, rr, 'G', f'=-$N{rr}*SUMIFS({zj("net")},{zj("acct_i")},{a},{zj("ct")},"<>{tr_}",{zj("net")},"<0",{mc})', MONEY)
-        auto(ws, rr, 'H', f'=$N{rr}*(SUMIFS({zj("net")},{zj("acct_i")},{a},{zj("ct")},{tr_},{zj("net")},">0",{mc})'
+        auto(ws, rr, 'F', f'=$T{rr}*SUMIFS({zj("net")},{zj("acct_i")},{a},{zj("ct")},"<>{tr_}",{zj("net")},">0",{mc})', MONEY)
+        auto(ws, rr, 'G', f'=-$T{rr}*SUMIFS({zj("net")},{zj("acct_i")},{a},{zj("ct")},"<>{tr_}",{zj("net")},"<0",{mc})', MONEY)
+        auto(ws, rr, 'H', f'=$T{rr}*(SUMIFS({zj("net")},{zj("acct_i")},{a},{zj("ct")},{tr_},{zj("net")},">0",{mc})'
                           f'-SUMIFS({zj("net")},{zj("peer_i")},{a},{zj("ct")},{tr_},{zj("net")},"<0",{mc}))', MONEY)
-        auto(ws, rr, 'I', f'=$N{rr}*(-SUMIFS({zj("net")},{zj("acct_i")},{a},{zj("ct")},{tr_},{zj("net")},"<0",{mc})'
+        auto(ws, rr, 'I', f'=$T{rr}*(-SUMIFS({zj("net")},{zj("acct_i")},{a},{zj("ct")},{tr_},{zj("net")},"<0",{mc})'
                           f'+SUMIFS({zj("net")},{zj("peer_i")},{a},{zj("ct")},{tr_},{zj("net")},">0",{mc}))', MONEY)
         auto(ws, rr, 'J', f'=E{rr}+F{rr}-G{rr}+H{rr}-I{rr}', MONEY)
-        auto(ws, rr, 'K', f'=IF(A{rr}="","",IF(N{rr}=0,"名称重复了（流水只算在第一个）",IF(B{rr}="个人代付",IF(J{rr}<0,"公司欠他（其他应付款）",'
+        auto(ws, rr, 'K', f'=IF(A{rr}="","",IF(T{rr}=0,"名称重复了（流水只算在第一个）",IF(B{rr}="个人代付",IF(J{rr}<0,"公司欠他（其他应付款）",'
                           f'IF(J{rr}>0,"他欠公司（其他应收款）","")),IF(J{rr}<-0.005,"余额为负，请检查",""))))')
     cf_bad(ws, f'K{ZB0}:K{last}', f'OR(LEFT($K{ZB0},2)="名称",LEFT($K{ZB0},2)="余额")')
     t = last + 1
@@ -219,7 +219,7 @@ def _zb(ws, r):
     for c_ in hcols.values():
         ws.column_dimensions[c_].hidden = True
     rg = lambda c_: f"'{ZB}'!${c_}${ZB0}:${c_}${last}"
-    for k, c_ in (('balA', 'D'), ('balB', 'E'), ('balM', 'J'), ('unit', 'M'), ('first', 'N'), ('cash', 'O'), ('df', 'P'), ('name', 'A')):
+    for k, c_ in (('balA', 'D'), ('balB', 'E'), ('balM', 'J'), ('unit', 'S'), ('first', 'T'), ('cash', 'U'), ('df', 'V'), ('name', 'A')):
         nm(f'zb_{k}', rg(c_))
     ROWS['zb_total'] = t
     # 各店、总部的月末资金
@@ -266,14 +266,14 @@ def _zb(ws, r):
     for j in range(HQ + 1):
         c_ = CL(4 + j)
         total(ws, rr, c_, f'=SUM({c_}{r2 + 2}:{c_}{rr - 1})', MONEY)
-    plain(ws, rr + 1, 'A', '核对：所有账户月末－月初－上面合计（应为 0）')
+    plain(ws, rr + 1, 'A', '核对：月末－月初－上面合计')
     ws.merge_cells(f'A{rr + 1}:C{rr + 1}')
     cc = CL(4 + HQ)
     auto(ws, rr + 1, cc, f'=ROUND(J{t}-E{t}-{cc}{rr},2)', MONEY)
     cf_bad(ws, f'{cc}{rr + 1}', f'ABS({cc}{rr + 1})>=0.01')
     ROWS['zb_check'] = (rr + 1, cc)
     for j in range(HQ + 1):
-        ws.column_dimensions[CL(4 + j)].width = max(ws.column_dimensions[CL(4 + j)].width or 0, 12)
+        ws.column_dimensions[CL(4 + j)].width = max(ws.column_dimensions[CL(4 + j)].width or 0, 14)
     setup_print(ws)
 
 
@@ -295,7 +295,7 @@ def _bs(ws, r):
              '未分配利润＝开账倒算＋以前年度利润＋本年利润（都是分摊总部费用以后的）－分红。最下面核对应为 0（门店栏一定是 0，总部、合计栏是真的核对）。', 'O', height=72)
     widths(ws, {'A': 34, 'Q': 30})
     for u in range(1, HQ + 2):
-        ws.column_dimensions[ucol(UC0, u)].width = 12.5
+        ws.column_dimensions[ucol(UC0, u)].width = 14 if u > HQ else 13
     ws.freeze_panes = 'B5'
     H = {}
     hr = [5]
@@ -451,7 +451,7 @@ def _bs(ws, r):
                 if kind == 'info':
                     ws[f'{cl}{rr}'].font = F_NOTE
         ck = max(rows.values()) + 1
-        plain(ws, ck, 'A', '核对：资产总计－负债和所有者权益总计（应为 0）')
+        plain(ws, ck, 'A', '核对：资产－负债－权益（应为 0）')
         for u in UNITS + [HQ + 1]:
             cl = ucol(UC0, u)
             auto(ws, ck, cl, f'=ROUND({cl}{rows["assets"]}-{cl}{rows["le"]},2)', MONEY)
@@ -475,7 +475,7 @@ def _xs(ws, r):
     title(ws, f'{CO} 销售分析（各店对比；首页选的门店：每天、支付方式、商品分类）', 'N')
     note(ws, '来自银豹导入：营业收入＝销售汇总的实收；单数、客单价＝营业收入÷单数；毛利率＝利润表的营业毛利÷营业收入；坪效＝本月营业收入÷营业面积（基础资料填面积）。'
              '每天的表、支付方式、分类看首页选的门店（合计＝全部门店）。支付方式来自支付方式表（没导入的都在「未分渠道」）；分类来自分类销售表。', 'N', height=48)
-    widths(ws, {'A': 14, 'B': 13, 'C': 10, 'D': 10, 'E': 9, 'F': 10, 'G': 10, 'H': 13, 'I': 9, 'J': 13, 'K': 9, 'L': 13, 'M': 10, 'N': 9})
+    widths(ws, {'A': 14, 'B': 14, 'C': 14, 'D': 12, 'E': 14, 'F': 14, 'G': 12, 'H': 14, 'I': 14, 'J': 14, 'K': 10, 'L': 14, 'M': 11, 'N': 10})
     ws.freeze_panes = 'B5'
     ws.cell(3, 1, '="各店对比："&月份名').font = F_SECTION
     heads(ws, 4, 'A', ['门店', '本月营业收入', '单数', '客单价', '毛利率', '营业面积', '坪效（元/㎡）', '上月营业收入', '环比', '去年同月', '同比', '本年营业收入',
@@ -606,7 +606,7 @@ def _jxc(ws, r):
     note(ws, '月初库存＋进货（含退货）＋调入－调出－报损＋库存调整（盘盈、盘亏、漏录、其他）－销售成本＝月末库存。销售成本：月末库存有登记就按登记倒算；没有就用银豹的销售成本；'
              '再没有按门店的预估毛利率（自营销售×(1－毛利率)）；都没有就进货即成本（库存不变）。联营商品不在这里（下面另列）。上面是首页选的门店（合计＝全部门店），'
              '中间是本月各店对比。', 'L', height=60)
-    widths(ws, {'A': 10, 'B': 13, 'C': 13, 'D': 12, 'E': 12, 'F': 12, 'G': 12, 'H': 13, 'I': 13, 'J': 11, 'K': 13, 'L': 10})
+    widths(ws, {'A': 10, 'B': 14, 'C': 14, 'D': 12, 'E': 12, 'F': 12, 'G': 12, 'H': 14, 'I': 14, 'J': 11, 'K': 14, 'L': 10})
     ws.freeze_panes = 'B5'
     ws.cell(3, 1, '="门店："&选店&"　　"&选年&"年"').font = F_SECTION
     hd = ['月初库存', '进货', '调入', '调出', '报损', '库存调整', '销售成本', '月末库存', '成本来源', '自营销售', '自营毛利率']
@@ -688,7 +688,7 @@ def _fyf(ws, r):
              '（「总部费用分摊」那一行）。要看哪一笔，到录入本资金流水、费用登记按类别、门店筛。', 'O', height=48)
     widths(ws, {'A': 34})
     for u in range(1, HQ + 2):
-        ws.column_dimensions[ucol(UC0, u)].width = 12
+        ws.column_dimensions[ucol(UC0, u)].width = 14 if u > HQ else 13
     ws.freeze_panes = 'B5'
     out = {}
     r0 = 3
@@ -743,9 +743,9 @@ def _gzh(ws, r):
     title(ws, f'{CO} 工资汇总（各店、总部每个月的人工成本、人数；首页门店本月的工资明细）', 'O')
     note(ws, '人工成本＝应发工资＋公司社保公积金（按工资月份记到门店利润表）。人数＝工资表这个月有效的行数。下面：首页选的门店本月工资合计、全公司欠员工的工资和代扣代缴、'
              '本月工资明细。总部员工的人工成本在总部栏（再按总部费用分摊到各店）。', 'O', height=48)
-    widths(ws, {'A': 14, 'N': 2, 'O': 14})
+    widths(ws, {'A': 24, 'N': 2, 'O': 14})
     for m in range(1, 13):
-        ws.column_dimensions[CL(1 + m)].width = 11
+        ws.column_dimensions[CL(1 + m)].width = 12
     ws.freeze_panes = 'B5'
     out = {}
     r0 = 3
@@ -826,8 +826,9 @@ def _qdv(ws, r):
     ws.sheet_properties.tabColor = TAB_PURPLE
     title(ws, f'{CO} 收银到账核对（每个收银渠道：应到账、已到账、未到账；首页选的门店）', 'O')
     note(ws, '应到账＝支付方式表按渠道的收银（处理方式是「到账」的；未分渠道＝营业收入＋会员充值－支付方式合计）；已到账＝资金流水「收银到账」的实收＋手续费；'
-             '月末未到账＝还在路上的（月末一般是最后一两天的）。到账那笔门店选了总部（几家店一起到的），按各店这个渠道到目前为止的收银比例分。'
-             '未到账跟预计手续费差不多＝手续费没记；差很多＝漏记到账或渠道选错。选「总部」看的是总部收到、分不到门店的部分。', 'O', height=60)
+             '月末未到账＝还在路上的（月末一般是最后一两天的）。到账那笔门店选了总部（几家店一起到的），按各店这个渠道还没到账的收银比例分。'
+             '未到账跟预计手续费差不多＝手续费没记；差很多＝漏记到账或渠道选错。选「总部」看的是总部收到、分不到门店的部分。'
+             '开账时还没到的营业款（期初余额）到账时按实际的渠道记：那个渠道会多出来（负数），跟「开账时待到账」那一行抵掉，看合计。', 'O', height=72)
     widths(ws, {'A': 11, 'B': 9, 'C': 8, 'D': 13, 'E': 13, 'F': 13, 'G': 13, 'H': 13, 'I': 11})
     ws.freeze_panes = 'A5'
     ws.cell(3, 1, '="门店："&选店&"　　"&月份名').font = F_SECTION
@@ -922,7 +923,7 @@ def _yf(ws, r):
     note(ws, '应付＝期初应付＋进货单（购销）＋漏录进货＋联营结算返还＋费用登记（欠的费用）－供应商对账扣款－付款；应收＝期初应收＋费用登记的收入＋收银赊账－收款；'
              '其他往来＝押金、借支、质保金等（正＝对方欠我们）。逾期＝期末应付减掉账期（往来单位填的天数）以内新增的，还剩的就是过了账期没付的。'
              '期末为负：应付为负＝预付，应收为负＝预收。只列有余额或本年有发生的单位。', 'N', height=60)
-    widths(ws, {'A': 5, 'B': 26, 'C': 7, 'D': 7, 'E': 13, 'F': 13, 'G': 12, 'H': 12, 'I': 12, 'J': 13, 'K': 13, 'L': 12, 'M': 13, 'N': 13})
+    widths(ws, {'A': 5, 'B': 26, 'C': 7, 'D': 8, 'E': 14, 'F': 14, 'G': 13, 'H': 13, 'I': 13, 'J': 14, 'K': 14, 'L': 13, 'M': 13, 'N': 13})
     ws.freeze_panes = 'C6'
     ws.cell(3, 1, '="全公司　　"&选年&"年1～"&选月&"月"').font = F_SECTION
     heads(ws, 4, 'A', ['序号', '单位', '类型', '经营方式', '应付年初', '本年进货\n（含漏录）', '联营返还', '费用登记', '本年扣款', '本年付款', '应付期末',
@@ -1088,9 +1089,9 @@ ENTRY_TIPS = [('基础资料：门店', JC, STc['tip'], ST0, ST1), ('基础资�
 def _home(ws, r):
     ws.sheet_properties.tabColor = TAB_NAVY
     title(ws, f'{CO} 九家超市 · 财务报表本（首页）', 'L')
-    note(ws, '在 B4 选年份、D4 选月份、F4 选门店（合计＝全部，总部＝总部自己的），所有报表跟着变。数都来自录入本（A107-1_录入本.xlsx，要放在同一个资料夹；打开时选'
+    note(ws, '在 B4 选年份、D4 选月份（空着＝最后一笔记录那个月）、F4 选门店（空着＝合计，总部＝总部自己的），所有报表跟着变。数都来自录入本（A107-1_录入本.xlsx，要放在同一个资料夹；打开时选'
              '「更新链接」）。下面是各店本月、本年的主要数字和要处理的问题（红色＝要改，橙色＝注意）。各表怎么算见「使用说明」。', 'L', height=48)
-    widths(ws, {'A': 30, 'B': 13, 'C': 13, 'D': 13, 'E': 13, 'F': 13, 'G': 13, 'H': 13, 'I': 13, 'J': 13, 'K': 13, 'L': 13})
+    widths(ws, {'A': 44, 'B': 14, 'C': 14, 'D': 10, 'E': 14, 'F': 14, 'G': 14, 'H': 14, 'I': 14, 'J': 14, 'K': 14, 'L': 14})
     plain(ws, 4, 'A', '年份 →')
     plain(ws, 4, 'C', '月份 →')
     plain(ws, 4, 'E', '门店 →')
@@ -1099,7 +1100,7 @@ def _home(ws, r):
     c = ws.cell(3, 1, f'=IFERROR(IF(N({r.at(JC, "$C$" + str(SET["open"]))})>0,"✔ 录入本已连上","✘ 开账日期没填"),"✘ 录入本没连上：先打开录入本，再点「更新链接」")')
     c.font = F_WARN
     ws.merge_cells('A3:D3')
-    c = ws.cell(3, 5, '=公司名称')
+    c = ws.cell(3, 5, '=公司名称&"　　"&月份名&"　"&选店')
     c.font = F_SECTION
     c = ws.cell(4, 7, f'=IF(窗口外=1,"首页月份不在开账起 {WIN} 个月内：库存、总部分摊算不到","")')
     c.font = F_WARN

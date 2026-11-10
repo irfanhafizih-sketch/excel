@@ -123,16 +123,19 @@ def hidden_names(ws, items, col_label='Y', col_value='Z', row0=2):
 
 def home_names(ws, r):
     """首页 selectors (B4 年份, D4 月份, F4 门店) and derived cells (hidden Y/Z) with short names"""
-    inp(ws, 4, 'B', 2026, INT)
-    inp(ws, 4, 'D', 1, INT)
-    inp(ws, 4, 'F', TOT)
+    inp(ws, 4, 'B', None, INT)
+    inp(ws, 4, 'D', None, INT)
+    inp(ws, 4, 'F', None)
     dv_list(ws, '2024,2025,2026,2027,2028,2029,2030,2031,2032', 'B4')
     dv_list(ws, '1,2,3,4,5,6,7,8,9,10,11,12', 'D4')
-    nm('选年', f"'{HOME}'!$B$4")
-    nm('选月', f"'{HOME}'!$D$4")
-    nm('选店', f"'{HOME}'!$F$4")
     jc = lambda c, row: r.at(JC, f'${c}${row}')
+    b4, d4, f4 = f"'{HOME}'!$B$4", f"'{HOME}'!$D$4", f"'{HOME}'!$F$4"
     items = [
+        # 年份、月份空着＝最后一笔记录（资金流水、销售汇总，不晚于今天）那个月；门店空着＝合计
+        ('最后记录日', f'=MAX(0,_xlfn.MAXIFS({r.zj("date")},{r.zj("date")},"<="&TODAY()),_xlfn.MAXIFS({r.sk("date")},{r.sk("date")},"<="&TODAY()))', DATE),
+        ('选年', f'=IF(ISNUMBER({b4}),INT({b4}),IF(最后记录日>0,YEAR(最后记录日),YEAR(TODAY())))', INT),
+        ('选月', f'=IF(ISNUMBER({d4}),MAX(1,MIN(12,INT({d4}))),IF(最后记录日>0,MONTH(最后记录日),MONTH(TODAY())))', INT),
+        ('选店', f'=IF(TRIM({f4}&"")="","{TOT}",TRIM({f4}&""))', None),
         ('本月', '=选年*100+选月', INT), ('年初月', '=选年*100+1', INT), ('月初', '=DATE(选年,选月,1)', DATE),
         ('月末', '=EOMONTH(DATE(选年,选月,1),0)', DATE), ('年初日', '=DATE(选年,1,1)', DATE),
         ('上月', '=IF(选月=1,(选年-1)*100+12,选年*100+选月-1)', INT), ('去年同月', '=(选年-1)*100+选月', INT),
