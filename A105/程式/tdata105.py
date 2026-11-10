@@ -52,7 +52,7 @@ PROD = [  # 产品名称, 规格, 单位, 委托方
 
 HT_ROWS = [
     dict(no='HT-2401', cus='甲药业', date=D(2024, 6, 20), start=D(2024, 7, 1), end=D(2026, 6, 30), region='华东区、华南区', prods='甲药片A、甲胶囊B',
-         owner='张代表', oc=80000, oi=30000, note='开账前开始的：开账时欠 9 月的服务费 80,000'),
+         owner='张代表', oc=80000, oi=30000, note='开账时欠 9 月服务费 80,000'),
     dict(no='HT-2501', cus='乙制药', date=D(2025, 9, 25), start=D(2025, 10, 1), end=D(2026, 9, 30), region='华南区', prods='乙注射液C、乙片F',
          owner='李代表'),
     dict(no='HT-2502', cus='丙生物', date=D(2025, 10, 20), start=D(2025, 11, 1), end=D(2026, 10, 31), prods='丙颗粒D', owner='王经理',
@@ -251,7 +251,7 @@ def _costs():
         dict(date=D(2026, 3, 5), sup='推广商A', cat='推广差旅费', memo='公共推广差旅', amt=1500, hint='注意：没填合同号'),
         dict(date=D(2026, 4, 20), sup='推广商A', cat='推广服务费', con='HT-2601', memo='4月甲药业推广费', amt=11000),
     ]
-    return out
+    return sorted(out, key=lambda r: r['date'])
 
 
 CB_ROWS = _costs()
@@ -331,7 +331,7 @@ def _cash():
         out.append(z(e, f'{m}月手续费', out=35, cat='银行手续费'))
         if m % 2 == 0:
             out.append(z(D(y, m, 18), '业务招待', out=1500 + 10 * m, acct='微信', cat='业务招待费'))
-    return out
+    return sorted(out, key=lambda r: r['date'])      # a cash book is kept in date order (the running balance reads naturally)
 
 
 ZJ_ROWS = _cash()
@@ -449,8 +449,10 @@ def data():
         if r['hint'] in ('SMALL_DED', '注意：小规模纳税人的进项税不能抵扣') or r.get('small_ded'):
             r['small_ded'] = True
             r['hint'] = '注意：小规模纳税人的进项税不能抵扣' if small else None
+    # 李代表's rate typed as 2.5 (read as 2.5%): the clean demo stores 0.025, which shows as 2.5% in the percent cell
+    tc = [dict(t, rate=0.025) if CLEAN and t.get('rate') == 2.5 else t for t in TC_ROWS]
     return dict(ht=HT_ROWS + bad(HT_BAD), fl=FL_ROWS + bad(FL_BAD), lx=LX_ROWS + bad(LX_BAD), js=JS_ROWS + bad(JS_BAD),
-                hd=HD_ROWS + bad(HD_BAD), cb=CB_ROWS + bad(CB_BAD), zj=ZJ_ROWS + bad(ZJ_BAD), tc=TC_ROWS + bad(TC_BAD),
+                hd=HD_ROWS + bad(HD_BAD), cb=CB_ROWS + bad(CB_BAD), zj=ZJ_ROWS + bad(ZJ_BAD), tc=tc + bad(TC_BAD),
                 gz=GZ_ROWS + bad(GZ_BAD), xx=XX_ROWS + bad(XX_BAD) + XX_DETAIL, jx=JX_ROWS + bad(JX_BAD) + JX_DETAIL,
                 cats=PRE_CATS + bad(EXTRA_CATS))
 

@@ -25,7 +25,7 @@ def spec(r, kind):
         return [
             ('A', '序号', 7, INT, 'K', 'K', '', ''),
             ('B', '日期', 16, DATE_CN, 'D', 'D', '"本期合计"', ('"委托方签章："', '"日期："')),
-            ('C', '结算单号／摘要', 26, None, f'INDEX({x("no")},{{i}})&""',
+            ('C', '结算单号／摘要', 32, None, f'INDEX({x("no")},{{i}})&""',
              f'IF(INDEX({z("recv")},{{i}})<0,"退款","收款")&IF({note("memo")}="","","："&{note("memo")})', '', ''),
             ('D', '合同号', 14, None, f'INDEX({x("con")},{{i}})&""', note('con'), '', ''),
             ('E', '服务月份', 10, 'yyyy"年"m"月"', f'INDEX({x("rd")},{{i}})', '""', '', ''),
@@ -33,13 +33,13 @@ def spec(r, kind):
             ('G', '收款金额', 14, MONEY, '""', f'INDEX({z("recv")},{{i}})', '委托方本期收付', ''),
             ('H', '未收余额', 14, MONEY, 'BAL', 'BAL', '委托方期末', ''),
             ('I', '确认状态', 8, None, f'IF(INDEX({x("status")},{{i}})&""="","待确认",INDEX({x("status")},{{i}})&"")', '""', '', ''),
-            ('J', '备注', 22, None, f'INDEX({x("note")},{{i}})&""', f'{acct}&IF({note("note")}="","","，"&{note("note")})', '', ''),
+            ('J', '备注', 28, None, f'INDEX({x("note")},{{i}})&""', f'{acct}&IF({note("note")}="","","，"&{note("note")})', '', ''),
         ]
     c, z = r.cb, r.zj
     return [
         ('A', '序号', 7, INT, 'K', 'K', '', ''),
         ('B', '日期', 16, DATE_CN, 'D', 'D', '"本期合计"', ('"供应商签章："', '"日期："')),
-        ('C', '摘要', 26, None, f'INDEX({c("memo")},{{i}})&""',
+        ('C', '摘要', 32, None, f'INDEX({c("memo")},{{i}})&""',
          f'IF(INDEX({z("paid")},{{i}})<0,"退款","付款")&IF({note("memo")}="","","："&{note("memo")})', '', ''),
         ('D', '成本类别', 12, None, f'INDEX({c("cat")},{{i}})&""', '""', '', ''),
         ('E', '合同号／活动', 16, None, f'INDEX({c("con")},{{i}})&IF(INDEX({c("act")},{{i}})&""="",""," "&INDEX({c("act")},{{i}}))', '""', '', ''),
@@ -47,7 +47,7 @@ def spec(r, kind):
         ('G', '付款金额', 14, MONEY, '""', f'INDEX({z("paid")},{{i}})', '供应商本期收付', ''),
         ('H', '未付余额', 14, MONEY, 'BAL', 'BAL', '供应商期末', ''),
         ('I', '要发票', 7, None, f'IF(INDEX({c("need_u")},{{i}})=1,"是","否")', '""', '', ''),
-        ('J', '备注', 22, None, f'INDEX({c("note")},{{i}})&""', f'{acct}&IF({note("note")}="","","，"&{note("note")})', '', ''),
+        ('J', '备注', 28, None, f'INDEX({c("note")},{{i}})&""', f'{acct}&IF({note("note")}="","","，"&{note("note")})', '', ''),
     ]
 
 
@@ -161,11 +161,11 @@ def build_st(ws, r, kind):
     ws.row_dimensions[8].height = 22
     ws.merge_cells(f'A9:{last}9')
     dz = '开票' if kh else '收票'
-    ws.cell(9, 1, (f'="发票："'
+    ws.cell(9, 1, (f'=IF({sel}=0,"","发票："'                 # nothing to say before a party is picked
                    f'&IF(AND({who}单要票=0,{who}本期需开票=0,{who}本期已开票=0,ABS({who}期末未开票)<0.005),"这个{who}不要发票",'
                    f'"本期要{dz}的 "&{money_text(who + "本期需开票")}&"，本期已{dz} "&{money_text(who + "本期已开票")}'
                    f'&"；截至 "&TEXT({d1},"yyyy年m月d日")&IF({who}期末未开票>=0.005," 还没{dz} "&{money_text(who + "期末未开票")},'
-                   f'IF({who}期末未开票<=-0.005," 多{"开" if kh else "收"}了 "&{money_text("-" + who + "期末未开票")}," 票已{"开" if kh else "收"}齐")))')
+                   f'IF({who}期末未开票<=-0.005," 多{"开" if kh else "收"}了 "&{money_text("-" + who + "期末未开票")}," 票已{"开" if kh else "收"}齐"))))')
             ).font = F_PLAIN
     ws.merge_cells(f'A10:{last}10')
     contact = '&IF(对账联系人="","","　联系人："&对账联系人)'

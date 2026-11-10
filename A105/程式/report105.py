@@ -117,7 +117,7 @@ YSUM = lambda key: f'SUMIFS(ydd_{key},ydd_m,">=1",ydd_m,"<="&选月)'
 
 # ===================================================================================== 利润表
 LR_LINES = [  # label, key in 月度底稿 (or keys joined by +), bold, note
-    ('一、营业收入（服务费，不含税）', 'rev', True, '服务费结算的确认金额÷(1＋税率)，按服务月份；没确认的先按计算金额暂估'),
+    ('一、营业收入（服务费，不含税）', 'rev', True, '确认金额÷(1＋税率)，算在服务月份；没确认的先按计算金额暂估'),
     ('　　其中：药企已确认', 'rev_c', False, '【服务费结算】状态「已确认」的'),
     ('　　　　　待确认（暂估）', 'rev_p', False, '待确认、有异议的'),
     ('二、营业成本', 'cogs', True, None),
@@ -270,7 +270,7 @@ def build_zb(ws, r):
     # ③ 每个月
     m0 = i9 + 2
     section(ws, m0, '="③ "&选年&"年每个月（不含内部转账）"')
-    heads(ws, m0 + 1, 'A', ['月份', '收入', '支出', '收入－支出', '月底资金余额（所有账户）'], height=24)
+    heads(ws, m0 + 1, 'A', ['月份', '收入', '支出', '收入－支出', '月底资金余额（所有账户）'], height=32)
     mr = m0 + 2
     for m in range(1, 13):
         x = mr + m - 1
@@ -430,13 +430,13 @@ def build_xl(ws, r):
         ws[f'{cc}8'].font = F_TOTAL
     H = lambda key: (lambda i, x: f'INDEX(htd_{key},{i})')
     cols = [('A', '序号', 5, INT, lambda i, x: str(x)), ('B', '合同号', 14, None, H('no')), ('C', '委托方', 14, None, H('cus')),
-            ('D', '服务区域', 10, None, H('region')), ('E', '本年收入\n（不含税）', 13, MONEY, H('y_rev')),
+            ('D', '服务区域', 15, None, H('region')), ('E', '本年收入\n（不含税）', 13, MONEY, H('y_rev')),
             ('F', '推广服务费', 12, MONEY, H('y_pr')), ('G', '活动会议费', 12, MONEY, H('y_act')), ('H', '其他直接成本', 12, MONEY, H('y_oth')),
             ('I', '提成佣金', 11, MONEY, H('y_comm')), ('J', '本年毛利', 13, MONEY, H('y_gp')),
             ('K', '毛利率', 8, PCT, lambda i, x: f'IF(INDEX(htd_y_rev,{i})=0,"",INDEX(htd_y_gp,{i})/INDEX(htd_y_rev,{i}))'),
             ('L', '累计收入', 13, MONEY, H('c_rev')), ('M', '累计直接成本', 13, MONEY, H('c_cost')), ('N', '累计提成', 12, MONEY, H('c_comm')),
             ('O', '累计毛利', 13, MONEY, H('c_gp')),
-            ('P', '状态（月底）', 10, None, lambda i, x: f'IF(INDEX(htd_S,{i})>月末,"未开始",IF(INDEX(htd_E,{i})<月末,"已到期","执行中"))')]
+            ('P', '状态\n（月底）', 10, None, lambda i, x: f'IF(INDEX(htd_S,{i})>月末,"未开始",IF(INDEX(htd_E,{i})<月末,"已到期","执行中"))')]
     section(ws, 10, '="合同（本年有收入、成本或在服务期内的）：共 "&MAX(htd_k_xl)&" 个"')
     last = listing(ws, 11, N_HT, 'htd_k_xl', cols, 'R', height=44, skip=1)
     tot_row(ws, 12, cols, {c: f'=SUM({c}13:{c}{last})' for c in 'EFGHIJLMNO'})
@@ -509,7 +509,7 @@ def build_jh(ws, r):
     last4 = listing(ws, top + 1, N_HT, 'htd_k_un', cols4, 'W', height=24)
     sec['s4'] = dict(list0=top + 2, last=last4)
     ROWS['jh'] = sec
-    widths(ws, {'A': 6, 'B': 18, 'C': 14, 'D': 16})
+    widths(ws, {'A': 6, 'B': 18, 'C': 14, 'D': 16, 'O': 13, 'P': 13})    # O, P: ① 未收 / 活动次数, ②③ 全年 (money)
     for cc in 'TUVW':
         ws.column_dimensions[cc].hidden = True
     ws.freeze_panes = 'A5'
@@ -594,7 +594,7 @@ def build_hg(ws, r):
     cf_remind(ws, f'H{top + 2}:H{last4}', f'H{top + 2}<>""')
     sec['s4'] = dict(list0=top + 2, last=last4)
     ROWS['hg'] = sec
-    widths(ws, {'A': 12, 'B': 14, 'C': 16, 'D': 13, 'E': 12, 'F': 12, 'G': 20, 'H': 18, 'I': 12, 'J': 12, 'K': 10, 'L': 10, 'M': 30})
+    widths(ws, {'A': 12, 'B': 16, 'C': 16, 'D': 13, 'E': 12, 'F': 12, 'G': 20, 'H': 18, 'I': 12, 'J': 12, 'K': 12, 'L': 12, 'M': 34})
     ws.freeze_panes = 'A5'
     landscape(ws)
     helper(ws, 2, 'R', f'={top + 1}+MAX(1,MIN({HD_LIST},MAX(hdd_k)))', INT)
@@ -610,7 +610,7 @@ def build_party(ws, r, kind):
     v, od = ('收', '逾期') if kh else ('付', '到期没付')
     I = lambda key: (lambda i, x: f'INDEX({p}_{key},{i})')
     cols = [('A', '序号', 5, INT, lambda i, x: str(x)), ('B', who, 16, None, I('name')),
-            ('C', f'月初应{v}', 13, MONEY, I('b_m0')), ('D', f'本月{"结算（应收）" if kh else "成本（应付）"}', 14, MONEY, I('m_bill')),
+            ('C', f'月初应{v}', 13, MONEY, I('b_m0')), ('D', '本月结算\n（应收）' if kh else '本月成本\n（应付）', 14, MONEY, I('m_bill')),
             ('E', f'本月{v}款', 13, MONEY, I('m_recv' if kh else 'm_paid')), ('F', f'月末应{v}\n（负数＝预{v}）', 14, MONEY, I('b_m1')),
             ('G', '还没到期', 13, MONEY, I('nd')), ('H', f'{od}\n3 个月内', 12, MONEY, lambda i, x: f'INDEX({p}_u0,{i})-INDEX({p}_u3,{i})'),
             ('I', f'{od}\n3～6 个月', 12, MONEY, lambda i, x: f'INDEX({p}_u3,{i})-INDEX({p}_u6,{i})'),
@@ -661,7 +661,7 @@ def build_gzh(ws, r):
     items = [('本月应发合计', '=SUM(ygd_m_gross)'), ('本月实发合计', '=SUM(ygd_m_net)'),
              ('本月发工资（资金台帐）', f'=SUMIFS({z("wage")},{win})'),
              ('月底应付职工薪酬', f"='{ZC}'!B{zc['应付职工薪酬']}"),
-             ('本月代扣代缴（个人＋公司社保、个税）', '=SUM(ygd_m_socp)+SUM(ygd_m_tax)+SUM(ygd_m_socc)'),
+             ('本月代扣代缴（社保公积金、个税）', '=SUM(ygd_m_socp)+SUM(ygd_m_tax)+SUM(ygd_m_socc)'),
              ('本月缴社保公积金个税（资金台帐）', f'=SUMIFS({z("whp")},{win})'),
              ('月底代扣代缴未交', f"='{ZC}'!B{zc['其他应付款（代扣代缴社保公积金个税）']}"),
              ('本年提成合计（1 月到选的月份）', f'={YSUM("c_comm")}')]
@@ -675,7 +675,7 @@ def build_gzh(ws, r):
     top = 10
     section(ws, top, '="① "&期间&"的工资：共 "&MAX(ygd_k_m)&" 人"')
     Y = lambda k: (lambda i, x: f'INDEX(ygd_{k},{i})')
-    cols = [('A', '序号', 6, INT, lambda i, x: str(x)), ('B', '姓名', 10, None, Y('name')), ('C', '部门／岗位', 12, None, Y('dept')),
+    cols = [('A', '序号', 6, INT, lambda i, x: str(x)), ('B', '姓名', 10, None, Y('name')), ('C', '部门／岗位', 15, None, Y('dept')),
             ('D', '工资计入', 10, None, Y('line')), ('E', '基本工资', 11, MONEY, Y('m_base')), ('F', '绩效奖金', 11, MONEY, Y('m_perf')),
             ('G', '补贴', 10, MONEY, Y('m_allow')), ('H', '提成佣金', 11, MONEY, Y('m_comm')), ('I', '应发', 12, MONEY, Y('m_gross')),
             ('J', '个人社保公积金', 12, MONEY, Y('m_socp')), ('K', '个税', 10, MONEY, Y('m_tax')), ('L', '实发', 12, MONEY, Y('m_net')),
@@ -769,7 +769,7 @@ def build_fph(ws, r):
         sec.append(dict(top=top, list0=top + 2, last=last))
         top = last + 2
     ROWS['fph'] = dict(m0=m0, mt=mt, sec=sec)
-    widths(ws, {'A': 12, 'B': 16, 'C': 13, 'D': 13, 'E': 13, 'F': 13, 'G': 14, 'H': 12, 'I': 12, 'J': 12, 'K': 12, 'L': 14})
+    widths(ws, {'A': 12, 'B': 16, 'C': 13, 'D': 13, 'E': 13, 'F': 13, 'G': 19, 'H': 12, 'I': 12, 'J': 12, 'K': 12, 'L': 14})
     ws.freeze_panes = 'A5'
     landscape(ws)
     helper(ws, 2, 'P', f'={sec[1]["list0"] - 1}+MAX(1,MAX(gyd_k_i))', INT)
@@ -790,7 +790,8 @@ def build_sm(ws):
             c_ = ws.cell(x, 2, line)
             c_.alignment = A_TOPWRAP
             c_.font = F_PLAIN
-            ws.row_dimensions[x].height = max(16, 16 * (1 + len(line) // 70))
+            units = sum(1.8 if ord(ch) > 0x2E80 else 1.0 for ch in line)      # width B 120 ≈ 115 units a line
+            ws.row_dimensions[x].height = 16 * max(1, -(-int(units) // 112))
             x += 1
         x += 1
     ws.print_area = f'A1:B{x}'
@@ -884,7 +885,7 @@ def build_home(ws, r):
         cf_remind(ws, f'H{x}', f'H{x}>0')
     rr2 = rr + 2 + len(comp) + 1
     section(ws, rr2, '⑤ 资金账户（月底余额）')
-    heads(ws, rr2 + 1, 'A', ['账户', '余额', '类型'])
+    heads(ws, rr2 + 1, 'A', ['账户', '余额', '类型'], height=18)    # this row is also a row of the ④ list on the right
     a0 = zb['a0']
     ROWS['home_acc'] = rr2 + 2
     for j in range(N_ACC):

@@ -39,6 +39,10 @@ def build_entry():
     entry105c.build_zj(s[ZJ])
     entry105c.build_fp(s[XX], '销项')
     entry105c.build_fp(s[JX], '进项')
+    for ws in wb.worksheets:                     # the problem tips: wide enough for the longest message (about 37 characters)
+        for c in ws[3]:
+            if c.value in ('提示', '问题提示'):
+                ws.column_dimensions[c.column_letter].width = 68
     m = s[MSG]
     m.sheet_state = 'hidden'
     m['A1'] = '问题提示的文字（公式算出编号，再到这里取字；别改顺序）'
@@ -110,7 +114,7 @@ def _jc(ws):
              '收支类别的「类型」决定资金台帐怎么算，「报表项目」决定进利润表（或资产负债表）哪一行。活动类型：每种推广活动要留哪些资料'
              '（填「要」），【推广活动】缺了就提醒。区域：服务区域的名称（费率可以按区域定）。', 'AA', height=78)
     ws.freeze_panes = 'A4'
-    widths(ws, {'A': 46, 'B': 16, 'C': 2, 'D': 14, 'E': 8, 'F': 14, 'G': 18, 'H': 26, 'I': 14, 'J': 30, 'K': 2, 'L': 16, 'M': 11,
+    widths(ws, {'A': 46, 'B': 30, 'C': 2, 'D': 14, 'E': 8, 'F': 14, 'G': 22, 'H': 26, 'I': 14, 'J': 30, 'K': 2, 'L': 16, 'M': 11,
                 'N': 12, 'O': 34, 'P': 30, 'Q': 2, 'R': 10, 'S': 7, 'T': 7, 'U': 9, 'V': 9, 'W': 36, 'X': 22, 'Y': 2, 'Z': 14, 'AA': 22})
     section(ws, 3, '设置', 'A')
     section(ws, 3, '资金账户（最多 20 个）', 'D')
@@ -128,8 +132,10 @@ def _jc(ws):
         elif k in MONEY_SET:
             c.number_format = MONEY
         ws.row_dimensions[row].height = 30 if len(SET_LABELS[k]) > 24 else 16
-    for k in ('contact', 'bank', 'stmt'):
+    for k in ('name', 'contact', 'bank', 'stmt'):
         ws[f'B{SET[k]}'].alignment = A_WRAP
+    for k, h in (('contact', 30), ('bank', 30), ('stmt', 48)):    # room for two or three lines of text
+        ws.row_dimensions[SET[k]].height = h
     ws[f'B{SET["name"]}'] = COMPANY or None
     ws[f'B{SET["open"]}'] = _datetime.date(2026, 1, 1)
     dv(ws, ','.join(TAX_TYPES), f'B{SET["ttype"]}')
@@ -177,7 +183,7 @@ def _jc(ws):
             (f'{tr(ACCc["type"] + str(i))}=""', '注意：类型没选'),
             (f'AC{i}=0', '类型只选 公户、私户、现金、微信、支付宝、其他'),
         ], empty_if=f'{a}=""'))
-        ws.row_dimensions[i].height = 30
+        ws.row_dimensions[i].height = max(30, ws.row_dimensions[i].height or 0)
     dv(ws, ','.join(ACC_TYPES), f'{ACCc["type"]}{ACC0}:{ACCc["type"]}{ACC1}')
     tip_rules(ws, ACCc['tip'], ACC0, ACC1)
     # 收支类别
@@ -210,6 +216,11 @@ def _jc(ws):
             (f'AND({uses},{it}>0,NOT({ok_item}))', '报表项目跟类型对不上（' + allowed + '）'),
             (f'AND(NOT({uses}),{it}>0)', '注意：这个类型不用填报表项目'),
         ], empty_if=f'{a}=""'))
+    for i, p in enumerate(CATS, CAT0):          # 说明 that needs more lines than the row has (rows below the 设置 block)
+        units = sum(1.8 if ord(ch) > 0x2E80 else 1.0 for ch in (p[3] or ''))
+        need = 14 * max(1, -(-int(units) // 32)) + 2
+        if (ws.row_dimensions[i].height or 15) < need:
+            ws.row_dimensions[i].height = need
     dv(ws, ','.join(CAT_TYPES), f'{CATc["type"]}{CAT0}:{CATc["type"]}{CAT1}')
     dv(ws, ','.join(ITEMS), f'{CATc["item"]}{CAT0}:{CATc["item"]}{CAT1}')
     tip_rules(ws, CATc['tip'], CAT0, CAT1)
@@ -235,7 +246,7 @@ def _jc(ws):
             (f'OR({",".join(f"AND({tr(ATc[k] + str(i))}<>{chr(34)}{chr(34)},{tr(ATc[k] + str(i))}<>{chr(34)}要{chr(34)})" for k in ("e1", "e2", "e3", "e4"))})',
              '注意：要的资料填「要」，不要的空着'),
         ], empty_if=f'{a}=""'))
-        ws.row_dimensions[i].height = 30
+        ws.row_dimensions[i].height = max(30, ws.row_dimensions[i].height or 0)
     dv(ws, '要', f'{ATc["e1"]}{AT0}:{ATc["e4"]}{AT1}', stop=False)
     tip_rules(ws, ATc['tip'], AT0, AT1)
     # 区域
@@ -267,8 +278,8 @@ def _party(ws, kh):
     for k, h in spec:
         head(ws, 3, C[k], h, helper=k in hidden)
     ws.row_dimensions[3].height = 58
-    w = {'name': 16, 'inv_name': 30, 'type': 12, 'need': 9, 'term': 9, 'open': 14, 'inv0': 14, 'contact': 10, 'phone': 13, 'note': 18,
-         'bal': 14, 'od': 13, 'pend': 13, 'ninv': 14, 'tip': 36}
+    w = {'name': 18, 'inv_name': 30, 'type': 12, 'need': 11, 'term': 12, 'open': 17, 'inv0': 16, 'contact': 10, 'phone': 13, 'note': 18,
+         'bal': 14, 'od': 16, 'pend': 16, 'ninv': 16, 'tip': 36}
     widths(ws, {C[k]: v for k, v in w.items() if k in C})
     for r in range(R0, r1 + 1):
         for k in inputs:
@@ -348,7 +359,7 @@ def _yg(ws):
     last = list_sheet(ws, YG_SPEC, C, YG_INPUT, YG_HIDDEN, YG1, f'{CO} · 员工',
                       '一个员工一行：部门／岗位、工资计入（推广人员、医药代表的工资算营业成本，销售、管理人员的算销售费用、管理费用；空着＝管理费用）、'
                       '基本工资（【工资表】默认带，哪个月不一样在工资表直接改）。离职了填离职日期、状态选离职，不要删行。',
-                      {'name': 10, 'dept': 12, 'line': 14, 'state': 8, 'start': 12, 'end': 12, 'base': 12, 'tel': 13, 'note': 20, 'tip': 34},
+                      {'name': 10, 'dept': 16, 'line': 14, 'state': 8, 'start': 12, 'end': 12, 'base': 12, 'tel': 13, 'note': 20, 'tip': 34},
                       'B4', TAB_GRAY, note_h=48, hdr_h=58, fmts={'start': DATE, 'end': DATE, 'base': MONEY})
     for r in range(R0, YG1 + 1):
         c = lambda k: f'{C[k]}{r}'
@@ -380,7 +391,7 @@ def _cp(ws):
     C = CPc
     last = list_sheet(ws, CP_SPEC, C, CP_INPUT, CP_HIDDEN, CP1, f'{CO} · 产品（推广的药品）',
                       '推广的每个产品一行：产品名称（流向、费率表都用它；同名不同规格的写成两个名称，例如「XX片 10mg」）、规格、单位、委托方（哪家药企的）。',
-                      {'name': 22, 'spec': 14, 'unit': 8, 'cus': 16, 'note': 24, 'tip': 34},
+                      {'name': 22, 'spec': 14, 'unit': 8, 'cus': 18, 'note': 24, 'tip': 34},
                       'B4', TAB_GRAY, note_h=36, hdr_h=36)
     for r in range(R0, CP1 + 1):
         c = lambda k: f'{C[k]}{r}'
@@ -408,9 +419,9 @@ def _ht(ws):
                       '票还没开的填「开账时未开票」（这两个数是委托方期初里属于这份合同的部分，不是另外加的）。'
                       '右边自动（到截止日期）：已结算（【服务费结算】确认金额）、待确认、已收（资金台帐合同号填这个的）、未收、逾期、已开票、未开票、'
                       '活动次数、收入（不含税）、直接成本（成本登记、资金台帐挂这个合同的）、提成佣金、毛利。',
-                      {'no': 14, 'cus': 14, 'date': 16, 'start': 16, 'end': 16, 'region': 12, 'prods': 18, 'owner': 9, 'rate': 7, 'need': 7,
-                       'term': 8, 'oc': 12, 'oi': 12, 'note': 16, 'settled': 13, 'pend': 12, 'recv': 13, 'bal': 13, 'od': 12, 'inv': 13,
-                       'uninv': 12, 'nact': 8, 'rev': 13, 'cost': 13, 'comm': 12, 'gp': 13, 'state': 14, 'tip': 40},
+                      {'no': 14, 'cus': 14, 'date': 16, 'start': 16, 'end': 16, 'region': 15, 'prods': 18, 'owner': 9, 'rate': 9, 'need': 10,
+                       'term': 10, 'oc': 12, 'oi': 12, 'note': 30, 'settled': 13, 'pend': 12, 'recv': 13, 'bal': 13, 'od': 12, 'inv': 13,
+                       'uninv': 12, 'nact': 8, 'rev': 13, 'cost': 15, 'comm': 12, 'gp': 13, 'state': 14, 'tip': 40},
                       'C4', TAB_BLUE, note_h=92, fmts={'date': DATE_CN, 'start': DATE_CN, 'end': DATE_CN, 'term': GEN, 'oc': MONEY,
                                                        'oi': MONEY})
     for r in range(R0, HT1 + 1):
@@ -493,7 +504,7 @@ def _fl(ws):
                       '固定月费（每个月固定多少钱）、按活动（每做一次某种推广活动给多少钱，要选活动类型）。产品、区域空着＝合同的所有产品、所有区域；'
                       '同一个产品有区域的优先用区域那行。价格变了另登一行、填新的生效日期（空着＝合同起始日），流向按日期用当时的价格。'
                       '固定月费从生效日期那个月起每个月算一次，到下一次调价或合同终止。',
-                      {'con': 14, 'prod': 18, 'region': 12, 'mode': 11, 'atype': 11, 'price': 12, 'eff': 16, 'note': 20, 'cus': 14,
+                      {'con': 14, 'prod': 18, 'region': 12, 'mode': 11, 'atype': 11, 'price': 13, 'eff': 16, 'note': 24, 'cus': 14,
                        'until': 16, 'tip': 40},
                       'B4', TAB_BLUE, note_h=64, fmts={'eff': DATE_CN, 'price': '#,##0.####'})
     for r in range(R0, FL1 + 1):

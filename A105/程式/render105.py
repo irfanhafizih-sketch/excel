@@ -1,6 +1,7 @@
 """render105.py <xlsx> <out dir> sheet!range ...: export each range to its own PDF page (fit to one page) to look at the
 formatting (pdftoppm turns the PDFs into pictures). The report book is opened with its link to the entry book (same folder)
-refreshed, so it shows real numbers; nothing is saved back."""
+refreshed until every sheet reads the same twice, so it shows real numbers; formula cells that show an error value are listed
+(ERROR VALUES …). Nothing is saved back."""
 import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -15,20 +16,30 @@ d = None
 try:
     linked = '报表本' in os.path.basename(path)
     d = o.open(path, update=linked)
-    if linked:                          # LibreOffice fills its link cache bit by bit: refresh until a few sheets read the same twice
+    if linked:                          # LibreOffice fills its link cache bit by bit: refresh until every sheet reads the same twice
         d.calculateAll()
         refresh(o, d)
         refresh(o, d)
         d.calculateAll()
-        probe = lambda: [d.Sheets.getByName(t.split('!')[0]).getCellRangeByName(t.split('!')[1]).getDataArray() for t in targets]
+        def probe():                    # every value of every sheet (hidden 底稿 too), not only the ranges to export
+            out = []
+            for k in range(d.Sheets.Count):
+                sh = d.Sheets.getByIndex(k)
+                cur = sh.createCursor()
+                cur.gotoEndOfUsedArea(False)
+                a = cur.getRangeAddress()
+                out.append(sh.getCellRangeByPosition(0, 0, a.EndColumn, a.EndRow).getDataArray())
+            return out
         last = probe()
-        for _ in range(6):
+        reads, stable = 1, False
+        while reads < 7 and not stable:
             refresh(o, d)
             d.calculateAll()
             now = probe()
-            if now == last:
-                break
+            reads += 1
+            stable = now == last
             last = now
+        print('links refreshed:', f'stable after {reads} reads' if stable else 'STILL CHANGING', flush=True)
     d.calculateAll()
     styles = d.StyleFamilies.getByName('PageStyles')
     for i, t in enumerate(targets):
@@ -47,6 +58,11 @@ try:
         out = os.path.join(os.path.abspath(outdir), f'{i:02d}_{sheet}.pdf')
         d.storeToURL(uno.systemPathToFileUrl(out), (_pv('FilterName', 'calc_pdf_Export'), _pv('FilterData', fd)))
         print('wrote', out, flush=True)
+    for k in range(d.Sheets.Count):                # formula cells that show an error value (they would print as #VALUE! …)
+        sh = d.Sheets.getByIndex(k)
+        q = sh.queryFormulaCells(4)                 # com.sun.star.sheet.FormulaResult.ERROR
+        if q.getRangeAddresses():
+            print('ERROR VALUES', sh.Name, q.getRangeAddressesAsString()[:200], flush=True)
 finally:
     if d is not None:
         try:

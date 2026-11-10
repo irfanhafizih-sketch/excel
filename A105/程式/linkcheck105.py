@@ -1,7 +1,8 @@
 """Open the A105 report book on its own in LibreOffice, refresh its link to the entry book (separate file), and compare every
-number and text on the visible report sheets (首页, 利润表, 资产负债表, 项目利润, 服务费结算汇总, 合规检查, 应收账款, 委托方对账单, 应付账款,
-供应商对账单, 工资佣金汇总, 资金汇总, 发票汇总) with the merged-copy recalculation. Then set other 首页 年份 / 月份 and show a few figures
-(the reports must follow).
+cell of the visible report sheets (首页, 利润表, 资产负债表, 项目利润, 服务费结算汇总, 合规检查, 应收账款, 委托方对账单, 应付账款,
+供应商对账单, 工资佣金汇总, 资金汇总, 发票汇总; columns A:V, all rows) with the merged-copy recalculation: numbers and texts must be the
+same, and a cell that is empty in the merged copy must be empty here too (a list must not grow extra rows over the link).
+Then set other 首页 年份 / 月份 and show a few figures (the reports must follow).
 usage: linkcheck105.py <report.xlsx> <merged recalculated copy.xlsx> [年 月 ...]   (- = 空着)"""
 import datetime as dt
 import os
@@ -21,19 +22,20 @@ wb_.remove(wb_.active)
 report105.build_report(wb_, ext=True)            # only for the cell positions (ROWS)
 m = load_workbook(merged, data_only=True, read_only=True)
 sheets = [s for s in VISIBLE if s != SM]
-want = {}                                        # sheet -> (range, [(row, col, merged value)])
+want = {}                                        # sheet -> (range, merged values of A:V, row by row)
 for s in sheets:
     ws = m[s]
-    vals = []
-    rows = 0
-    for r, row in enumerate(ws.iter_rows(max_col=22, values_only=True), 1):
-        for c, v in enumerate(row, 1):
+    grid = []
+    for row in ws.iter_rows(max_col=22, values_only=True):
+        out = []
+        for v in row:
             if isinstance(v, dt.datetime):
-                v = (v - dt.datetime(1899, 12, 30)).days
-            if (isinstance(v, (int, float)) and not isinstance(v, bool)) or (isinstance(v, str) and v != ''):
-                vals.append((r, c, v))
-                rows = max(rows, r)
-    want[s] = (f'A1:V{max(rows, 1)}', vals)
+                v = (v - dt.datetime(1899, 12, 30)).total_seconds() / 86400
+            elif isinstance(v, dt.time):         # a 0 in a date format reads as 00:00:00
+                v = (v.hour * 3600 + v.minute * 60 + v.second) / 86400
+            out.append(v)
+        grid.append(out + [None] * (22 - len(out)))
+    want[s] = (f'A1:V{max(len(grid), 1)}', grid)
 m.close()
 o = Office(trusted=[os.path.dirname(os.path.abspath(report))])
 d = None
@@ -46,12 +48,22 @@ def same(a, b):
     return (a or '') == (b or '')
 
 
-def snap():
-    out = {}
-    for s, (rng, vals) in want.items():
-        arr = d.Sheets.getByName(s).getCellRangeByName(rng).getDataArray()
-        out[s] = [arr[r - 1][c - 1] for r, c, _ in vals]
+def error_cells(doc):
+    """[(sheet, number of formula cells whose result is an error, first addresses)] for every sheet that has any"""
+    out = []
+    sheets_ = doc.Sheets
+    for k in range(sheets_.Count):
+        sh = sheets_.getByIndex(k)
+        q = sh.queryFormulaCells(4)              # com.sun.star.sheet.FormulaResult.ERROR
+        addrs = q.getRangeAddresses()
+        n_ = sum((a.EndColumn - a.StartColumn + 1) * (a.EndRow - a.StartRow + 1) for a in addrs)
+        if n_:
+            out.append((sh.Name, n_, q.getRangeAddressesAsString()[:120]))
     return out
+
+
+def snap():
+    return {s: d.Sheets.getByName(s).getCellRangeByName(rng).getDataArray() for s, (rng, _) in want.items()}
 
 
 try:
@@ -71,16 +83,32 @@ try:
         stable = again == live
         live = again
     print('report opened + links refreshed in', round(time.time() - t0, 1), 's;', f'stable after {rounds} reads' if stable else 'still CHANGING')
-    n = nonzero = 0
-    for s, (rng, vals) in want.items():
-        for (r, c, mv), lv in zip(vals, live[s]):
-            n += 1
-            ok = same(lv, mv)
-            bad += not ok
-            nonzero += isinstance(mv, (int, float)) and abs(mv) > 0.005
-            if not ok and bad <= 30:
-                print('XX', s, f'{CL(c)}{r}', '| linked:', repr(lv), '| merged:', repr(mv))
-    print(f'compared {n} cells on {len(want)} sheets ({nonzero} numbers not zero); linked values different from merged copy:', bad)
+    n = nonzero = blank = extra = 0
+    for s, (rng, grid) in want.items():
+        arr = live[s]
+        for r, row in enumerate(grid, 1):
+            for c, mv in enumerate(row, 1):
+                lv = arr[r - 1][c - 1]
+                if mv is None or mv == '':
+                    blank += 1
+                    if lv not in ('', None):
+                        extra += 1
+                        bad += 1
+                        if bad <= 30:
+                            print('XX', s, f'{CL(c)}{r}', '| linked:', repr(lv), '| merged: empty')
+                    continue
+                n += 1
+                ok = same(lv, mv)
+                bad += not ok
+                nonzero += isinstance(mv, (int, float)) and not isinstance(mv, bool) and abs(mv) > 0.005
+                if not ok and bad <= 30:
+                    print('XX', s, f'{CL(c)}{r}', '| linked:', repr(lv), '| merged:', repr(mv))
+    print(f'compared {n} cells on {len(want)} sheets ({nonzero} numbers not zero) and {blank} cells that must stay empty '
+          f'({extra} are not); linked values different from merged copy:', bad)
+    errs = error_cells(d)
+    bad += sum(n_ for _, n_, _ in errs)
+    print('formula cells showing an error value (all sheets, hidden ones too):', sum(n_ for _, n_, _ in errs),
+          ''.join(f' | {s_} {n_}: {a_}' for s_, n_, a_ in errs[:12]))
     print('首页 A3:', cell(d, HOME, 'A3'))
     home = d.Sheets.getByName(HOME)
     xl = ROWS['home_left']
@@ -93,6 +121,10 @@ try:
             else:
                 c_.Value = int(x)
         d.calculateAll()
+        ev = error_cells(d)
+        bad += sum(n_ for _, n_, _ in ev)
+        if ev:
+            print('   error values after the switch:', ''.join(f' | {s_} {n_}: {a_}' for s_, n_, a_ in ev[:8]))
         print(f'view {a} {b}:', cell(d, HOME, 'E4'), '| 本月收入', round(cell(d, HOME, f'B{xl}') or 0, 2), '| 本年净利润',
               round(cell(d, HOME, f'C{xl + 4}') or 0, 2), '| 应收', round(cell(d, HOME, f'G{xl}') or 0, 2), '| 资产负债表核对',
               cell(d, ZC, f'B{zc["核对（资产－负债－权益，应为 0）"]}'), cell(d, ZC, f'C{zc["核对（资产－负债－权益，应为 0）"]}'),

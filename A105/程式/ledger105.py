@@ -8,7 +8,6 @@
 活动底稿: the activities of 选年 (to 月末) whose papers are not complete.  员工底稿, 产品底稿: payroll / flows by month.
 对账底稿: sort keys (date×100000 + row; money rows +50000) of the rows on the two 对账单."""
 from rbase105 import *
-from calc105 import choose
 
 
 def emit(ws, row, C, f, text=(), dates=(), ints=(), dflt=MONEY):
@@ -373,7 +372,8 @@ def build_ygd(ws, r):
             'i': i,
             'name': f'=TRIM(INDEX({r.yg("name")},{i})&"")',
             'dept': f'=TRIM(INDEX({r.yg("dept")},{i})&"")',
-            'line': f'=IF({nmx}="","",{choose(lix, WAGE_LINES)})',
+            # not CHOOSE: over the link LibreOffice gives #VALUE! for CHOOSE(INDEX('[1]…'),…); comparisons work
+            'line': '=IF(' + nmx + '="","",' + ''.join(f'IF({lix}={k},"{t}",' for k, t in enumerate(WAGE_LINES, 1)) + '""' + ')' * len(WAGE_LINES) + ')',
         }
         for m in range(1, 13):
             f[f'g{m}'] = g(f'SUMIFS({r.gz("gross")},{r.gz("emp_i")},{i},{r.gz("ok")},1,{r.gz("mi")},选年*12+{m})')
