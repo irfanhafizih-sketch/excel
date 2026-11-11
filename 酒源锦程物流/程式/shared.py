@@ -41,10 +41,18 @@ def _runs(cells):
     return out
 
 
+EXT = re.compile(r"\[\d+\]")          # a direct reference into another workbook ('[1]sheet'!$A$1)
+
+
 def share_sheet(xml):
     found = defaultdict_list()
     for m in CELL.finditer(xml):
-        found[m.group(1)].append((int(m.group(2)), unescape(m.group(4), UNESC)))
+        f = unescape(m.group(4), UNESC)
+        if EXT.search(f):
+            # LibreOffice cannot resolve an external reference inside a shared formula (it reads #REF!): keep these cells as
+            # they are, even when several rows in a row hold the same formula (A102 甲公司: the 7 slots of one 委外加工 row)
+            continue
+        found[m.group(1)].append((int(m.group(2)), f))
     plan = {}
     si = 0
     ids = {}

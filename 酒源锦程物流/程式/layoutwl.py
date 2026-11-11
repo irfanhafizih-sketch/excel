@@ -84,42 +84,52 @@ ZJ_INPUT = ['date', 'summ', 'acct', 'inc', 'exp', 'cat', 'cus', 'sup', 'drv', 'p
 ZJ_CALC = ['cat', 'co']
 ZJ_HIDDEN = ['ok', 'du', 'ym', 'rno', 'acct_i', 'opp_i', 'cat_i', 'typ', 'pl', 'cus_i', 'sup_i', 'drv_i', 'plate_i', 'co_i', 'net', 'wg',
              'err', 'vis']
-# 第 2 行「结余」：筛选后看得见的账户的余额（隐藏栏，一个账户一行，从第 4 行起）
-ZJ_ACC = dict(zip(['nvis', 'nall', 'sel', 'bal', 'misc'], _letters(5, len(ZJ_COLS) + 1)))
+# 第 2 行「结余」：筛选后看得见的账户的余额（隐藏栏，一个账户一行，从第 4 行起）。跟每一行的辅助栏（到 AH）中间隔一个空栏：
+# WPS 加筛选、排序时按连着的栏自动选范围，范围碰到这一块就会把它跟着资料一起排乱（她 11-11 的档就是这样，账户 10 以后错开）
+ZJ_ACC = dict(zip(['nvis', 'nall', 'sel', 'bal', 'misc'], _letters(5, len(ZJ_COLS) + 2)))
+ZJ_GAP = _letters(1, len(ZJ_COLS) + 1)[0]           # the empty column (hidden)
 ZJ_MISC = dict(lastvis=R0, nofilter=R0 + 1, mixed=R0 + 2, cut=R0 + 3)      # rows of the 'misc' column
 
 # 收支类别的类型（决定这一行怎么记）
 TYPES = ['收运费', '支付回扣', '付欠款', '司机往来', '费用', '其他收入', '往来', '内部转账']
 T_RCV, T_RB, T_PAY, T_DRV, T_EXP, T_INC, T_WL, T_TR = range(1, 9)
 
-# ---- 工资子表：哪个司机哪个月要按「保底工资＋超出趟数补贴」算，或者要加减（奖励、扣款），填一行；没填的月份按【基础资料】④驾驶员的设置
-GZ_COLS = [('seq', '序号'), ('month', '月份（填那个月任何一天）'), ('drv', '驾驶员'), ('method', '计薪方式'), ('base', '保底工资'),
-           ('quota', '保底趟数（含几趟）'), ('extra', '超出每趟补贴'), ('adj', '其他加减（奖励＋、扣款－）'), ('adjnote', '加减说明'),
-           ('n', '本月趟数'), ('amt', '本月运费'), ('tripw', '按趟工资合计'), ('wage', '应发工资'), ('tax', '个税'), ('netw', '实发工资'),
-           ('tip', '问题提示'),
-           ('ok', '用'), ('mu', '月份值'), ('mk', '年月'), ('drv_i', '驾驶员序'), ('gk', '键'), ('first', '第一行'), ('gm', '工资计算行'),
-           ('err', '错')]
+# ---- 工资子表：一个司机一个工资月份一行，照她的 10 月工资表（预支款、费用、剩余款项、预支工资、趟数、补贴工资、扣款、保底工资、应发工资、个税、
+#      实发工资、备注）；淡绿的是从帐上带的预设（可以直接改）。填了那个月就按这一行算工资，没填的月份按【基础资料】④驾驶员（按趟、保底+超趟）
+GZ_COLS = [('seq', '序号'), ('month', '工资月份（填那个月任何一天）'), ('drv', '驾驶员'),
+           ('adv', '预支款'), ('fee', '费用（司机垫付、报销的）'), ('left', '剩余款项（预支款－费用）'), ('sadv', '预支工资'), ('n', '趟数'),
+           ('bonus', '补贴工资'), ('ded', '扣款'), ('base', '保底工资'), ('due', '应发工资'), ('tax', '个税'), ('netw', '实发工资'),
+           ('note', '备注'), ('start', '起始日期'), ('end', '截止日期'), ('wage', '工资合计（保底＋补贴－扣款，记成本）'),
+           ('book', '帐上还欠他（截止日）'), ('tip', '问题提示'),
+           ('ok', '用'), ('mu', '月份值'), ('mk', '年月'), ('drv_i', '驾驶员序'), ('gk', '键'), ('first', '第一行'), ('mo', '第几个月'),
+           ('gm', '工资计算行'), ('prev', '上个月的行（上面）'), ('err', '错')]
 GZc = cols_of(GZ_COLS)
-GZ_INPUT = ['month', 'drv', 'method', 'base', 'quota', 'extra', 'adj', 'adjnote']
-GZ_CALC = ['method', 'base', 'quota', 'extra']
-GZ_HIDDEN = ['ok', 'mu', 'mk', 'drv_i', 'gk', 'first', 'gm', 'err']
+GZ_INPUT = ['month', 'drv', 'adv', 'fee', 'sadv', 'n', 'bonus', 'ded', 'base', 'tax', 'note', 'start', 'end']
+GZ_CALC = ['adv', 'fee', 'sadv', 'n', 'bonus', 'base', 'start', 'end']        # light green: default formula, can be typed over
+GZ_MONEY = ['adv', 'fee', 'left', 'sadv', 'bonus', 'ded', 'base', 'due', 'tax', 'netw', 'wage', 'book']
+GZ_HIDDEN = ['ok', 'mu', 'mk', 'drv_i', 'gk', 'first', 'mo', 'gm', 'prev', 'err']
 METHODS = ['按趟', '保底+超趟']
 
-# ---- 工资计算（隐藏）：每个驾驶员 × 开账起 60 个月一行
+# ---- 工资计算（隐藏）：每个驾驶员 × 开账起 60 个工资月份一行。工资月份 M＝M 月（截止日＋1）号到下个月截止日（①设置；空＝自然月），
+#      开账那个月从开账日起。mode 1＝工资子表、2＝保底+超趟、3＝按趟；s_* 是司机工资汇总、年度汇总显示的（工资子表那一行的，或按帐算的）
 NM = 60
 GJ0 = 4
-GJ_COLS = [('drv_i', '驾驶员序'), ('m', '第几个月'), ('mu', '月份'), ('mk', '年月'), ('name', '驾驶员'), ('sub', '工资子表行'),
-           ('n', '趟数'), ('tripw', '按趟工资'), ('amt', '运费'), ('method', '计薪方式'), ('base', '保底工资'), ('quota', '保底趟数'),
-           ('extra', '超趟补贴'), ('adj', '其他加减'), ('wage', '应发工资'), ('tax', '个税'), ('netw', '实发工资'), ('share', '每趟分摊'),
-           ('nodrv', '没有趟次的工资')]
+GJ_COLS = [('drv_i', '驾驶员序'), ('m', '第几个月'), ('mu', '月份'), ('mk', '年月'), ('name', '驾驶员'), ('start', '起始'), ('end', '截止'),
+           ('sub', '工资子表行'), ('mode', '方式'), ('label', '计薪方式'), ('n', '趟数'), ('tripw', '按趟工资'), ('amt', '运费'),
+           ('adv', '预支（不含发工资）'), ('pay', '发工资'), ('fee', '报销'), ('base', '保底工资（设置）'), ('quota', '保底趟数'),
+           ('extra', '超趟补贴'), ('wage', '工资合计（记成本）'), ('tax', '个税'), ('netw', '实发（帐上）'), ('b0', '月初欠款'),
+           ('b1', '月末欠款'), ('s_adv', '预支款'), ('s_fee', '费用'), ('s_left', '剩余款项'), ('s_sadv', '预支工资'), ('s_n', '趟数（表）'),
+           ('s_tripw', '按趟工资（表）'), ('s_bonus', '补贴工资'), ('s_ded', '扣款'), ('s_base', '保底工资'), ('s_due', '应发工资'),
+           ('s_netw', '实发工资'), ('note', '备注'), ('share', '每趟分摊'), ('nodrv', '没有趟次的工资')]
 GJc = cols_of(GJ_COLS)
+GJ_LABELS = ['工资子表', '保底+超趟', '按趟']
 
 # ---- 基础资料：A:B 设置，右边一块一块：公司、车辆、驾驶员、线路运价、往来单位、资金账户、收支类别；最右边隐藏的下拉清单
 J0 = 5                   # first data row of every block (block title row 3, header row 4)
-SET = dict(name=5, open=6, taxbase=7, cit=8, limit=9, warn=10)
+SET = dict(name=5, open=6, taxbase=7, cit=8, limit=9, warn=10, cut=11)
 SET_LABELS = {'name': '公司名称（报表抬头）', 'open': '开账日期（这天以前的不算）', 'taxbase': '个税起征点（元/月）',
               'cit': '企业所得税率（利润表估算用）', 'limit': '司机欠款额度（驾驶员没单独填的用这个；空＝不提示）',
-              'warn': '司机欠款到额度的几成提示「接近额度」'}
+              'warn': '司机欠款到额度的几成提示「接近额度」', 'cut': '工资月份截止日（下个月几号，填 1～27；空＝当月月底）'}
 _next = [4]
 
 

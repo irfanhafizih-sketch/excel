@@ -103,6 +103,10 @@ def home_names(ws, r):
         ('公司名', f"=IF(TRIM({r.setting('name')}&\"\")=\"\",\"{CO}\",TRIM({r.setting('name')}&\"\"))", None),
         ('选月序', '=(选年-YEAR(开账))*12+选月-MONTH(开账)', INT),
         ('起征点', f"=N({r.setting('taxbase')})", INT),
+        ('工资截止', f"=N({r.setting('cut')})", INT),
+        ('工资起', '=IF(选月序<=0,开账,DATE(选年,选月,工资截止+1))', YMD),
+        ('工资止', '=DATE(选年,选月+1,工资截止)', YMD),
+        ('参照工资月', '=MAX(YEAR(开账)*100+MONTH(开账),YEAR(参照日-工资截止)*100+MONTH(参照日-工资截止))', INT),
         ('税率', f"=N({r.setting('cit')})", '0%'),
     ]
     hidden_names(ws, items, 'Y', 'Z')

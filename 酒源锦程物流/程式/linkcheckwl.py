@@ -95,7 +95,7 @@ try:
         d.calculateAll()
         print(f'view {y} {mo} {co}:', '| 首页', cell(d, HOME, 'G4'), '| 利润表全年运费', round(cell(d, LR, f'N{lr["　　运费收入"]}') or 0, 2),
               '| 全年净利润', round(cell(d, LR, f'N{lr["七、净利润"]}') or 0, 2), '| 结算表月末未收', round(cell(d, JSB, 'H6') or 0, 2),
-              '| 单车毛利', round(cell(d, DC, 'P6') or 0, 2), '| 司机实发', round(cell(d, GZH, 'M6') or 0, 2),
+              '| 单车毛利', round(cell(d, DC, 'P6') or 0, 2), '| 司机实发', round(cell(d, GZH, 'O6') or 0, 2),
               '| 月度汇总全年运费', round(cell(d, YH, 'D18') or 0, 2), '| 结算单托运方', cell(d, JSD, 'B4'))
 finally:
     if d is not None:

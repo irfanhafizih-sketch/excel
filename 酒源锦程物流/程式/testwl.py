@@ -1,10 +1,12 @@
 """Synthetic test of the 酒源锦程物流 books: both companies Aug–Oct 2026 (开账 2026-08-01, a few rows before it), own trucks and an
 外协 truck, routes with a later price change and a more specific route below a general one, typed overrides (price, 运费重量 as a
-number, a flat 运费), trips without a price, drivers 按趟 and 保底+超趟 (from 驾驶员 and from 工资子表, a month with no trips,
-其他加减, 个税), driver expenses paid from the advance or partly / fully 未付 to a repair shop, receipts (first in first out),
+number, a flat 运费), trips without a price, drivers 按趟 and 保底+超趟 (from 驾驶员) and 工资子表 rows in her 10月工资表
+format (all defaults, typed overrides incl. a =3*300 formula, typed 起止日期, the previous-month rule above and out of order, a month
+with no trips, 扣款, 个税), salary months by calendar month and with 工资月份截止日 9, driver expenses paid from the advance or partly / fully 未付 to a repair shop, receipts (first in first out),
 回扣 paid and deducted, 付欠款, company costs with and without a plate, transfers, 代付 accounts, 往来; wrong rows on purpose.
 Every computed column of the entry book and every report is compared with an independent Python model, three times:
-首页 2026-09 (both companies), 2026-10 锦程物流, 2026-08 酒源物流, each with its own 运费结算单 / 应付对账单 choices.
+首页 2026-09 (both companies, 截止日 blank), 2026-10 锦程物流 and 2026-08 酒源物流 (截止日 9), each with its own
+运费结算单 / 应付对账单 choices.
 usage: testwl.py <recalc.py> <输出资料夹> [--pair] [--clean] [--reuse]
   --clean  leave out the rows that are wrong on purpose;  --pair  also write the two real books (the 示范);
   --reuse  only re-check the last recalculated copies"""
@@ -78,38 +80,26 @@ def ym_of(d):
 
 
 def cn_upper(x):
-    """人民币大写 the way TEXT(n,"[DBNum2][$-804]0") writes it (LibreOffice / Excel): 零 for zero groups inside the number"""
+    """人民币大写 by the bank rules (《支付结算办法》): a run of zeros inside the number is one 零; zeros at the end of a 万／亿 group
+    are not written (万位是 0、千位不是 0 时可以不写零: 103600 → 壹拾万叁仟陆佰); 10100 → 壹万零壹佰"""
     digits = '零壹贰叁肆伍陆柒捌玖'
 
     def int_text(n):
-        if n == 0:
-            return '零'
-        units = ['', '拾', '佰', '仟']
-        groups = []
-        while n:
-            groups.append(n % 10000)
-            n //= 10000
-        out = ''
-        big = ['', '万', '亿']
-        zero_pending = False
-        for gi in range(len(groups) - 1, -1, -1):
-            g = groups[gi]
-            if g == 0:
-                zero_pending = True
-                continue
-            s, z = '', False
-            for p in range(3, -1, -1):
-                d = g // (10 ** p) % 10
+        s_ = f'{n:012d}'
+        out, zero = '', False
+        for gi, g in enumerate((s_[0:4], s_[4:8], s_[8:12])):
+            for p_, ch in enumerate(g):
+                d = int(ch)
                 if d == 0:
-                    z = bool(s) or (out != '' and p < 3)
+                    zero = zero or out != ''
                     continue
-                if z or (zero_pending and out):
-                    s += '零'
-                    zero_pending = False
-                z = False
-                s += digits[d] + units[p]
-            out += s + big[gi]
-            zero_pending = g % 10 == 0
+                if zero:
+                    out += '零'
+                    zero = False
+                out += digits[d] + ('仟', '佰', '拾', '')[p_]
+            if int(g) > 0 and gi < 2:
+                out += ('亿', '万')[gi]
+                zero = False
         return out
 
     c = int(xr(abs(x) * 100, 0))
@@ -126,7 +116,7 @@ def cn_upper(x):
 # ============================================================================== master data (presets + test changes)
 def masters():
     m = {}
-    m['settings'] = dict(name='示范物流（假资料）', open=dt.datetime(2026, 8, 1), taxbase=5000, cit=0.05, limit=6000, warn=0.8)
+    m['settings'] = dict(name='示范物流（假资料）', open=dt.datetime(2026, 8, 1), taxbase=5000, cit=0.05, limit=6000, warn=0.8, cut=None)
     m['companies'] = [list(x) for x in presetswl.COMPANIES]
     m['vehicles'] = [list(x) for x in presetswl.VEHICLES]
     drv = [list(x) for x in presetswl.DRIVERS]
@@ -139,6 +129,10 @@ def masters():
             d[8] = 3000
         if d[0] == '王超':
             d[8] = 9000
+        if d[0] == '田少波':
+            d[4:7] = [3500, 8, 200]               # 计薪方式还是按趟：工资子表的保底工资、补贴工资从这里带
+        if d[0] == '余昌万':
+            d[4:7] = [3000, 6, 150]
     m['drivers'] = drv
     m['routes'] = [list(x) for x in presetswl.ROUTES] + [
         ['红谷-酒庄', '红谷科技', None, '酒庄', 50, '收货量', None, 300, None, None],
@@ -318,20 +312,31 @@ def make(clean):
                  dict(date=D(10, 28), acct='建行3733', exp=300, cat='内部转账', summ='转账没写对方'),
                  dict(date=D(10, 29), acct='不认识的账户', exp=50, cat='办公费用', summ='账户不对')]
     cash.sort(key=lambda z: z['date'])
-    # ---- 工资子表
-    subs += [dict(month=D(10, 1), drv='田少波', method='保底+超趟', base=3500, quota=8, extra=200, adj=300, adjnote='油耗奖'),
-             dict(month=D(9, 15), drv='万远浪', adj=-200, adjnote='扣款'),
-             dict(month=D(8, 1), drv='仇治榜', method='保底+超趟', base=2000, quota=5, extra=100, adjnote='没跑车也有保底'),
-             dict(month=D(10, 1), drv='李雷', adj=500)]
+    # ---- 工资子表（照 10 月工资表）
+    subs += [dict(month=D(9, 1), drv='田少波'),                                              # 全部用淡绿的预设
+             dict(month=D(10, 20), drv='田少波', ded=300, tax=50, note='油耗扣款'),           # 上面有他 9 月那一行：预支工资减 9 月的实发
+             dict(month=D(10, 15), drv='万远浪', adv=9000, fee=8000.55, sadv=1500, n=12, bonus='=3*300', base=9000, note='截止9号'),
+             dict(month=D(10, 1), drv='程超', base=10000),                                    # 只填保底工资（像她的余昌万、田少波）
+             dict(month=D(9, 1), drv='祁登华', base=2000),                                     # 那个月没跑车
+             dict(month=D(10, 1), drv='胡定友', base=5000),                                    # 9 月那一行在下面：按帐上的上月底欠款
+             dict(month=D(9, 1), drv='胡定友', base=4800, sadv=0),
+             dict(month=D(10, 1), drv='李雷', base=4200, start=D(10, 5), end=D(10, 25)),       # 他是保底+超趟，这个月按工资子表；起止自己填
+             dict(month=D(8, 15), drv='余昌万', tax=20),
+             dict(month=D(9, 1), drv='余昌万', note='上面有 8 月')]
     if not clean:
-        subs += [dict(month=D(10, 1), drv='田少波', adj=999),                 # 重复（只认第一行）
+        subs += [dict(month=D(10, 1), drv='田少波', ded=999),                 # 重复（只认第一行）
+                 dict(month='10月', drv='王超'),
                  dict(month=D(9, 1), drv='不认识'),
-                 dict(month=D(9, 1), drv='程超', method='保底+超趟')]          # 没填保底工资
+                 dict(month=D(9, 1), drv='王超', start=D(9, 20), end=D(9, 10)),   # 起始比截止晚
+                 dict(month=D(10, 1), drv='王超', ded='一百'),                     # 金额不是数字
+                 dict(month=D(7, 1), drv='姚光剑', base=3000),                     # 开账以前
+                 dict(month=D(9, 1))]                                            # 没填驾驶员
     return dict(trips=trips, costs=costs, cash=cash, subs=subs, m=masters())
 
 
-def fill(wb, data):
+def fill(wb, data, cut=None):
     write_masters(wb, data['m'])
+    wb[JC][f'B{SET["cut"]}'] = cut
     ys, fy, zj, gz = wb[YS], wb[FY], wb[ZJ], wb[GZB]
     for i, t in enumerate(data['trips']):
         r = R0 + i
@@ -353,13 +358,13 @@ def fill(wb, data):
 
 
 VIEWS = [
-    dict(name='2026年9月 合计', home=dict(B=2026, D=9), jsd=dict(H2=CUS_Y),
+    dict(name='2026年9月 合计', cut=None, home=dict(B=2026, D=9), jsd=dict(H2=CUS_Y),
          yfd=dict(B2='修理厂（待确认）', E2=dt.datetime(2026, 8, 1), G2=dt.datetime(2026, 10, 31))),
-    dict(name='2026年10月 锦程物流', home=dict(B=2026, D=10, F='锦程物流'),
+    dict(name='2026年10月 锦程物流（截止日9）', cut=9, home=dict(B=2026, D=10, F='锦程物流'),
          jsd=dict(Q4='锦程物流', B2=dt.datetime(2026, 10, 1), E2=dt.datetime(2026, 10, 31), Q5=1000, Q6=2500),
          yfd=dict(B2='小斯修车', E2=dt.datetime(2026, 8, 1), G2=dt.datetime(2026, 10, 31)),
          zjhide=lambda z: z.get('acct') != '微信（酒源）'),
-    dict(name='2026年8月 酒源物流', home=dict(B=2026, D=8, F='酒源物流'),
+    dict(name='2026年8月 酒源物流（截止日9）', cut=9, home=dict(B=2026, D=8, F='酒源物流'),
          jsd=dict(Q3='渝D51559', H2=CUS_Y, B2=dt.datetime(2026, 8, 15), E2=dt.datetime(2026, 10, 15)), yfd=dict(),
          zjhide=lambda z: z.get('acct') != '建行3733' or z['date'] > dt.datetime(2026, 9, 30)),
 ]
@@ -430,6 +435,11 @@ def model(data, view):
             best = rt['k']
         return best
     mo_of = lambda d: (d.year - opn.year) * 12 + d.month - opn.month
+    cut = int(N(view.get('cut')))
+    smo_of = lambda d: max(0, mo_of(d - dt.timedelta(days=cut)))           # salary month of a date (date − 截止日, not before 开账)
+    first_of = lambda j: dt.date(opn.year + (opn.month - 1 + j) // 12, (opn.month - 1 + j) % 12 + 1, 1)
+    p_start = lambda j: opn if j == 0 else first_of(j) + dt.timedelta(days=cut)
+    p_end = lambda j: first_of(j + 1) + dt.timedelta(days=cut - 1)
     # ---- 运费明细
     Y = []
     for i, t in enumerate(data['trips']):
@@ -487,7 +497,7 @@ def model(data, view):
         y['cus_i'] = index(t.get('cus'), pnames) if okk else 0
         y['co_i'] = index(co, conames) if okk else 0
         y['key'] = (du.toordinal() - dt.date(1899, 12, 30).toordinal()) * 10000 + r if ym else None
-        mo = mo_of(du) if du else -1
+        mo = smo_of(du) if (du and ym) else -1
         y['gm'] = (y['drv_i'] - 1) * NM + mo + 1 if (y['drv_i'] and ym and 0 <= mo < NM) else 0
         Y.append(y)
     # ---- 资金台帐
@@ -565,57 +575,138 @@ def model(data, view):
             f[k] = N(c0.get(k))
         F.append(f)
     # ---- 工资子表 + 工资计算
+    def typed(v):
+        """value of a typed cell: '=3*300' is a formula"""
+        if isinstance(v, str) and v.startswith('='):
+            return eval(v[1:], {'__builtins__': {}})
+        return v
+    inper = lambda d, st, en: d is not None and st is not None and en is not None and st <= d <= en
     G = []
     for i, s0 in enumerate(data['subs']):
         r = R0 + i
-        mu = s0['month'].date().replace(day=1) if isinstance(s0.get('month'), dt.datetime) else None
+        mv = s0.get('month')
+        mu = mv.date().replace(day=1) if isinstance(mv, dt.datetime) else None
         mk = ym_of(mu) if mu else 0
-        okk = 1 if (mu or T(s0.get('month')) or T(s0.get('drv'))) else 0
+        okk = 1 if (mu or T(mv) or T(s0.get('drv'))) else 0
         di = index(s0.get('drv'), dnames) if okk else 0
-        method = s0['method'] if 'method' in s0 else ('' if di == 0 else (T(drv[di][3]) or '按趟'))
-        gv = lambda k, j: s0[k] if k in s0 else ('' if di == 0 else (drv[di][j] if num(drv[di][j]) is not None else ''))
         gk = di * 1000000 + mk if (di and mk) else None
         first = 1 if (gk and not any(g['gk'] == gk for g in G)) else 0
         mo = mo_of(mu) if mu else -1
         gm = (di - 1) * NM + mo + 1 if (first and 0 <= mo < NM) else 0
-        G.append(dict(r=r, ok=okk, mu=mu, mk=mk, di=di, method=method, base=gv('base', 4), quota=gv('quota', 5), extra=gv('extra', 6),
-                      adj=s0.get('adj'), gk=gk, first=first, gm=gm, src=s0))
+        prev = 0
+        if gm and i > 0:
+            pm = (mu.replace(day=1) - dt.timedelta(days=1)).replace(day=1)
+            pk = di * 1000000 + ym_of(pm)
+            prev = next((k + 1 for k, g in enumerate(G) if g['gk'] == pk), 0)
+        g = dict(r=r, ok=okk, mu=mu, mk=mk, di=di, gk=gk, first=first, mo=mo, gm=gm, prev=prev, src=s0, typed=set(s0) - {'month', 'drv'})
+        g['start'] = typed(s0['start']).date() if isinstance(s0.get('start'), dt.datetime) else (
+            s0.get('start') if 'start' in s0 else ('' if gm == 0 else p_start(mo)))
+        g['end'] = typed(s0['end']).date() if isinstance(s0.get('end'), dt.datetime) else (
+            s0.get('end') if 'end' in s0 else ('' if gm == 0 else p_end(mo)))
+        st = g['start'] if isinstance(g['start'], dt.date) else None
+        en = g['end'] if isinstance(g['end'], dt.date) else None
+        valid = gm > 0 and st is not None and en is not None
+        g['valid'] = valid
+        g['pay'] = -sum(z['net'] for z in Z if z['drv_i'] == di and z['typ'] == T_DRV and z['wg'] == 1 and inper(z['du'], st, en)) if valid else 0
+        dflt = {
+            'adv': -sum(z['net'] for z in Z if z['drv_i'] == di and z['typ'] == T_DRV and z['wg'] == 0 and inper(z['du'], st, en)),
+            'fee': sum(N(f['reimb']) for f in F if f['di'] == di and inper(f['du'], st, en)),
+            'n': sum(1 for y in Y if y['drv_i'] == di and inper(y['du'], st, en)),
+        }
+        for k in ('adv', 'fee', 'n'):
+            g[k] = typed(s0[k]) if k in s0 else (dflt[k] if valid else '')
+        q_, x_ = (drv[di][5], drv[di][6]) if di else (None, None)
+        if 'bonus' in s0:
+            g['bonus'] = typed(s0['bonus'])
+        elif not valid or num(q_) is None or num(x_) is None:
+            g['bonus'] = ''
+        else:
+            g['bonus'] = max(0, N(g['n']) - q_) * x_
+        if 'base' in s0:
+            g['base'] = typed(s0['base'])
+        else:
+            g['base'] = '' if gm == 0 else (drv[di][4] if num(drv[di][4]) is not None else '')
+        g['ded'] = typed(s0['ded']) if 'ded' in s0 else None
+        g['tax'] = typed(s0['tax']) if 'tax' in s0 else None
+        g['wage'] = (N(g['base']) + N(g['bonus']) - N(g['ded'])) if okk else ''
+        G.append(g)
     grid = {}
     nd = DR1 - DR0 + 1
+    dus = [x['du'] for x in Y + F + Z if x['du']]
+    last_rec = max(dus) if dus else None
     for i in range(1, nd + 1):
         name = T(drv[i][0]) if i in drv else ''
+        b1 = 0
         for j in range(NM):
-            mu = dt.date(opn.year + (opn.month - 1 + j) // 12, (opn.month - 1 + j) % 12 + 1, 1)
-            mk = ym_of(mu)
-            g = dict(name=name, mk=mk, m=j)
+            mk = ym_of(first_of(j))
+            st, en = p_start(j), p_end(j)
+            g = dict(name=name, mk=mk, m=j, start=st, end=en)
+            k_ = (i - 1) * NM + j + 1
             if not name:
-                g.update(sub=0, n=0, tripw=0, amt=0, method='', base=0, quota=0, extra=0, adj=0, wage=0, tax=0, netw=0, share=0, nodrv=0)
+                g.update(sub=0, mode=0, label='', n=0, tripw=0, amt=0, adv=0, pay=0, fee=0, base=0, quota=0, extra=0, wage=0, tax=0,
+                         netw=0, b0=0, b1=0, share=0, nodrv=0)
                 grid[(i, j)] = g
                 continue
-            sub = next((k + 1 for k, s in enumerate(G) if s['gk'] == i * 1000000 + mk), 0)
-            trips_ = [y for y in Y if y['drv_i'] == i and y['ym'] == mk]
+            sub = next((k + 1 for k, s_ in enumerate(G) if s_['gk'] == i * 1000000 + mk), 0)
+            method = T(drv[i][3])
+            mode = 1 if sub else (2 if method == '保底+超趟' else 3)
+            trips_ = [y for y in Y if y['gm'] == k_]
             n = len(trips_)
             tripw = sum(N(y['wage']) for y in trips_)
             amt = sum(N(y['amt']) for y in trips_)
-            if sub:
-                s = G[sub - 1]
-                method = T(s['method'])
-                base, quota, extra, adj = N(s['base']), N(s['quota']), N(s['extra']), N(s['adj'])
-            else:
-                method = T(drv[i][3]) or '按趟'
-                base, quota, extra, adj = N(drv[i][4]), N(drv[i][5]), N(drv[i][6]), 0
-            if method == '保底+超趟':
-                w = (base + max(0, n - quota) * extra) if (n > 0 or sub > 0) else 0
+            skip = last_rec is None or st > last_rec
+            adv = 0 if skip else -sum(z['net'] for z in Z if z['drv_i'] == i and z['typ'] == T_DRV and z['wg'] == 0 and inper(z['du'], st, en))
+            pay = 0 if skip else -sum(z['net'] for z in Z if z['drv_i'] == i and z['typ'] == T_DRV and z['wg'] == 1 and inper(z['du'], st, en))
+            fee = 0 if skip else sum(N(f['reimb']) for f in F if f['di'] == i and inper(f['du'], st, en))
+            base, quota, extra = N(drv[i][4]), N(drv[i][5]), N(drv[i][6])
+            if mode == 1:
+                w = N(G[sub - 1]['wage'])
+            elif mode == 2:
+                w = (base + max(0, n - quota) * extra) if n > 0 else 0
             else:
                 w = tripw
-            w += adj
-            t_ = w - S['taxbase']
-            tax = 0 if w <= S['taxbase'] else xr(max(0, max(t_ * r_ - d_ for r_, d_ in zip(
-                [0.03, 0.1, 0.2, 0.25, 0.3, 0.35, 0.45], [0, 210, 1410, 2660, 4410, 7160, 15160]))))
-            share = 0 if n == 0 else (w / n if method == '保底+超趟' else adj / n)
-            g.update(sub=sub, n=n, tripw=tripw, amt=amt, method=method, base=base, quota=quota, extra=extra, adj=adj, wage=w, tax=tax,
-                     netw=w - tax, share=share, nodrv=w if n == 0 else 0)
+            if mode == 1:
+                tax = N(G[sub - 1]['tax'])
+            else:
+                t_ = w - S['taxbase']
+                tax = 0 if w <= S['taxbase'] else xr(max(0, max(t_ * r_ - d_ for r_, d_ in zip(
+                    [0.03, 0.1, 0.2, 0.25, 0.3, 0.35, 0.45], [0, 210, 1410, 2660, 4410, 7160, 15160]))))
+            b0 = N(drv[i][7]) if j == 0 else b1
+            b1 = b0 + adv + pay - fee - (w - tax)
+            g.update(sub=sub, mode=mode, label=GJ_LABELS[mode - 1], n=n, tripw=tripw, amt=amt, adv=adv, pay=pay, fee=fee, base=base,
+                     quota=quota, extra=extra, wage=w, tax=tax, netw=w - tax, b0=b0, b1=b1,
+                     share=0 if n == 0 else (0 if mode == 3 else w / n), nodrv=w if n == 0 else 0)
             grid[(i, j)] = g
+    # the rest of each 工资子表 row (top to bottom: 预支工资 looks at the row of last month above)
+    for g in G:
+        s0 = g['src']
+        gg = grid[(g['di'], g['mo'])] if g['gm'] else None
+        if 'sadv' in s0:
+            g['sadv'] = typed(s0['sadv'])
+        elif not g['valid']:
+            g['sadv'] = ''
+        else:
+            last_m = N(G[g['prev'] - 1]['netw']) if g['prev'] else -gg['b0']
+            g['sadv'] = g['pay'] - last_m
+        okk = g['ok']
+        g['left'] = (N(g['adv']) - N(g['fee'])) if okk else ''
+        g['due'] = (N(g['base']) + N(g['bonus']) - N(g['left']) - N(g['sadv']) - N(g['ded'])) if okk else ''
+        g['netw'] = (N(g['due']) - N(g['tax'])) if okk else ''
+        g['book'] = -gg['b1'] if gg else ''
+        g['seq'] = g['r'] - 3 if okk else ''
+    for (i, j), g in grid.items():
+        if g['mode'] == 1:
+            s_ = G[g['sub'] - 1]
+            g.update(s_adv=N(s_['adv']), s_fee=N(s_['fee']), s_left=N(s_['left']), s_sadv=N(s_['sadv']), s_n=N(s_['n']), s_tripw=0,
+                     s_bonus=N(s_['bonus']), s_ded=N(s_['ded']), s_base=N(s_['base']), s_due=N(s_['due']), s_netw=N(s_['netw']),
+                     note=T(s_['src'].get('note')))
+        else:
+            sl = g['adv'] - g['fee']
+            ss = g['pay'] + g['b0']
+            due = g['wage'] - sl - ss
+            g.update(s_adv=g['adv'], s_fee=g['fee'], s_left=sl, s_sadv=ss, s_n=g['n'], s_tripw=g['tripw'] if g['mode'] == 3 else 0,
+                     s_bonus=max(0, g['n'] - g['quota']) * g['extra'] if (g['mode'] == 2 and g['n'] > 0) else 0, s_ded=0,
+                     s_base=g['base'] if (g['mode'] == 2 and g['n'] > 0) else 0, s_due=due, s_netw=due - g['tax'], note='')
     for y in Y:
         if y['ym'] == 0:
             y['hs'] = 0
@@ -623,7 +714,7 @@ def model(data, view):
             y['hs'] = N(y['wage'])
         else:
             g = grid[(y['drv_i'], (y['gm'] - 1) % NM)]
-            y['hs'] = g['share'] if g['method'] == '保底+超趟' else N(y['wage']) + g['share']
+            y['hs'] = N(y['wage']) if g['mode'] == 3 else g['share']
     # ---- per party, driver, account (entry book 基础资料)
     rcv = defaultdict(float)
     for z in Z:
@@ -678,8 +769,8 @@ def model(data, view):
                (N(y['wage']) != 0 and y['driver'] == '', '有司机工资没写驾驶员'),
                (num(y['amt']) is None and num(y['price']) is not None, '注意：没算运费（运费重量没选，或选的那个重量没填）'),
                (num(y['amt']) is None, '注意：没有运费单价（这条线路的运价可以在【基础资料】⑤线路运价设一次）'),
-               (y['vt'] == 1 and y['drv_i'] > 0 and N(y['wage']) == 0 and T(drv[y['drv_i']][3]) != '保底+超趟',
-                '注意：自有车没填这一趟的司机工资')]
+               (y['vt'] == 1 and y['drv_i'] > 0 and N(y['wage']) == 0 and y['gm'] > 0 and
+                grid[(y['drv_i'], (y['gm'] - 1) % NM)]['mode'] == 3, '注意：自有车没填这一趟的司机工资')]
         y['tip'] = '' if not y['ok'] else next((msg for cnd, msg in lst if cnd), '')
     for f in F:
         c0 = f['src']
@@ -730,13 +821,17 @@ def model(data, view):
         z['tip'] = '' if not z['ok'] else next((msg for cnd, msg in lst if cnd), '')
     for g in G:
         s0 = g['src']
-        lst = [(T(s0.get('month')) != '' and not isinstance(s0.get('month'), dt.datetime), '月份要填日期（那个月任何一天都可以）'),
-               (not isinstance(s0.get('month'), dt.datetime), '没填月份'), (T(s0.get('drv')) == '', '没填驾驶员'),
+        mv = s0.get('month')
+        bad_num = any(T(g.get(k)) != '' and num(g.get(k)) is None for k in ('adv', 'fee', 'sadv', 'n', 'bonus', 'ded', 'base', 'tax'))
+        st, en = g['start'], g['end']
+        lst = [(T(mv) != '' and not isinstance(mv, dt.datetime), '工资月份要填日期（那个月任何一天都可以）'),
+               (not isinstance(mv, dt.datetime), '没填工资月份'), (T(s0.get('drv')) == '', '没填驾驶员'),
                (g['di'] == 0, '驾驶员不在【基础资料】④驾驶员'), (g['first'] == 0, '同一个司机同一个月上面已经有一行（只认上面那一行）'),
                (g['gm'] == 0, '（月份在开账以前或开账 60 个月以后，不算）'),
-               (T(g['method']) != '' and T(g['method']) not in METHODS, '计薪方式要选按趟或保底+超趟'),
-               (T(g['method']) == '保底+超趟' and num(g['base']) is None, '按保底+超趟算要填保底工资'),
-               (T(g['method']) == '保底+超趟' and N(g['extra']) == 0, '注意：没填超出每趟补贴（超出的趟数不加钱）')]
+               ((T(st) != '' and not isinstance(st, dt.date)) or (T(en) != '' and not isinstance(en, dt.date)), '起始、截止日期要填日期'),
+               (isinstance(st, dt.date) and isinstance(en, dt.date) and st > en, '起始日期比截止日期晚'),
+               (bad_num, '金额、趟数要填数字'),
+               (abs(N(g['netw']) - N(g['book'])) > 1, '注意：实发工资跟帐上还欠他的不一样（以前月份的工资、预支没对上，或单据没记全）')]
         g['tip'] = '' if not g['ok'] else next((msg for cnd, msg in lst if cnd), '')
     # ============================================================ reports
     year, month = view['home']['B'], view['home']['D']
@@ -804,11 +899,11 @@ def model(data, view):
             st['wage'] += sum(g['nodrv'] for g in grid.values() if g['mk'] == ymk)
         st['cost'] = st['rb'] + st['wage'] + st['fuel'] + st['toll'] + st['rep'] + st['oth']
         st['gp'] = st['amt'] - st['cost']
-        firsts = sorted(y['key'] for y in ys_ if y['key'])
+        firsts = sorted(y['key'] for y in ys_ if y['key'] and y['drv_i'])      # the first trip whose driver is in ④
         st['drv'] = ''
         if firsts:
             y0 = [y for y in ys_ if y['key'] == firsts[0]][0]
-            st['drv'] = T(drv[y0['drv_i']][0]) if y0['drv_i'] else ''
+            st['drv'] = T(drv[y0['drv_i']][0])
         return st
     V = {}
     for i, v in veh.items():
@@ -821,52 +916,37 @@ def model(data, view):
         V[i] = st
     E['V'] = V
     E['V0'] = vstats(0, sel)
-    # drivers (工资汇总) for the selected month
+    # drivers (司机工资汇总) for the selected salary month: everything from the 工资计算 grid
     mo_sel = (year - opn.year) * 12 + month - opn.month
+    DK = ('label', 'mode', 's_adv', 's_fee', 's_left', 's_sadv', 's_n', 's_tripw', 's_bonus', 's_ded', 's_base', 's_due', 'tax', 's_netw',
+          'note', 'wage', 'b0', 'b1')
     DG = {}
     for i, d in drv.items():
-        g = grid[(i, mo_sel)] if 0 <= mo_sel < NM else None
-        b0 = N(d[7]) - sum(z['net'] for z in Z if z['drv_i'] == i and z['typ'] == T_DRV and 0 < z['ym'] < sel) - \
-            sum(N(f['reimb']) for f in F if f['di'] == i and 0 < f['ym'] < sel) - \
-            sum(grid[(i, j)]['netw'] for j in range(NM) if j < mo_sel)
-        adv = -sum(z['net'] for z in Z if z['drv_i'] == i and z['typ'] == T_DRV and z['ym'] == sel)
-        re_ = sum(N(f['reimb']) for f in F if f['di'] == i and f['ym'] == sel)
-        netw = g['netw'] if g else 0
-        b1 = b0 + adv - re_ - netw
+        g = grid[(i, mo_sel)] if (0 <= mo_sel < NM and T(d[0])) else None
+        v = {k: (g[k] if g else ('' if k in ('label', 'note') else 0)) for k in DK}
         lim = Dd[i]['lim']
+        b1 = v['b1']
         warn = '' if lim == '' else ('超过额度' if b1 > lim else ('接近额度' if S['warn'] > 0 and b1 >= lim * S['warn'] else ''))
-        flag = 1 if ((g and g['n'] > 0) or abs(adv) + abs(re_) + abs(g['wage'] if g else 0) + abs(b0) + abs(b1) > 0.005) else 0
-        wy = []
-        for k in range(1, 13):
-            mo = (year - opn.year) * 12 + k - opn.month
-            wy.append(grid[(i, mo)]['netw'] if 0 <= mo < NM else 0)
-        DG[i] = dict(name=T(d[0]), g=g, b0=b0, adv=adv, re=re_, b1=b1, lim=lim, warn=warn, flag=flag, wy=wy,
-                     flag12=1 if sum(abs(x) for x in wy) > 0.005 else 0)
+        flag = 1 if T(d[0]) and (v['mode'] == 1 or v['s_n'] != 0 or abs(v['s_adv']) + abs(v['s_fee']) + abs(v['s_sadv']) + abs(v['wage'])
+                                  + abs(v['b0']) + abs(v['b1']) > 0.005) else 0
+        DG[i] = dict(name=T(d[0]), v=v, lim=lim, warn=warn, flag=flag)
     E['DG'] = DG
-    # 司机工资年度汇总: months shown = 开账 .. the month of the last record (参照日), in the selected year
+    # 司机工资年度汇总: salary months shown = 开账 .. the salary month of the last record (参照日 − 截止日), in the selected year
     dus = [x['du'] for x in Y + F + Z if x['du']]
     ref = max(dus) if dus else dt.date.today()
+    refm = max(ym_of(opn), ym_of(ref - dt.timedelta(days=cut)))
     first_m = 1 if year > opn.year else (opn.month if year == opn.year else 13)
-    last_m = 12 if year < ref.year else (ref.month if year == ref.year else 0)
-    yk0 = year * 100 + 1
+    last_m = 12 if year < refm // 100 else (refm % 100 if year == refm // 100 else 0)
+    GK = ('s_adv', 's_fee', 's_left', 's_sadv', 's_n', 's_tripw', 's_bonus', 's_ded', 's_base', 's_due', 'tax', 's_netw', 'b1')
     GN = {}
     for i, d in drv.items():
-        v = {k: [] for k in ('yn', 'yg', 'yt', 'dw', 'ya', 'yr', 'yb')}
+        v = {k: [] for k in GK}
         for k in range(1, 13):
             mo = (year - opn.year) * 12 + k - opn.month
-            g = grid[(i, mo)] if 0 <= mo < NM else None
-            for key, gk in (('yn', 'n'), ('yg', 'wage'), ('yt', 'tax'), ('dw', 'netw')):
-                v[key].append(g[gk] if g else 0)
-            v['ya'].append(-sum(z['net'] for z in Z if z['drv_i'] == i and z['typ'] == T_DRV and z['ym'] == year * 100 + k))
-            v['yr'].append(sum(N(f['reimb']) for f in F if f['di'] == i and f['ym'] == year * 100 + k))
-        b0 = N(d[7]) - sum(z['net'] for z in Z if z['drv_i'] == i and z['typ'] == T_DRV and 0 < z['ym'] < yk0) - \
-            sum(N(f['reimb']) for f in F if f['di'] == i and 0 < f['ym'] < yk0) - \
-            sum(grid[(i, j)]['netw'] for j in range(NM) if grid[(i, j)]['mk'] < yk0)
-        bal = b0
-        for k in range(12):
-            bal = bal + v['ya'][k] - v['yr'][k] - v['dw'][k]
-            v['yb'].append(bal)
-        flag = 1 if (sum(abs(x) for key in ('yn', 'yg', 'dw', 'ya', 'yr', 'yb') for x in v[key]) + abs(b0)) > 0.005 else 0
+            g = grid[(i, mo)] if (0 <= mo < NM and T(d[0])) else None
+            for key in GK:
+                v[key].append(g[key] if g else 0)
+        flag = 1 if T(d[0]) and sum(abs(x) for key in GK for x in v[key]) > 0.005 else 0
         GN[i] = dict(name=T(d[0]), v=v, flag=flag)
     E['GN'] = GN
     E['GN_months'] = (first_m, last_m)
@@ -957,7 +1037,7 @@ def model(data, view):
         cof_ = m['companies'][jcos - 1]
         carrier = T(cof_[1]) or T(cof_[0])
     elif lines:
-        c_ = lines[0]['co_i']
+        c_ = next((ln['co_i'] for ln in lines if ln['co_i']), 0)          # the first listed trip whose company is in ②
         if c_:
             cof_ = m['companies'][c_ - 1]
             carrier = T(cof_[1]) or T(cof_[0])
@@ -1014,20 +1094,20 @@ def check_entry(wb, E, tag):
             ok(same(got, z[k]), f'{tag} 资金台帐{r} {k}', got, z[k])
     for g in E['G']:
         r = g['r']
-        gg = E['grid'].get((g['di'], (g['gm'] - 1) % NM)) if g['gm'] else None
-        for k in ('method', 'base', 'quota', 'extra', 'tip'):
-            got = gz[f'{GZc[k]}{r}'].value
+        for k in ('seq', 'adv', 'fee', 'left', 'sadv', 'n', 'bonus', 'base', 'due', 'netw', 'wage', 'book', 'start', 'end', 'tip'):
             want = g[k]
-            ok(same(got, want), f'{tag} 工资子表{r} {k}', got, want)
-        for k in ('n', 'amt', 'tripw', 'wage', 'tax', 'netw'):
+            if k in g['typed'] and not (isinstance(g['src'].get(k), str) and g['src'][k].startswith('=')):
+                continue                       # typed over the default: the cell holds what was typed
             got = gz[f'{GZc[k]}{r}'].value
-            want = gg[k] if gg else ''
             ok(same(got, want), f'{tag} 工资子表{r} {k}', got, want)
+    gk_cols = ('sub', 'mode', 'label', 'n', 'tripw', 'amt', 'adv', 'pay', 'fee', 'wage', 'tax', 'netw', 'b0', 'b1', 's_adv', 's_fee',
+               's_left', 's_sadv', 's_n', 's_tripw', 's_bonus', 's_ded', 's_base', 's_due', 's_netw', 'note', 'share', 'nodrv',
+               'start', 'end')
     for (i, j), g in E['grid'].items():
         if not g['name']:
             continue
         r = GJ0 + (i - 1) * NM + j
-        for k in ('n', 'tripw', 'amt', 'wage', 'tax', 'netw', 'share', 'nodrv'):
+        for k in gk_cols:
             got = gj[f'{GJc[k]}{r}'].value
             ok(same(got, g[k]), f'{tag} 工资计算 {g["name"]} {g["mk"]} {k}', got, g[k])
     for i, d in E['Dd'].items():
@@ -1154,17 +1234,23 @@ def check_reports(wb, E, tag, view):
     ws = wb[GZH]
     listed = [d for i, d in sorted(E['DG'].items()) if d['flag']]
     x0 = rows['gz']['list0']
+    keys = dict(rows['gz']['cols'])
+    sums = defaultdict(float)
     for k, d in enumerate(listed):
-        g = d['g']
-        bao = g and g['method'] == '保底+超趟'
-        ex = max(0, g['n'] - g['quota']) if bao else ''
-        want = {'B': d['name'], 'C': (g['method'] or '按趟') if g else '按趟', 'D': g['n'] if g else 0, 'E': g['amt'] if g else 0,
-                'F': g['tripw'] if g else 0, 'G': g['base'] if bao else '', 'H': ex, 'I': ex * g['extra'] if bao else '',
-                'J': g['adj'] if g else 0, 'K': g['wage'] if g else 0, 'L': g['tax'] if g else 0, 'M': g['netw'] if g else 0,
-                'N': d['b0'], 'O': d['adv'], 'P': d['re'], 'Q': d['b1'], 'R': d['lim'], 'S': d['warn']}
+        v = d['v']
+        want = {'A': k + 1, 'B': d['name'], 'R': d['lim'], 'S': d['warn']}
+        for c, key in keys.items():
+            if key.startswith('d_'):
+                want[c] = v[key[2:]]
         for c, w in want.items():
             got = ws[f'{c}{x0 + k}'].value
             ok(same(got, w), f'{tag} 司机工资 {d["name"]} {c}', got, w)
+            if isinstance(w, (int, float)) and c not in ('A', 'R'):
+                sums[c] += w
+    ok(same(ws[f'B{x0 + len(listed)}'].value, ''), f'{tag} 司机工资 行数', ws[f'B{x0 + len(listed)}'].value, '')
+    for c in 'DEFGHIJKLMNOQ':
+        got = ws[f'{c}{rows["gz"]["tot"]}'].value
+        ok(same(got, sums[c]), f'{tag} 司机工资 合计 {c}', got, sums[c])
     # 司机工资年度汇总
     ws = wb[GZN]
     gn = rows['gn']
@@ -1183,7 +1269,7 @@ def check_reports(wb, E, tag, view):
                 disp.append(w)
                 got = ws.cell(x, 2 + k).value
                 ok(same(got, w), f'{tag} 年度 {tag2} {key} {k}月', got, w)
-            if key == 'yb':
+            if key == 'b1':
                 w = disp[min(12, lm) - 1] if lm >= fm else ''
             else:
                 w = sum(N(z) for z in disp)
@@ -1279,13 +1365,13 @@ def run(recalc, outdir, clean, reuse):
     for n_, view in enumerate(VIEWS):
         path = os.path.join(outdir, f'_testwl_view{n_ + 1}.xlsx')
         if not reuse:
-            info = buildwl.recalc_merged(path, recalc, lambda wb: fill(wb, data), fill_view(view, data))
+            info = buildwl.recalc_merged(path, recalc, lambda wb: fill(wb, data, view['cut']), fill_view(view, data))
             print(view['name'], 'recalc:', {k: info.get(k) for k in ('status', 'total_errors', 'total_formulas')},
                   info.get('error_summary') or '')
             ok(info.get('total_errors') == 0, f'{view["name"]} 公式错误', info.get('total_errors'), 0)
         wb = load_workbook(path, data_only=True)
         E = model(data, view)
-        if n_ == 0:
+        if n_ in (0, 1):                       # once with 截止日 blank, once with 截止日 9
             check_entry(wb, E, view['name'])
         check_reports(wb, E, view['name'], view)
         print(view['name'], dict(CHECKS))
@@ -1301,5 +1387,5 @@ if __name__ == '__main__':
         print('  ✘', f)
     print(f'共 {sum(CHECKS.values())} 项：ok {CHECKS["ok"]}，不对 {CHECKS["fail"]}')
     if '--pair' in flags:
-        buildwl.main(outdir, recalc, None, lambda wb: fill(wb, data), fill_view(VIEWS[1]))
+        buildwl.main(outdir, recalc, None, lambda wb: fill(wb, data, VIEWS[1]['cut']), fill_view(VIEWS[1]))
     sys.exit(1 if CHECKS['fail'] else 0)

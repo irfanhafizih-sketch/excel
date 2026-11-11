@@ -19,6 +19,12 @@ def _val(v):
         return ' t="b"', '1' if v else '0'
     if isinstance(v, (datetime.datetime, datetime.date)):
         return '', repr(float(to_excel(v)))
+    if isinstance(v, datetime.time):
+        # openpyxl reads 0 (or a fraction) in a date-formatted cell as a time: write the number back, not the text
+        # "00:00:00" (a cached text there makes comparisons like d>0 come out TRUE until the next full recalculation)
+        return '', repr((v.hour * 3600 + v.minute * 60 + v.second + v.microsecond / 1e6) / 86400)
+    if isinstance(v, datetime.timedelta):
+        return '', repr(v.total_seconds() / 86400)
     if isinstance(v, int):
         return '', str(v)
     if isinstance(v, float):

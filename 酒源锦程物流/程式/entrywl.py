@@ -2,8 +2,10 @@
 运费明细 (one trip per row, her columns; 客户 in P, 公司 per row; price, 运费重量, 回扣 and the driver's trip wage come from
 【基础资料】⑤线路运价 by default), 司机费用 (the drivers' slips: paid from the advance, or 未付 to a repair shop),
 资金台帐 (every account mixed, running balance per account, then 收支类别／客户／供应商／司机／车牌／公司／对方账户),
-工资子表 (保底工资＋超出趟数补贴, 其他加减 per driver-month), 基础资料, and the hidden 工资计算 grid (driver × month) that the
-driver balance (预支 − 报销 − 工资) and the warnings need. Light green = default formula (type over it to change it)."""
+工资子表 (her 10月工资表: one row per driver per salary month — 预支款、费用、剩余款项、预支工资、趟数、补贴工资、扣款、保底工资、应发工资、
+个税、实发工资; the ledger numbers of the period are light-green defaults), 基础资料, and the hidden 工资计算 grid (driver × salary month:
+the wage of each month — 工资子表 row, else 保底+超趟 or 按趟 — and the driver balance 预支 − 报销 − 工资). A salary month runs from
+the day after ①工资月份截止日 to that day of the next month (blank = calendar month). Light green = default formula (type over it)."""
 from openpyxl import Workbook
 from openpyxl.styles import Font
 from openpyxl.utils import get_column_letter as CL, column_index_from_string as CI
@@ -200,7 +202,8 @@ def build_entry():
         '账户': J(ZHc['name'], ZH0, ZH1), '账户公司': J(ZHc['co'], ZH0, ZH1), '账户期初': J(ZHc['open'], ZH0, ZH1),
         '类别': J(LBc['name'], LB0, LB1), '类别类型': J(LBc['type'], LB0, LB1), '类别利润表': J(LBc['pl'], LB0, LB1),
         '利润表项目': J(JHc['pl_list'], J0, J0 + len(PL) - 1),
-        '工资子表键': gz('gk'),
+        '工资子表键': gz('gk'), '工资截止日': st('cut'), '最后记录日': f"{q(JC)}$B$13", '驾驶员期初': J(DRc['open'], DR0, DR1),
+        '工资方式': gj('mode'), '工资月初欠款': gj('b0'), '工资月末欠款': gj('b1'),
     }
 
     def compact(c, r0, cnt):
@@ -227,6 +230,49 @@ def route_formula(r):
             f'*(((线路起点="")+ISNUMBER(SEARCH(线路起点,{tr(c("src"))})))>0)'
             f'*(((线路客户="")+(线路客户={tr(c("cus"))}))>0)*(线路起用<=N({c("du")}))')
     return f'=IF({c("ok")}=0,0,IFERROR(LOOKUP(2,1/({cond}),线路序),0))'
+
+
+def gm_formula(r, before_1111=False):
+    """运费明细：这一趟算哪个司机哪个工资月份（【工资计算】第几行）：日期减①工资月份截止日的那个月，开账以前的算开账那个月"""
+    c = lambda k: f'{YSc[k]}{r}'
+    du, ym = c('du'), c('ym')
+    if before_1111:
+        mo = f'(YEAR({du})-YEAR(开账日))*12+MONTH({du})-MONTH(开账日)'
+        return f'=IF(OR({c("drv_i")}=0,{ym}=0),0,IF(AND({mo}>=0,{mo}<{NM}),({c("drv_i")}-1)*{NM}+{mo}+1,0))'
+    smo = f'MAX(0,(YEAR({du}-N(工资截止日))-YEAR(开账日))*12+MONTH({du}-N(工资截止日))-MONTH(开账日))'
+    return f'=IF(OR({c("drv_i")}=0,{ym}=0),0,IF({smo}<{NM},({c("drv_i")}-1)*{NM}+{smo}+1,0))'
+
+
+def YS_WAGE_TIP(r):
+    """自有车这一趟没填司机工资：只有这个司机这个工资月份是按趟算的才提示（工资子表、保底+超趟的不用填每一趟的工资）"""
+    c = lambda k: f'{YSc[k]}{r}'
+    return f'AND({c("vt")}=1,{c("drv_i")}>0,N({c("wage")})=0,{c("gm")}>0,N(INDEX(工资方式,MAX(1,{c("gm")})))=3)'
+
+
+def ys_tip(r, before_1111=False):
+    """问题提示 of one 运费明细 row; before_1111=True gives the formula as it was before 2026-11-11 (rev1111wl checks her cells)"""
+    C = YSc
+    c = lambda k: f'{C[k]}{r}'
+    ok, du, d, pi, amt = c('ok'), c('du'), c('date'), c('plate_i'), c('amt')
+    wage_tip = YS_WAGE_TIP(r)
+    if before_1111:
+        wage_tip = f'AND({c("vt")}=1,{c("drv_i")}>0,N({c("wage")})=0,INDEX(驾驶员计薪,MAX(1,{c("drv_i")}))&""<>"保底+超趟")'
+    return codechain(date_tips(d, du) + [
+            (f'{tr(c("plate"))}=""', '没填车牌号'),
+            (f'{pi}=0', '车牌号不在【基础资料】③车辆（写法要一样）'),
+            (f'AND({tr(c("driver"))}<>"",{c("drv_i")}=0)', '驾驶员不在【基础资料】④驾驶员'),
+            (f'{tr(c("co"))}=""', '没填公司（【基础资料】③车辆没设所属公司）'),
+            (f'{c("co_i")}=0', '公司不在【基础资料】②公司'),
+            (f'AND({tr(c("cus"))}<>"",{c("cus_i")}=0)', '客户不在【基础资料】⑥往来单位（名称要一字不差）'),
+            (f'AND(N({amt})<>0,{tr(c("cus"))}="")', '有运费没填客户（对账单、应收出不来）'),
+            (f'AND({tr(c("basis"))}<>"",NOT(ISNUMBER({c("basis")})),NOT({inlist(c("basis"), BASIS)}))',
+             '运费重量要选发货量或收货量（或直接填计费吨数）'),
+            (f'AND({tr(amt)}<>"",NOT(ISNUMBER({amt})))', '运费要填数字'),
+            (f'AND(N({c("wage")})<>0,{tr(c("driver"))}="")', '有司机工资没写驾驶员'),
+            (f'AND(NOT(ISNUMBER({amt})),ISNUMBER({c("price")}))', '注意：没算运费（运费重量没选，或选的那个重量没填）'),
+            (f'NOT(ISNUMBER({amt}))', '注意：没有运费单价（这条线路的运价可以在【基础资料】⑤线路运价设一次）'),
+            (wage_tip, '注意：自有车没填这一趟的司机工资'),
+        ], empty_if=f'{ok}=0')
 
 
 # ===================================================================== 运费明细
@@ -277,7 +323,6 @@ def _ys(ws):
         for k, v in calc.items():
             calc_cell(ws, r, C[k], v, fm.get(k))
         amt = c('amt')
-        mo = f'(YEAR({du})-YEAR(开账日))*12+MONTH({du})-MONTH(开账日)'
         f = {
             'ok': (f'=IF(OR(ISNUMBER({c("date")}),{tr(c("date"))}<>"",{tr(c("plate"))}<>"",{tr(c("cus"))}<>"",'
                    f'ISNUMBER({c("sn")}),ISNUMBER({c("rn")}),{tr(c("dst"))}<>""),1,0)'),
@@ -295,7 +340,7 @@ def _ys(ws):
             'key': f'=IF({ym}>0,{du}*10000+ROW(),"")',
             'prior': (f'=IF(OR({c("cus_i")}=0,{ym}=0,N({amt})<=0),"",SUMIFS({allc("amt")},{allc("cus_i")},{c("cus_i")},'
                       f'{allc("key")},"<"&{c("key")}))'),
-            'gm': (f'=IF(OR({c("drv_i")}=0,{ym}=0),0,IF(AND({mo}>=0,{mo}<{NM}),({c("drv_i")}-1)*{NM}+{mo}+1,0))'),
+            'gm': gm_formula(r),
         }
         for k, v in f.items():
             helper(ws, r, C[k], v, INT)
@@ -305,24 +350,7 @@ def _ys(ws):
         auto(ws, r, C['got'], (f'=IF(OR({c("cus_i")}=0,{ym}=0,N({amt})<=0),"",MIN({amt},MAX(0,INDEX(单位收款,{c("cus_i")})'
                                f'-N(INDEX(单位期初应收,{c("cus_i")}))-N({c("prior")}))))'), NUM2)
         auto(ws, r, C['due'], f'=IF(OR({ym}=0,N({amt})=0),"",ROUND({amt}-N({c("got")}),2))', NUM2)
-        d = c('date')
-        drvm = f'INDEX(驾驶员计薪,MAX(1,{c("drv_i")}))&""'
-        auto(ws, r, C['tip'], codechain(date_tips(d, du) + [
-            (f'{tr(c("plate"))}=""', '没填车牌号'),
-            (f'{pi}=0', '车牌号不在【基础资料】③车辆（写法要一样）'),
-            (f'AND({tr(c("driver"))}<>"",{c("drv_i")}=0)', '驾驶员不在【基础资料】④驾驶员'),
-            (f'{tr(c("co"))}=""', '没填公司（【基础资料】③车辆没设所属公司）'),
-            (f'{c("co_i")}=0', '公司不在【基础资料】②公司'),
-            (f'AND({tr(c("cus"))}<>"",{c("cus_i")}=0)', '客户不在【基础资料】⑥往来单位（名称要一字不差）'),
-            (f'AND(N({amt})<>0,{tr(c("cus"))}="")', '有运费没填客户（对账单、应收出不来）'),
-            (f'AND({tr(c("basis"))}<>"",NOT(ISNUMBER({c("basis")})),NOT({inlist(c("basis"), BASIS)}))',
-             '运费重量要选发货量或收货量（或直接填计费吨数）'),
-            (f'AND({tr(amt)}<>"",NOT(ISNUMBER({amt})))', '运费要填数字'),
-            (f'AND(N({c("wage")})<>0,{tr(c("driver"))}="")', '有司机工资没写驾驶员'),
-            (f'AND(NOT(ISNUMBER({amt})),ISNUMBER({c("price")}))', '注意：没算运费（运费重量没选，或选的那个重量没填）'),
-            (f'NOT(ISNUMBER({amt}))', '注意：没有运费单价（这条线路的运价可以在【基础资料】⑤线路运价设一次）'),
-            (f'AND({c("vt")}=1,{c("drv_i")}>0,N({c("wage")})=0,{drvm}<>"保底+超趟")', '注意：自有车没填这一趟的司机工资'),
-        ], empty_if=f'{ok}=0'))
+        auto(ws, r, C['tip'], ys_tip(r))
         helper(ws, r, C['err'], err_flag(c('tip')), INT)
     dv(ws, '=L_车牌', f'{C["plate"]}{R0}:{C["plate"]}{YS1}')
     dv(ws, '=L_驾驶员', f'{C["driver"]}{R0}:{C["driver"]}{YS1}')
@@ -492,7 +520,8 @@ N_ZH_ = ZH1 - ZH0 + 1
 
 def zj_balance(ws):
     """第 2 行：D2 是看得见的账户（筛选后），G2 是它的结余。AH 每一行看不看得见（SUBTOTAL 103，筛掉、隐藏的行是 0）；
-    AI～AL 一个账户一行（看得见的行、全部的行、算不算、结余），AM 截止到第几行：只按账户筛选（这个账户的行都看得见）算到最后，
+    AI 空着（WPS 自动选筛选、排序范围时到 AH 为止，不会把下面这一块一起排）；
+    AJ～AM 一个账户一行（看得见的行、全部的行、算不算、结余），AN 截止到第几行：只按账户筛选（这个账户的行都看得见）算到最后，
     还筛了别的（日期等，有账户的行被筛掉）算到最后一个看得见的行。没有筛选＝全部账户的余额。"""
     C, A_ = ZJc, ZJ_ACC
     rz = lambda k: f'${C[k]}${R0}:${C[k]}${ZJ1}'
@@ -503,6 +532,8 @@ def zj_balance(ws):
         head(ws, 3, A_[k], lab, helper=True)
         ws.column_dimensions[A_[k]].width = 8
         ws.column_dimensions[A_[k]].hidden = True
+    ws.column_dimensions[ZJ_GAP].width = 2
+    ws.column_dimensions[ZJ_GAP].hidden = True
     M = lambda key: f'${A_["misc"]}${ZJ_MISC[key]}'
     rng_ = lambda k: f'${A_[k]}${R0}:${A_[k]}${R0 + N_ZH_ - 1}'
     helper(ws, ZJ_MISC['lastvis'], A_['misc'], f'=_xlfn.MAXIFS({rz("rno")},{rz("vis")},1,{rz("ok")},1)', INT)
@@ -528,120 +559,180 @@ def zj_balance(ws):
 
 
 # ===================================================================== 工资子表
+GZ_TITLE = ('工资子表 · 一个司机一个工资月份一行（照 10 月工资表的格式）。淡绿的是从帐上带的（预支款、费用、预支工资、趟数、补贴工资、保底工资、'
+            '起止日期），跟实际不一样就直接改；扣款、个税、备注手填。填了的月份就按这一行算工资（工资合计＝保底＋补贴－扣款），'
+            '没填的月份按【基础资料】④驾驶员（按趟、保底+超趟）')
+GZ_WIDTHS = {'seq': 5, 'month': 11, 'drv': 9, 'adv': 11, 'fee': 11, 'left': 11, 'sadv': 11, 'n': 6, 'bonus': 10, 'ded': 9, 'base': 10,
+             'due': 11, 'tax': 8, 'netw': 11, 'note': 14, 'start': 11, 'end': 11, 'wage': 13, 'book': 12, 'tip': 64}
+GZ_TOTALS = ['adv', 'fee', 'left', 'sadv', 'n', 'bonus', 'ded', 'base', 'due', 'tax', 'netw', 'wage', 'book']
+
+
+def gz_row(ws, r):
+    """formulas, formats of one 工资子表 row (also used to rebuild her sheet in place)"""
+    C = GZc
+    c = lambda k: f'{C[k]}{r}'
+    ok, di, mu, mk, gm, mo, st, en = (c(k) for k in ('ok', 'drv_i', 'mu', 'mk', 'gm', 'mo', 'start', 'end'))
+    for k in GZ_INPUT:
+        if k not in GZ_CALC:
+            inp(ws, r, C[k], fmt=NUM2 if k in GZ_MONEY else None)
+    ws.cell(r, CI(C['month'])).number_format = 'yyyy"年"m"月"'
+    valid = f'AND({gm}>0,ISNUMBER({st}),ISNUMBER({en}))'
+    per = lambda rng: f'{rng},">="&{st},{rng},"<="&{en}'
+    drvz = f'{zj("drv_i")},{di},{zj("typ")},{T_DRV}'
+    if r > R0:
+        last_m = (f'IF({c("prev")}>0,N(INDEX(${C["netw"]}${R0}:{C["netw"]}{r - 1},{c("prev")})),-N(INDEX(工资月初欠款,{gm})))')
+    else:
+        last_m = f'-N(INDEX(工资月初欠款,{gm}))'
+    q1 = f'INDEX(驾驶员保底趟数,MAX(1,{di}))'
+    x1 = f'INDEX(驾驶员超趟补贴,MAX(1,{di}))'
+    calc = {
+        'start': (f'=IF({gm}=0,"",IF({mo}=0,开账日,DATE(YEAR({mu}),MONTH({mu}),N(工资截止日)+1)))', DATE),
+        'end': (f'=IF({gm}=0,"",DATE(YEAR({mu}),MONTH({mu})+1,N(工资截止日)))', DATE),
+        'adv': (f'=IF(NOT({valid}),"",-SUMIFS({zj("net")},{drvz},{zj("wg")},0,{per(zj("du"))}))', NUM2),
+        'fee': (f'=IF(NOT({valid}),"",SUMIFS({fy("reimb")},{fy("drv_i")},{di},{per(fy("du"))}))', NUM2),
+        'sadv': (f'=IF(NOT({valid}),"",-SUMIFS({zj("net")},{drvz},{zj("wg")},1,{per(zj("du"))})-{last_m})', NUM2),
+        'n': (f'=IF(NOT({valid}),"",COUNTIFS({ys("drv_i")},{di},{per(ys("du"))}))', INT),
+        'bonus': (f'=IF(OR(NOT({valid}),NOT(ISNUMBER({q1})),NOT(ISNUMBER({x1}))),"",MAX(0,N({c("n")})-{q1})*{x1})', NUM2),
+        'base': (f'=IF({gm}=0,"",IF(ISNUMBER(INDEX(驾驶员保底,{di})),INDEX(驾驶员保底,{di}),""))', NUM2),
+    }
+    for k, (v, fm) in calc.items():
+        calc_cell(ws, r, C[k], v, fm)
+    prev_rows = f'COUNTIF(${C["gk"]}${R0}:{C["gk"]}{r - 1},{c("gk")})' if r > R0 else '0'
+    pk = f'{di}*1000000+YEAR(EDATE({mu},-1))*100+MONTH(EDATE({mu},-1))'
+    f = {
+        'ok': f'=IF(OR(ISNUMBER({c("month")}),{tr(c("month"))}<>"",{tr(c("drv"))}<>""),1,0)',
+        'mu': f'=IF(ISNUMBER({c("month")}),DATE(YEAR({c("month")}),MONTH({c("month")}),1),"")',
+        'mk': f'=IF(ISNUMBER({mu}),YEAR({mu})*100+MONTH({mu}),0)',
+        'drv_i': f'=IF({ok}=0,0,{idx(c("drv"), "驾驶员")})',
+        'gk': f'=IF(AND({di}>0,{mk}>0),{di}*1000000+{mk},"")',
+        'first': f'=IF({c("gk")}="",0,IF({prev_rows}=0,1,0))',
+        'mo': f'=IF(ISNUMBER({mu}),(YEAR({mu})-YEAR(开账日))*12+MONTH({mu})-MONTH(开账日),-1)',
+        'gm': f'=IF({c("first")}=0,0,IF(AND({mo}>=0,{mo}<{NM}),({di}-1)*{NM}+{mo}+1,0))',
+        'prev': (f'=IF({gm}=0,0,IFERROR(MATCH({pk},${C["gk"]}${R0}:{C["gk"]}{r - 1},0),0))' if r > R0 else '=0'),
+    }
+    for k, v in f.items():
+        helper(ws, r, C[k], v, INT)
+    ws.cell(r, CI(C['mu'])).number_format = DATE
+    N_ = lambda k: f'N({c(k)})'
+    auto(ws, r, C['seq'], f'=IF({ok}=0,"",ROW()-3)', INT)
+    auto(ws, r, C['left'], f'=IF({ok}=0,"",{N_("adv")}-{N_("fee")})', NUM2)
+    auto(ws, r, C['due'], f'=IF({ok}=0,"",{N_("base")}+{N_("bonus")}-{N_("left")}-{N_("sadv")}-{N_("ded")})', NUM2)
+    auto(ws, r, C['netw'], f'=IF({ok}=0,"",{N_("due")}-{N_("tax")})', NUM2)
+    auto(ws, r, C['wage'], f'=IF({ok}=0,"",{N_("base")}+{N_("bonus")}-{N_("ded")})', NUM2)
+    auto(ws, r, C['book'], f'=IF({gm}=0,"",-N(INDEX(工资月末欠款,{gm})))', NUM2)
+    nonnum = 'OR(' + ','.join(f'AND({tr(c(k))}<>"",NOT(ISNUMBER({c(k)})))'
+                               for k in ('adv', 'fee', 'sadv', 'n', 'bonus', 'ded', 'base', 'tax')) + ')'
+    auto(ws, r, C['tip'], codechain([
+        (f'AND({tr(c("month"))}<>"",NOT(ISNUMBER({c("month")})))', '工资月份要填日期（那个月任何一天都可以）'),
+        (f'NOT(ISNUMBER({c("month")}))', '没填工资月份'),
+        (f'{tr(c("drv"))}=""', '没填驾驶员'),
+        (f'{di}=0', '驾驶员不在【基础资料】④驾驶员'),
+        (f'{c("first")}=0', '同一个司机同一个月上面已经有一行（只认上面那一行）'),
+        (f'{gm}=0', '（月份在开账以前或开账 60 个月以后，不算）'),
+        (f'OR(AND({tr(st)}<>"",NOT(ISNUMBER({st}))),AND({tr(en)}<>"",NOT(ISNUMBER({en}))))', '起始、截止日期要填日期'),
+        (f'AND(ISNUMBER({st}),ISNUMBER({en}),N({st})>N({en}))', '起始日期比截止日期晚'),
+        (nonnum, '金额、趟数要填数字'),
+        (f'ABS(N({c("netw")})-N({c("book")}))>1', '注意：实发工资跟帐上还欠他的不一样（以前月份的工资、预支没对上，或单据没记全）'),
+    ], empty_if=f'{ok}=0'))
+    helper(ws, r, C['err'], err_flag(c('tip')), INT)
+
+
 def _gz(ws):
     C = GZc
-    last = table(ws, GZ_COLS, C, GZ_HIDDEN,
-                 '工资子表 · 哪个司机哪个月按「保底工资＋超出趟数补贴」算，或者要加减（奖励、扣款），就填一行（一个司机一个月一行）；'
-                 '没填的月份按【基础资料】④驾驶员的计薪方式（默认按趟：运费明细每一趟的司机工资加起来）',
-                 TAB_GREEN, 'D4',
-                 {'seq': 5, 'month': 11, 'drv': 9, 'method': 10, 'base': 10, 'quota': 9, 'extra': 9, 'adj': 11, 'adjnote': 18,
-                  'n': 7, 'amt': 11, 'tripw': 11, 'wage': 11, 'tax': 9, 'netw': 11, 'tip': 40},
-                 ['adj', 'wage', 'tax', 'netw'], GZ1)
-    gridc = lambda k: f"{q(GJ)}${GJc[k]}${GJ0}:${GJc[k]}${GJ1}"
+    last = table(ws, GZ_COLS, C, GZ_HIDDEN, GZ_TITLE, TAB_GREEN, 'D4', GZ_WIDTHS, GZ_TOTALS, GZ1)
+    ws.row_dimensions[1].height = 40
+    ws['A1'].alignment = A_WRAP
+    ws[f'{C["n"]}2'].number_format = INT
     for r in range(R0, GZ1 + 1):
-        c = lambda k: f'{C[k]}{r}'
-        ok = c('ok')
-        for k in GZ_INPUT:
-            if k not in GZ_CALC:
-                inp(ws, r, C[k], fmt=NUM2 if k == 'adj' else None)
-        ws.cell(r, CI(C['month'])).number_format = 'yyyy"年"m"月"'
-        di = c('drv_i')
-        calc_cell(ws, r, C['method'], f'=IF({di}=0,"",IF(INDEX(驾驶员计薪,{di})&""="","按趟",INDEX(驾驶员计薪,{di})&""))')
-        for k, nmx in (('base', '驾驶员保底'), ('quota', '驾驶员保底趟数'), ('extra', '驾驶员超趟补贴')):
-            calc_cell(ws, r, C[k], f'=IF({di}=0,"",IF(ISNUMBER(INDEX({nmx},{di})),INDEX({nmx},{di}),""))',
-                      INT if k == 'quota' else NUM2)
-        mu, mk = c('mu'), c('mk')
-        mo = f'(YEAR({mu})-YEAR(开账日))*12+MONTH({mu})-MONTH(开账日)'
-        prev = f'COUNTIF(${C["gk"]}${R0}:{C["gk"]}{r - 1},{c("gk")})' if r > R0 else '0'
-        f = {
-            'ok': f'=IF(OR(ISNUMBER({c("month")}),{tr(c("month"))}<>"",{tr(c("drv"))}<>""),1,0)',
-            'mu': f'=IF(ISNUMBER({c("month")}),DATE(YEAR({c("month")}),MONTH({c("month")}),1),"")',
-            'mk': f'=IF(ISNUMBER({mu}),YEAR({mu})*100+MONTH({mu}),0)',
-            'drv_i': f'=IF({ok}=0,0,{idx(c("drv"), "驾驶员")})',
-            'gk': f'=IF(AND({di}>0,{mk}>0),{di}*1000000+{mk},"")',
-            'first': f'=IF({c("gk")}="",0,IF({prev}=0,1,0))',
-            'gm': f'=IF({c("first")}=0,0,IF(AND({mo}>=0,{mo}<{NM}),({di}-1)*{NM}+{mo}+1,0))',
-        }
-        for k, v in f.items():
-            helper(ws, r, C[k], v, INT)
-        gm = c('gm')
-        auto(ws, r, C['seq'], f'=IF({ok}=0,"",ROW()-3)', INT)
-        for k in ('n', 'amt', 'tripw', 'wage', 'tax', 'netw'):
-            auto(ws, r, C[k], f'=IF({gm}=0,"",INDEX({gridc(k)},{gm}))', INT if k == 'n' else NUM2)
-        auto(ws, r, C['tip'], codechain([
-            (f'AND({tr(c("month"))}<>"",NOT(ISNUMBER({c("month")})))', '月份要填日期（那个月任何一天都可以）'),
-            (f'NOT(ISNUMBER({c("month")}))', '没填月份'),
-            (f'{tr(c("drv"))}=""', '没填驾驶员'),
-            (f'{di}=0', '驾驶员不在【基础资料】④驾驶员'),
-            (f'{c("first")}=0', '同一个司机同一个月上面已经有一行（只认上面那一行）'),
-            (f'{gm}=0', '（月份在开账以前或开账 60 个月以后，不算）'),
-            (f'AND({tr(c("method"))}<>"",NOT({inlist(c("method"), METHODS)}))', '计薪方式要选按趟或保底+超趟'),
-            (f'AND({tr(c("method"))}="保底+超趟",NOT(ISNUMBER({c("base")})))', '按保底+超趟算要填保底工资'),
-            (f'AND({tr(c("method"))}="保底+超趟",N({c("extra")})=0)', '注意：没填超出每趟补贴（超出的趟数不加钱）'),
-        ], empty_if=f'{ok}=0'))
-        helper(ws, r, C['err'], err_flag(c('tip')), INT)
+        gz_row(ws, r)
+    gz_finish(ws, last)
+
+
+def gz_finish(ws, last):
+    C = GZc
     dv(ws, '=L_驾驶员', f'{C["drv"]}{R0}:{C["drv"]}{GZ1}')
-    dv(ws, ','.join(METHODS), f'{C["method"]}{R0}:{C["method"]}{GZ1}')
     finish(ws, C, GZ_HIDDEN, GZ1, last)
 
 
 # ===================================================================== 工资计算（隐藏）
+GJ_TITLE = ('工资计算（自动，别改）：每个驾驶员 × 开账起 60 个工资月份一行（工资月份＝这个月①截止日的下一天到下个月截止日，空＝自然月）；'
+            '工资子表有那个月的就按工资子表，没有就按【基础资料】④驾驶员（按趟、保底+超趟）')
+
+
 def _gj(ws):
     C = GJc
-    ws['A1'] = '工资计算（自动，别改）：每个驾驶员 × 开账起 60 个月一行；工资子表有那个月的就按工资子表，没有就按【基础资料】④驾驶员'
+    ws['A1'] = GJ_TITLE
     ws['A1'].font = F_HELPER
     for k, h in GJ_COLS:
         head(ws, 3, C[k], h, helper=True)
     tax = f'ROUND(MAX(0,MAX(({{w}}-N(个税起征点))*{{0.03,0.1,0.2,0.25,0.3,0.35,0.45}}-{{0,210,1410,2660,4410,7160,15160}})),2)'
     nd = DR1 - DR0 + 1
+    ints = ('drv_i', 'm', 'mk', 'sub', 'mode', 'n', 's_n')
     for i in range(1, nd + 1):
         for j in range(NM):
             r = GJ0 + (i - 1) * NM + j
+            k_ = (i - 1) * NM + j + 1
             c = lambda k: f'{C[k]}{r}'
-            name, sub, n = c('name'), c('sub'), c('n')
-            pick = lambda k, nmx: f'IF({sub}>0,N(INDEX({gz(k)},{sub})),N(INDEX({nmx},{i})))'
-            mth = c('method')
-            w = c('wage')
+            name, sub, mode, n, w = c('name'), c('sub'), c('mode'), c('n'), c('wage')
+            per = lambda rng: f'{rng},">="&{c("start")},{rng},"<="&{c("end")}'
+            skip = f'OR({name}="",{c("start")}>N(最后记录日))'
+            m = lambda key: f'N(INDEX({gz(key)},{sub}))'
+            drvz = f'{zj("drv_i")},{i},{zj("typ")},{T_DRV}'
             f = {
                 'drv_i': i, 'm': j,
                 'mu': f'=DATE(YEAR(开账日),MONTH(开账日)+{j},1)',
                 'mk': f'=YEAR({c("mu")})*100+MONTH({c("mu")})',
                 'name': f'=INDEX(驾驶员,{i})&""',
+                'start': '=N(开账日)' if j == 0 else f'=DATE(YEAR({c("mu")}),MONTH({c("mu")}),N(工资截止日)+1)',
+                'end': f'=DATE(YEAR({c("mu")}),MONTH({c("mu")})+1,N(工资截止日))',
                 'sub': f'=IF({name}="",0,IFERROR(MATCH({i}*1000000+{c("mk")},工资子表键,0),0))',
-                'n': f'=IF({name}="",0,COUNTIFS({ys("drv_i")},{i},{ys("ym")},{c("mk")}))',
-                'tripw': f'=IF({n}=0,0,SUMIFS({ys("wage")},{ys("drv_i")},{i},{ys("ym")},{c("mk")}))',
-                'amt': f'=IF({n}=0,0,SUMIFS({ys("amt")},{ys("drv_i")},{i},{ys("ym")},{c("mk")}))',
-                'method': (f'=IF({name}="","",IF({sub}>0,INDEX({gz("method")},{sub})&"",'
-                           f'IF(INDEX(驾驶员计薪,{i})&""="","按趟",INDEX(驾驶员计薪,{i})&"")))'),
-                'base': '=' + pick('base', '驾驶员保底'),
-                'quota': '=' + pick('quota', '驾驶员保底趟数'),
-                'extra': '=' + pick('extra', '驾驶员超趟补贴'),
-                'adj': f'=IF({sub}>0,N(INDEX({gz("adj")},{sub})),0)',
-                'wage': (f'=IF({name}="",0,IF({mth}="保底+超趟",IF(OR({n}>0,{sub}>0),{c("base")}+MAX(0,{n}-{c("quota")})*{c("extra")},0),'
-                         f'{c("tripw")})+{c("adj")})'),
-                'tax': f'=IF({w}<=N(个税起征点),0,{tax.replace("{w}", w)})',
+                'mode': f'=IF({name}="",0,IF({sub}>0,1,IF(INDEX(驾驶员计薪,{i})&""="保底+超趟",2,3)))',
+                'label': f'=IF({mode}=0,"",CHOOSE({mode},"工资子表","保底+超趟","按趟"))',
+                'n': f'=IF({name}="",0,COUNTIF({ys("gm")},{k_}))',
+                'tripw': f'=IF({n}=0,0,SUMIF({ys("gm")},{k_},{ys("wage")}))',
+                'amt': f'=IF({n}=0,0,SUMIF({ys("gm")},{k_},{ys("amt")}))',
+                'adv': f'=IF({skip},0,-SUMIFS({zj("net")},{drvz},{zj("wg")},0,{per(zj("du"))}))',
+                'pay': f'=IF({skip},0,-SUMIFS({zj("net")},{drvz},{zj("wg")},1,{per(zj("du"))}))',
+                'fee': f'=IF({skip},0,SUMIFS({fy("reimb")},{fy("drv_i")},{i},{per(fy("du"))}))',
+                'base': f'=N(INDEX(驾驶员保底,{i}))',
+                'quota': f'=N(INDEX(驾驶员保底趟数,{i}))',
+                'extra': f'=N(INDEX(驾驶员超趟补贴,{i}))',
+                'wage': (f'=IF({mode}=1,{m("wage")},IF({mode}=2,IF({n}>0,{c("base")}+MAX(0,{n}-{c("quota")})*{c("extra")},0),'
+                         f'IF({mode}=3,{c("tripw")},0)))'),
+                'tax': f'=IF({mode}=1,{m("tax")},IF({w}<=N(个税起征点),0,{tax.replace("{w}", w)}))',
                 'netw': f'={w}-{c("tax")}',
-                'share': f'=IF({n}=0,0,IF({mth}="保底+超趟",{w}/{n},{c("adj")}/{n}))',
+                'b0': f'=IF({name}="",0,N(INDEX(驾驶员期初,{i})))' if j == 0 else f'={C["b1"]}{r - 1}',
+                'b1': f'={c("b0")}+{c("adv")}+{c("pay")}-{c("fee")}-{c("netw")}',
+                's_adv': f'=IF({mode}=1,{m("adv")},{c("adv")})',
+                's_fee': f'=IF({mode}=1,{m("fee")},{c("fee")})',
+                's_left': f'=IF({mode}=1,{m("left")},{c("adv")}-{c("fee")})',
+                's_sadv': f'=IF({mode}=1,{m("sadv")},{c("pay")}+{c("b0")})',
+                's_n': f'=IF({mode}=1,{m("n")},{n})',
+                's_tripw': f'=IF({mode}=3,{c("tripw")},0)',
+                's_bonus': f'=IF({mode}=1,{m("bonus")},IF(AND({mode}=2,{n}>0),MAX(0,{n}-{c("quota")})*{c("extra")},0))',
+                's_ded': f'=IF({mode}=1,{m("ded")},0)',
+                's_base': f'=IF({mode}=1,{m("base")},IF(AND({mode}=2,{n}>0),{c("base")},0))',
+                's_due': f'=IF({mode}=1,{m("due")},{w}-{c("s_left")}-{c("s_sadv")})',
+                's_netw': f'=IF({mode}=1,{m("netw")},{c("s_due")}-{c("tax")})',
+                'note': f'=IF({mode}=1,INDEX({gz("note")},{sub})&"","")',
+                'share': f'=IF({n}=0,0,IF({mode}=3,0,{w}/{n}))',
                 'nodrv': f'=IF({n}=0,{w},0)',
             }
             for k, v in f.items():
                 cell = ws.cell(r, CI(C[k]), v)
-                cell.number_format = DATE if k == 'mu' else ('0' if k in ('drv_i', 'm', 'mk', 'sub', 'n') else '0.00')
+                cell.number_format = DATE if k in ('mu', 'start', 'end') else ('0' if k in ints else '0.00')
 
 
 # ===================================================================== 基础资料
+JC_NOTE_OLD = '淡黄格手填、灰格自动。②公司：运费结算单的承运方用全称。③车辆：车牌号写法要跟运费明细一样；类型：自有车（算司机工资、单车利润）、外协车、公司用车（皮卡等）、装卸业务（不是车，例如电梯装卸搬运）。④驾驶员：计薪方式默认按趟（运费明细每一趟的工资）；按保底的填保底工资、保底含几趟、超出每趟补贴（个别月份不一样的在【工资子表】填）；欠款额度：司机欠公司（预支－报销－工资）超过额度显示红色「超过额度」，到几成显示「接近额度」（①设置）。⑤线路运价：运费明细的终点（起点）含关键词就用这一行的运价、运费重量、回扣单价、司机工资；客户空着＝所有客户；越下面的越优先（特定客户写在下面）；改价写一行新的、填起用日期。⑥往来单位：客户、修理厂等供应商、老板等其他；名称要跟各表写的一字不差。⑦资金账户：个人代付＝老板或别人自己付的（负数＝公司欠他）。⑧收支类别：类型决定资金台帐这一行怎么记，费用、其他收入要选利润表项目。'
+JC_NOTE = '淡黄格手填、灰格自动。①工资月份截止日：10 月工资算到 11 月几号就填几（例如 9：10 月工资＝10 月 10 日～11 月 9 日的趟次、预支、费用；空＝自然月）。②公司：运费结算单的承运方用全称。③车辆：车牌号写法要跟运费明细一样；类型：自有车（算司机工资、单车利润）、外协车、公司用车（皮卡等）、装卸业务（不是车，例如电梯装卸搬运）。④驾驶员：计薪方式默认按趟（运费明细每一趟的工资）；按保底的填保底工资、保底含几趟、超出每趟补贴；每个月的工资在【工资子表】一个司机一行（照 10 月工资表），填了的月份按工资子表，没填的按这里；欠款额度：司机欠公司（预支－报销－工资）超过额度显示红色「超过额度」，到几成显示「接近额度」（①设置）。⑤线路运价：运费明细的终点（起点）含关键词就用这一行的运价、运费重量、回扣单价、司机工资；客户空着＝所有客户；越下面的越优先（特定客户写在下面）；改价写一行新的、填起用日期。⑥往来单位：客户、修理厂等供应商、老板等其他；名称要跟各表写的一字不差。⑦资金账户：个人代付＝老板或别人自己付的（负数＝公司欠他）。⑧收支类别：类型决定资金台帐这一行怎么记，费用、其他收入要选利润表项目。'
+
+
 def _jc(ws):
     ws.sheet_properties.tabColor = TAB_GRAY
     last = LBc['tip']
     title(ws, '基础资料（设置、公司、车辆、驾驶员、线路运价、往来单位、资金账户、收支类别都在这里设，各表自动带）', last)
-    note(ws, '淡黄格手填、灰格自动。②公司：运费结算单的承运方用全称。③车辆：车牌号写法要跟运费明细一样；类型：自有车（算司机工资、单车利润）、'
-             '外协车、公司用车（皮卡等）、装卸业务（不是车，例如电梯装卸搬运）。④驾驶员：计薪方式默认按趟（运费明细每一趟的工资）；'
-             '按保底的填保底工资、保底含几趟、超出每趟补贴（个别月份不一样的在【工资子表】填）；欠款额度：司机欠公司（预支－报销－工资）'
-             '超过额度显示红色「超过额度」，到几成显示「接近额度」（①设置）。⑤线路运价：运费明细的终点（起点）含关键词就用这一行的运价、'
-             '运费重量、回扣单价、司机工资；客户空着＝所有客户；越下面的越优先（特定客户写在下面）；改价写一行新的、填起用日期。'
-             '⑥往来单位：客户、修理厂等供应商、老板等其他；名称要跟各表写的一字不差。⑦资金账户：个人代付＝老板或别人自己付的（负数＝公司欠他）。'
-             '⑧收支类别：类型决定资金台帐这一行怎么记，费用、其他收入要选利润表项目。',
-         last, height=80)
+    note(ws, JC_NOTE, last, height=80)
     ws.freeze_panes = 'A5'
     widths(ws, {'A': 30, 'B': 18, 'C': 2})
     for c, t in [('A', '①设置'), (GSc['name'], '②公司'), (CLc['plate'], '③车辆'), (DRc['name'], '④驾驶员（欠款预警）'),
@@ -659,12 +750,15 @@ def _jc(ws):
             c.number_format = '0%'
         if k == 'limit':
             c.number_format = NUM2
+        if k == 'cut':
+            c.number_format = '0'
+            cut_validation(ws)
         ws.row_dimensions[row].height = 30
     plain(ws, 12, 'A', '最后一趟的日期', wrap=True)
     auto(ws, 12, 'B', f'=IF(MAX({ys("du")})=0,"",MAX({ys("du")}))', DATE)
     plain(ws, 13, 'A', '最后记录的日期（三张表）', wrap=True)
     auto(ws, 13, 'B', f'=IF(MAX({ys("du")},{fy("du")},{zj("du")})=0,"",MAX({ys("du")},{fy("du")},{zj("du")}))', DATE)
-    auto(ws, 15, 'A', codechain([(f'NOT(ISNUMBER(B{SET["open"]}))', '①开账日期要填（工资、余额都从开账日算）')]))
+    auto(ws, 15, 'A', jc_tip())
     tip_rules(ws, 'A', 15, 15)
     # hidden list: 利润表项目
     for i, t in enumerate(PL):
@@ -680,6 +774,23 @@ def _jc(ws):
     party_lists(ws)
     _jc_accounts(ws)
     _jc_categories(ws)
+
+
+def jc_tip():
+    b = f'B{SET["cut"]}'
+    return codechain([(f'NOT(ISNUMBER(B{SET["open"]}))', '①开账日期要填（工资、余额都从开账日算）'),
+                      (f'AND({tr(b)}<>"",OR(NOT(ISNUMBER({b})),N({b})<0,N({b})>27,N({b})<>INT(N({b}))))',
+                       '①工资月份截止日要填 1～27 的整数（空＝当月月底）')])
+
+
+def cut_validation(ws):
+    d = DataValidation(type='whole', operator='between', formula1='0', formula2='27', allow_blank=True)
+    d.showErrorMessage = True
+    d.errorStyle = 'warning'
+    d.error = '工资月份截止日填 1～27（例如 9：10 月工资算到 11 月 9 日）；空着＝当月月底'
+    ws.add_data_validation(d)
+    d.add(f'B{SET["cut"]}')
+    return d
 
 
 def _dup(colref, r0, r1, a):

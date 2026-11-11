@@ -1,6 +1,7 @@
 """Build the report book (报表本): 首页, 运费结算单 (her format, 150 lines, the totals and signature block follow the last line),
 运费结算表 (per customer), 应付对账单 (repair shops and other suppliers), 月度汇总表, 单车月度汇总表 (per truck, the 锦程 trucks
-together when 首页 picks 锦程物流), 司机工资汇总 (按趟 or 保底+超趟, the driver's balance and warning), 月度利润表, 年度利润表.
+together when 首页 picks 锦程物流), 司机工资汇总 (the selected salary month in the columns of 工资子表, the driver's balance and
+warning), 司机工资年度汇总, 月度利润表, 年度利润表.
 ext=True reads the entry book through an external link ('[1]表名'!), ext=False reads local sheets (merged copy)."""
 from openpyxl.workbook.defined_name import DefinedName
 from openpyxl.worksheet.datavalidation import DataValidation
@@ -73,13 +74,28 @@ def money(ws, x, c, f, fm=NUM2, font=None):
     return cell
 
 
+def cn_int(n):
+    """人民币大写 of the integer n (1 ≤ n < 1E12), without TEXT(…,"[DBNum2][$-804]0"): WPS and Excel write that one digit at a
+    time (272788 → 贰柒贰柒捌捌, her 11-11 report book), only LibreOffice adds the units. Every digit gets its unit (a zero is a
+    space and loses its unit), TRIM merges the spaces, a space left before 亿／万 goes, the other spaces become 零:
+    10100 → 壹万零壹佰, 1000500 → 壹佰万零伍佰, 103600 → 壹拾万叁仟陆佰 (万位是 0、千位不是 0：不写零也可以).
+    Plain MID / SUBSTITUTE / TRIM, so Excel, WPS and LibreOffice give the same text."""
+    T = '" 壹贰叁肆伍陆柒捌玖"'
+    dig = lambda k: f'MID({T},INT(MOD({n},{10 ** (13 - k)})/{10 ** (12 - k)})+1,1)'
+    unit = {1: '"仟"', 2: '"佰"', 3: '"拾"', 4: f'IF({n}>=100000000,"亿","")', 5: '"仟"', 6: '"佰"', 7: '"拾"',
+            8: f'IF(MOD(INT({n}/10000),10000)>0,"万","")', 9: '"仟"', 10: '"佰"', 11: '"拾"'}
+    raw = '&'.join(dig(k) + ('&' + unit[k] if k in unit else '') for k in range(1, 13))
+    s1 = f'SUBSTITUTE(SUBSTITUTE(SUBSTITUTE({raw}," 仟"," ")," 佰"," ")," 拾"," ")'
+    return f'SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(TRIM({s1})," 亿","亿")," 万","万")," ","零")'
+
+
 def upper(x):
-    """人民币大写 of ABS(x): 捌万肆仟壹佰玖拾玖元伍角整"""
+    """人民币大写 of ABS(x): 捌万肆仟壹佰玖拾玖元伍角整 (角、分 are one digit: MID of the digit list)"""
     c = f'ROUND(ABS({x})*100,0)'
     yuan, jiao, fen = f'INT({c}/100)', f'INT(MOD({c},100)/10)', f'MOD({c},10)'
-    D = lambda v: f'TEXT({v},"[DBNum2][$-804]0")'
-    return (f'IF({c}=0,"零元整",IF({x}<0,"负","")&IF({yuan}>0,{D(yuan)}&"元","")&IF(MOD({c},100)=0,"整",IF({jiao}>0,{D(jiao)}&"角",'
-            f'IF({yuan}>0,"零",""))&IF({fen}>0,{D(fen)}&"分","整")))')
+    D = lambda v: f'MID("零壹贰叁肆伍陆柒捌玖",{v}+1,1)'
+    return (f'IF({c}=0,"零元整",IF({x}<0,"负","")&IF({yuan}>0,{cn_int(yuan)}&"元","")&IF(MOD({c},100)=0,"整",'
+            f'IF({jiao}>0,{D(jiao)}&"角",IF({yuan}>0,"零",""))&IF({fen}>0,{D(fen)}&"分","整")))')
 
 
 def listing_head(ws, last, title_f, note_text, line3, note_h=40):
@@ -390,8 +406,10 @@ def build_jsd(ws, r):
         ('结算收款', (f'=IF(结算车>0,0,SUMIFS({zj("net")},{zj("typ")},{T_RCV},{zj("ym")},">0",{zj("du")},">="&结算起,'
                       f'{zj("du")},"<="&结算止,{filt_z}))'), NUM2),
         ('结算欠款', '=结算期初+结算本期运费-结算收款', NUM2),
+        # 承运方 = the company of the first listed trip whose company is in ② (td_co 0 would make INDEX return the whole column)
         ('结算承运方', ('=IF(结算公司>0,INDEX(lb_cofull,结算公司),IF(结算行数=0,"",IFERROR(INDEX(lb_cofull,INDEX(td_co,'
-                        'MATCH(SMALL(td_sk,1),td_sk,0))),"")))'), None),
+                        'MATCH(_xlfn.MINIFS(td_sk,td_co,">0"),td_sk,0))),"")))'), None),
+        ('结算大写', '=' + upper(f'SUM($O$7:$O${6 + N_JSD + 11})'), None),
     ]
     hidden_names(ws, more, 'W', 'X')
     ws['B4'] = f'=IF(TRIM({S}$H$2&"")="","全部客户",TRIM({S}$H$2&""))'
@@ -433,7 +451,7 @@ def build_jsd(ws, r):
         cells = {
             'A': ch(E('date', T), '""', '"运费合计（大写）"', '"期初累计欠款"', '"上期开票金额"', f'"{SIGN_L}"', f'"{SIGN_D}"'),
             'B': f'=IF({K}=1,{E("plate", T)}&"","")',
-            'C': ch(f'{E("cus", T)}&""', '"合计（共"&结算行数&"条）"', upper(tot_j), '结算期初', '结算上期开票', '""', '""'),
+            'C': ch(f'{E("cus", T)}&""', '"合计（共"&结算行数&"条）"', '结算大写', '结算期初', '结算上期开票', '""', '""'),
             'D': ch(f'{E("src", T)}&""', '""', '""', '"本期收款金额"', '"本期开票金额"', '""', '""'),
             'E': f'=IF({K}=1,{E("dst", T)}&"","")',
             'F': ch(f'{E("goods", T)}&""', '""', '""', 'IF(结算车>0,"",结算收款)', '结算本期开票', f'"{SIGN_R}"', f'"{SIGN_D}"'),
@@ -514,6 +532,7 @@ def build_yfd(ws, r):
                       f'{fy("du")},"<"&应付起)+SUMIFS({zj("net")},{zj("sup_i")},应付单位,{zj("typ")},{T_PAY},{zj("ym")},">0",{zj("du")},"<"&应付起))'),
          NUM2),
         ('应付末行', '=5+应付行数+6', INT),
+        ('应付大写', '=' + upper('应付期初+SUM($M$6:$M$215)-SUM($N$6:$N$215)'), None),
     ]
     hidden_names(ws, nms, 'Y', 'Z')
     ws['A3'] = ('=IF(应付单位<=0,"单位不在【基础资料】⑥往来单位",INDEX(lb_pn,应付单位)&"：从"&TEXT(应付起,"yyyy-mm-dd")&"到"'
@@ -546,7 +565,7 @@ def build_yfd(ws, r):
               f'TRIM({ZJR("summ", T)}&IF({ZJR("note", T)}&""="",""," "&{ZJR("note", T)})))')
         cells = {
             'A': f'=CHOOSE({K}+1,"",IF({isf},{FYR("date", T)},{ZJR("date", T)}),"本期合计","期末未付","大写","我方（签章）：","日期：")',
-            'B': f'=CHOOSE({K}+1,"",{sm},"","",{upper("应付期初+SUM($M$6:$M$215)-SUM($N$6:$N$215)")},"","")',
+            'B': f'=CHOOSE({K}+1,"",{sm},"","",应付大写,"","")',
             'C': f'=IF({K}=1,IF({isf},{FYR("plate", T)},{ZJR("plate", T)})&"","")',
             'D': f'=IF({K}=1,IF({isf},{FYR("driver", T)},{ZJR("drv", T)})&"","")',
             'E': f'=CHOOSE({K}+1,"",IF($M{x}=0,"",$M{x}),SUM($M$6:$M$215),"","","对方（签章）：","日期：")',
@@ -697,104 +716,109 @@ def build_dc(ws, r):
 
 
 # ===================================================================================== 司机工资汇总
+GZ_NOTE = ('跟录入本【工资子表】一样的栏位：填了工资子表的司机照那一行（预支款、费用、预支工资…都是那一行的数）；没填的按④驾驶员算'
+           '（按趟＝这个工资月份每一趟的工资；保底+超趟＝保底＋超出趟数×补贴；预支工资含上个月底还没结清的，所以实发工资＝帐上还欠他的）。'
+           '剩余款项＝预支款－费用；应发工资＝保底工资＋按趟工资＋补贴工资－剩余款项－预支工资－扣款；实发工资＝应发工资－个税。'
+           '月末欠款＝截止日帐上司机欠公司（正）或公司欠司机（负），超过额度红色、接近额度橙色。全年 1～12 月的看【司机工资年度汇总】。')
+GZ_COLS_R = [('A', '序号', 5, INT, 'K', False), ('B', '驾驶员', 9, None, 'dname', False), ('C', '计薪方式', 9, None, 'd_label', False),
+             ('D', '预支款', 10, NUM2, 'd_s_adv', True), ('E', '费用', 10, NUM2, 'd_s_fee', True), ('F', '剩余款项', 10, NUM2, 'd_s_left', True),
+             ('G', '预支工资', 10, NUM2, 'd_s_sadv', True), ('H', '趟数', 6, INT, 'd_s_n', True), ('I', '按趟工资', 10, NUM2, 'd_s_tripw', True),
+             ('J', '补贴工资', 10, NUM2, 'd_s_bonus', True), ('K', '扣款', 9, NUM2, 'd_s_ded', True), ('L', '保底工资', 10, NUM2, 'd_s_base', True),
+             ('M', '应发工资', 11, NUM2, 'd_s_due', True), ('N', '个税', 8, NUM2, 'd_tax', True), ('O', '实发工资', 11, NUM2, 'd_s_netw', True),
+             ('P', '备注', 12, None, 'd_note', False), ('Q', '月末欠款（帐上，正＝欠公司）', 12, NUM2, 'd_b1', True),
+             ('R', '欠款额度', 10, NUM2, 'dlim', False), ('S', '预警', 9, None, 'dwarn', False)]
+
+
+def period_text():
+    return ('"工资月份："&期间&"（"&MONTH(工资起)&"月"&DAY(工资起)&"日～"&MONTH(工资止)&"月"&DAY(工资止)&"日"'
+            '&IF(YEAR(工资止)<>YEAR(工资起),"（"&YEAR(工资止)&"年）","")&"；在【首页】改）"')
+
+
 def build_gz(ws, r):
     last = 'S'
-    listing_head(ws, last, '=公司名&" · 司机工资汇总（"&期间&"）"',
-                 '工资：按趟＝运费明细这个月每一趟的司机工资加起来；保底+超趟＝保底工资＋超出保底趟数的趟数×每趟补贴（在【基础资料】④驾驶员或【工资子表】设）；'
-                 '再加【工资子表】的其他加减；个税按①设置的起征点估算。司机往来：月末欠款＝月初欠款＋预支（含发工资）－报销（司机费用里他垫付的）－实发工资，'
-                 '正数＝司机欠公司，负数＝公司欠司机；超过额度红色、接近额度橙色。司机不分公司。全年 1～12 月的看【司机工资年度汇总】。',
-                 '="月份："&期间&"（在【首页】改）"', note_h=52)
-    bao = lambda i: f'IF(INDEX(lb_d_method,{i})="保底+超趟",'
-    cols = [('A', '序号', 5, INT, 'K', False), ('B', '驾驶员', 9, None, 'dname', False),
-            ('C', '计薪方式', 9, None, lambda i: f'IF(INDEX(lb_d_method,{i})="","按趟",INDEX(lb_d_method,{i}))', False),
-            ('D', '趟数', 6, INT, 'd_n', True), ('E', '本月运费', 11, NUM2, 'd_amt', True), ('F', '按趟工资', 10, NUM2, 'd_tripw', True),
-            ('G', '保底工资', 9, NUM2, lambda i: f'{bao(i)}INDEX(lb_d_base,{i}),"")', False),
-            ('H', '超出趟数', 6, INT, lambda i: f'{bao(i)}MAX(0,INDEX(lb_d_n,{i})-INDEX(lb_d_quota,{i})),"")', False),
-            ('I', '超趟补贴', 9, NUM2, lambda i: f'{bao(i)}MAX(0,INDEX(lb_d_n,{i})-INDEX(lb_d_quota,{i}))*INDEX(lb_d_extra,{i}),"")', False),
-            ('J', '其他加减', 9, NUM2, 'd_adj', True), ('K', '应发工资', 11, NUM2, 'd_wage', True), ('L', '个税', 8, NUM2, 'd_tax', True),
-            ('M', '实发工资', 11, NUM2, 'd_netw', True), ('N', '月初欠款', 11, NUM2, 'db0', True), ('O', '本月预支（含发工资）', 11, NUM2, 'dadv', True),
-            ('P', '本月报销', 11, NUM2, 'dre', True), ('Q', '月末欠款（正＝欠公司）', 12, NUM2, 'db1', True), ('R', '欠款额度', 10, NUM2, 'dlim', False),
-            ('S', '预警', 9, None, 'dwarn', False)]
-    for c, h, w, fm, key, tot in cols:
+    listing_head(ws, last, '=公司名&" · 司机工资汇总（"&期间&"）"', GZ_NOTE, '=' + period_text(), note_h=56)
+    for c, h, w, fm, key, tot in GZ_COLS_R:
         head(ws, 5, c, h)
         ws.column_dimensions[c].width = w
     ws.row_dimensions[5].height = 44
     l0 = 7
-    l1 = list_rows(ws, cols, 'lb_dfc', 'lb_', l0, N_LIST_D, 'U', 6)
+    l1 = list_rows(ws, GZ_COLS_R, 'lb_dfc', 'lb_', l0, N_LIST_D, 'U', 6)
     ws.conditional_formatting.add(f'S{l0}:S{l1}', FormulaRule(formula=[f'$S{l0}="超过额度"'], fill=BAD_FILL, font=BAD_FONT))
     ws.conditional_formatting.add(f'S{l0}:S{l1}', FormulaRule(formula=[f'$S{l0}="接近额度"'], fill=FILL_REMIND, font=FONT_REMIND))
+    for x in range(l0, l1 + 1):
+        ws[f'O{x}'].font = F_TOTAL
     ws.freeze_panes = 'C7'
     landscape(ws)
-    ROWS['gz'] = dict(list0=l0, tot=6)
+    ROWS['gz'] = dict(list0=l0, tot=6, cols=[(c, key) for c, h, w, fm, key, tot in GZ_COLS_R])
 
 
 # ===================================================================================== 司机工资年度汇总
-GN_ITEMS = [('趟数', 'yn', INT), ('应发工资（含保底、超趟、加减）', 'yg', NUM2), ('个税', 'yt', NUM2), ('实发工资', 'dw', NUM2),
-            ('预支（含发工资）', 'ya', NUM2), ('报销（司机垫付的）', 'yr', NUM2), ('月末欠款（正＝欠公司）', 'yb', NUM2)]
-GN_BAL = 'yb'          # the balance row: 全年 shows the last month's balance, not a sum
+GN_ITEMS = [('预支款', 's_adv', NUM2), ('费用', 's_fee', NUM2), ('剩余款项', 's_left', NUM2), ('预支工资', 's_sadv', NUM2),
+            ('趟数', 's_n', INT), ('按趟工资', 's_tripw', NUM2), ('补贴工资', 's_bonus', NUM2), ('扣款', 's_ded', NUM2),
+            ('保底工资', 's_base', NUM2), ('应发工资', 's_due', NUM2), ('个税', 'tax', NUM2), ('实发工资', 's_netw', NUM2),
+            ('月末欠款（正＝欠公司）', 'b1', NUM2)]
+GN_BAL = 'b1'          # the balance row: 全年 shows the last month's balance, not a sum
+GN_BOLD = ('s_netw', 'b1')
+assert [k for _, k, _ in GN_ITEMS] == list(ledgerwl.GN_KEYS)
 
 
 def build_gn(ws, r):
-    """司机工资年度汇总: 选年 1～12 月 on one page — a 合计 block, then one block per driver (only drivers with numbers this year),
-    rows = 趟数、应发、个税、实发、预支、报销、月末欠款; months before 开账 or after the last record are blank."""
+    """司机工资年度汇总: 选年 1～12 salary months on one page — a 合计 block, then one block per driver (only drivers with numbers this
+    year), rows = the columns of 工资子表 and the month-end balance; months before 开账 or after the last record are blank."""
     last = 'O'
     nb = len(GN_ITEMS)
     title(ws, '=公司名&" · 司机工资年度汇总（"&选年&"年）"', last)
-    note(ws, '每个司机一块，1～12 月每个月的趟数、应发工资（按趟，或保底＋超趟，加上【工资子表】的其他加减）、个税、实发工资，'
-             '和司机往来：预支（含发工资）、报销（司机费用里他垫付的）、月末欠款（正数＝司机欠公司，负数＝公司欠司机）。口径跟【司机工资汇总】一样；'
-             '年份在【首页】改，开账以前、最后记录以后的月份空着；全年＝加起来（月末欠款是最后一个月的）。只列今年有数的司机。', last, height=44)
+    note(ws, '每个司机一块，1～12 月每个工资月份跟【司机工资汇总】一样的栏位：预支款、费用、剩余款项、预支工资、趟数、按趟工资、补贴工资、扣款、'
+             '保底工资、应发工资、个税、实发工资（填了录入本【工资子表】的照那一行，没填的按④驾驶员算），和月末欠款（帐上，正数＝司机欠公司，'
+             '负数＝公司欠司机）。年份在【首页】改，开账以前、最后记录以后的月份空着；全年＝加起来（月末欠款是最后一个月的）。只列今年有数的司机。',
+         last, height=44)
     c = ws['A3']
     c.value = '="年份："&选年&"年（在【首页】改）；列了"&MAX(lb_yfc)&"个司机"'
     c.font = F_SECTION
     heads(ws, 4, 'A', ['驾驶员', '项目'] + [f'{m}月' for m in range(1, 13)] + ['全年'], height=24)
-    widths(ws, {'A': 10, 'B': 24, **{CL(2 + m): 10 for m in range(1, 13)}, 'O': 12})
-    S = f"'{ws.title}'!"
+    widths(ws, {'A': 10, 'B': 22, **{CL(2 + m): 10 for m in range(1, 13)}, 'O': 12})
     hidden_names(ws, [('工资首月', '=IF(选年>YEAR(开账),1,IF(选年=YEAR(开账),MONTH(开账),13))', INT),
-                      ('工资末月', '=IF(选年<YEAR(参照日),12,IF(选年=YEAR(参照日),MONTH(参照日),0))', INT),
+                      ('工资末月', '=IF(选年<INT(参照工资月/100),12,IF(选年=INT(参照工资月/100),MOD(参照工资月,100),0))', INT),
                       ('工资年块数', '=MAX(lb_yfc)', INT)], 'U', 'V')
     out = lambda m: f'OR({m}<工资首月,{m}>工资末月)'
 
-    def block(x0, label_f, val):
-        """one block of nb rows from x0: label_f = formula of the name cell; val(key, m) = formula of a month's value"""
+    def block(x0, label_f):
         ws.merge_cells(f'A{x0}:A{x0 + nb - 1}')
         c = ws[f'A{x0}']
         c.value = label_f
         c.font, c.alignment = F_TOTAL, Alignment(horizontal='center', vertical='center', wrap_text=True)
         for j, (lab, key, fm) in enumerate(GN_ITEMS):
-            x = x0 + j
-            yield x, j, lab, key, fm
+            yield x0 + j, j, lab, key, fm
 
-    # 合计
     x0 = 5
-    for x, j, lab, key, fm in block(x0, '合计', None):
+    for x, j, lab, key, fm in block(x0, '合计'):
         total(ws, x, 'B', lab)
         for m in range(1, 13):
-            total(ws, x, CL(2 + m), f'=IF({out(m)},"",SUM(lb_{key}{m}))', fm)
+            total(ws, x, CL(2 + m), f'=IF({out(m)},"",SUM(lb_y_{key}{m}))', fm)
         if key == GN_BAL:
             total(ws, x, 'O', f'=IF(工资末月<工资首月,"",INDEX(C{x}:N{x},MIN(12,工资末月)))', fm)
         else:
             total(ws, x, 'O', f'=SUM(C{x}:N{x})', fm)
     for x in range(x0, x0 + nb):
         ws[f'A{x}'].fill, ws[f'A{x}'].border = FILL_TOTAL, BORDER
-    # one block per listed driver
     g0 = x0 + nb
     for k in range(1, N_LIST_D + 1):
         b0 = g0 + (k - 1) * nb
         i = f'$S${b0}'
         helper(ws, b0, 'S', f'=IFERROR(MATCH({k},lb_yfc,0),0)', INT)
-        for x, j, lab, key, fm in block(b0, f'=IF({i}=0,"",INDEX(lb_dname,{i}))', None):
+        for x, j, lab, key, fm in block(b0, f'=IF({i}=0,"",INDEX(lb_dname,{i}))'):
             helper(ws, x, 'T', k, INT)
             if j:
                 helper(ws, x, 'S', f'={i}', INT)
             nob(plain(ws, x, 'B', f'=IF({i}=0,"",{json_str(lab)})'))
             for m in range(1, 13):
-                nob(plain(ws, x, CL(2 + m), f'=IF(OR({i}=0,{out(m)}),"",INDEX(lb_{key}{m},{i}))', fm))
+                nob(plain(ws, x, CL(2 + m), f'=IF(OR({i}=0,{out(m)}),"",INDEX(lb_y_{key}{m},{i}))', fm))
             if key == GN_BAL:
                 f = f'=IF(OR({i}=0,工资末月<工资首月),"",INDEX(C{x}:N{x},MIN(12,工资末月)))'
             else:
                 f = f'=IF({i}=0,"",SUM(C{x}:N{x}))'
             nob(plain(ws, x, 'O', f, fm))
-            if key in ('dw', GN_BAL):
+            if key in GN_BOLD:
                 for cc in ['B'] + [CL(2 + m) for m in range(1, 14)]:
                     ws[f'{cc}{x}'].font = F_TOTAL
         ws[f'A{b0}'].font = F_TOTAL
