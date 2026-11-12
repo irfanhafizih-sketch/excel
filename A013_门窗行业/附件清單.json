@@ -1,0 +1,38 @@
+{
+  "date": "2026-11-13",
+  "project": "A013 門窗業",
+  "repositoryFolder": "A013_门窗行业",
+  "openingDate": "2025-11-01",
+  "dataPeriodEnd": "2026 年 11 月現有材料所涵蓋日期",
+  "fileCount": 4,
+  "files": [
+    {
+      "filename": "门窗厂_前期投入及财务模板需求整理.xlsx",
+      "role": "需求與投資資料（含手寫原圖）",
+      "path": "原版/2026-11-13/门窗厂_前期投入及财务模板需求整理.xlsx",
+      "bytes": 2131974,
+      "sha256": "3b44228ee6f211063c3ce0f77ab478c2490611d32753553186a197fd7c880018"
+    },
+    {
+      "filename": "200325_PDF转电子表格.xlsx",
+      "role": "紙本轉錄資料（含原頁對照）",
+      "path": "原版/2026-11-13/200325_PDF转电子表格.xlsx",
+      "bytes": 5680362,
+      "sha256": "db7003274f34661b71d4289851deec97ddb2dad8fbbce1deaff5cd7482a185a8"
+    },
+    {
+      "filename": "201621_PDF转电子表格.xlsx",
+      "role": "紙本轉錄資料（含原頁對照）",
+      "path": "原版/2026-11-13/201621_PDF转电子表格.xlsx",
+      "bytes": 12996920,
+      "sha256": "34175dbcffd556aa26b15317533e1a3e077f57aa8ca3bff3af3411940e85fc97"
+    },
+    {
+      "filename": "202020_PDF转电子表格.xlsx",
+      "role": "紙本轉錄資料（含原頁對照）",
+      "path": "原版/2026-11-13/202020_PDF转电子表格.xlsx",
+      "bytes": 2064645,
+      "sha256": "9c8bfd431a7dfa2bbb3b27611b703238a3824128c307376f7be983d79161a3c3"
+    }
+  ]
+}
