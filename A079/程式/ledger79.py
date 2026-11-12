@@ -76,58 +76,72 @@ def build_qd(ws, r):
 
 
 # ===================================================================================== 库存底稿
+KDL = dict(st='A', m='B', store='C', ym='D', pur='E', din='F', dout='G', loss='H', py='I', kc='J', miss='K', lq='L', net='M', self='N',
+           reg='O', reg_amt='P', est='Q', end='R', cogs='S', last='T', base='U', p_net='V', p_sales='W', pre_net='X', pre_cogs='Y')
+KD_HEAD = ['店序', '月', '门店', '年月', '进货', '调入', '调出', '损耗', '盘盈盘亏', '库存调整', '其中漏录', '领用', '净流入', '自营销售', '有登记',
+           '登记库存', '预估成本', '月末库存', '销售成本', '上次登记', '基数', '期间净流入', '期间自营销售', '年前净流入', '年前销售成本']
+
+
 def kd_row(k, m):
     return D0 + (k - 1) * 13 + m
 
 
 def build_kd(ws, r):
-    jh, db, bs, kc, sk, ly, yk = r.jh, r.db, r.bs, r.kc, r.sk, r.ly, r.yk
-    ws['A1'] = '库存底稿（隐藏）：每家店每个月的进销存（自营商品，成本）；第 0 月＝年初'
-    heads(ws, 5, 'A', ['店序', '月', '门店', '年月', '进货', '调入', '调出', '报损', '库存调整', '其中漏录', '净流入', '自营销售', '有登记',
-                       '登记库存', '预估成本', '月末库存', '销售成本', '上次登记', '基数', '期间净流入', '期间自营销售', '年前净流入', '年前销售成本'])
+    jh, db, bs, kc, sk, ly, yk, py, lq = r.jh, r.db, r.bs, r.kc, r.sk, r.ly, r.yk, r.py, r.lq
+    K = KDL
+    ws['A1'] = ('库存底稿（隐藏）：每家店每个月的进销存（自营商品，成本）；第 0 月＝年初。净流入＝进货＋调入－调出－损耗＋盘盈盘亏＋库存调整－领用')
+    heads(ws, 5, 'A', KD_HEAD)
     for k in range(1, N_ST + 1):
         margin = r.at(JC, f'${STc["margin"]}${ST0 + k - 1}')
         inv0 = r.at(JC, f'${STc["inv0"]}${ST0 + k - 1}')
         for m in range(0, 13):
             rr = kd_row(k, m)
-            helper(ws, rr, 'A', k)
-            helper(ws, rr, 'B', m)
-            helper(ws, rr, 'C', f'={st(k)}')
-            helper(ws, rr, 'D', 0 if m == 0 else f'=选年*100+{m}', INT)
+            c = lambda key: f'${K[key]}{rr}'
+            helper(ws, rr, K['st'], k)
+            helper(ws, rr, K['m'], m)
+            helper(ws, rr, K['store'], f'={st(k)}')
+            helper(ws, rr, K['ym'], 0 if m == 0 else f'=选年*100+{m}', INT)
+            S = c('store')
             if m == 0:
-                lo, hi = f'">"&$R{rr}', 'c_lty'
+                lo, hi = f'">"&{c("last")}', 'c_lty'
 
                 def flows(lo):
                     y = lambda rng: (f'{rng},{lo},{rng},{hi}' if lo else f'{rng},{hi}')
                     return (f'SUMIFS({jh("a" + str(k))},{y(jh("ym"))})'
-                            f'+SUMIFS({db("val")},{db("in_u")},$C{rr},{y(db("ym"))},{db("use")},1)'
-                            f'-SUMIFS({db("val")},{db("out_u")},$C{rr},{y(db("ym"))},{db("use")},1)'
-                            f'-SUMIFS({bs("val")},{bs("st_u")},$C{rr},{y(bs("ym"))},{bs("use")},1)'
-                            f'+SUMIFS({kc("delta")},{kc("store")},$C{rr},{y(kc("ym"))})')
-                helper(ws, rr, 'R', f'=SUMPRODUCT(MAX(({yk("store")}=$C{rr})*({yk("dup")}=0)*({yk("ym")}<年初月)*({yk("ym")}>=开账月)*{yk("ym")}))', INT)
-                helper(ws, rr, 'S', f'=IF($R{rr}>0,SUMIFS({yk("amt")},{yk("store")},$C{rr},{yk("ym")},$R{rr},{yk("dup")},0),N({inv0}))', MONEY)
-                helper(ws, rr, 'T', '=' + flows(lo), MONEY)
-                helper(ws, rr, 'U', f'=SUMIFS({sk("rev")},{sk("store")},$C{rr},{sk("ym")},{lo},{sk("ym")},{hi})'
-                                    f'-SUMIFS({ly("sales")},{ly("store")},$C{rr},{ly("ym")},{lo},{ly("ym")},{hi})', MONEY)
-                helper(ws, rr, 'P', f'=$S{rr}+IF(ISNUMBER({margin}),$T{rr}-$U{rr}*(1-{margin}),0)', MONEY)
-                helper(ws, rr, 'V', '=' + flows(None), MONEY)
-                helper(ws, rr, 'W', f'=N({inv0})+$V{rr}-$P{rr}', MONEY)
-                helper(ws, rr, 'Q', 0, MONEY)
+                            f'+SUMIFS({db("val")},{db("in_u")},{S},{y(db("ym"))},{db("use")},1)'
+                            f'-SUMIFS({db("val")},{db("out_u")},{S},{y(db("ym"))},{db("use")},1)'
+                            f'-SUMIFS({bs("val")},{bs("st_u")},{S},{y(bs("ym"))},{bs("use")},1)'
+                            f'+SUMIFS({py("val")},{py("st_u")},{S},{y(py("ym"))},{py("use")},1)'
+                            f'+SUMIFS({kc("delta")},{kc("store")},{S},{y(kc("ym"))})'
+                            f'-SUMIFS({lq("val")},{lq("st_u")},{S},{y(lq("ym"))},{lq("use")},1)')
+                helper(ws, rr, K['last'], f'=SUMPRODUCT(MAX(({yk("store")}={S})*({yk("dup")}=0)*({yk("ym")}<年初月)*({yk("ym")}>=开账月)*{yk("ym")}))', INT)
+                helper(ws, rr, K['base'], f'=IF({c("last")}>0,SUMIFS({yk("amt")},{yk("store")},{S},{yk("ym")},{c("last")},{yk("dup")},0),N({inv0}))', MONEY)
+                helper(ws, rr, K['p_net'], '=' + flows(lo), MONEY)
+                helper(ws, rr, K['p_sales'], f'=SUMIFS({sk("rev")},{sk("store")},{S},{sk("ym")},{lo},{sk("ym")},{hi})'
+                                             f'-SUMIFS({ly("sales")},{ly("store")},{S},{ly("ym")},{lo},{ly("ym")},{hi})', MONEY)
+                helper(ws, rr, K['end'], f'={c("base")}+IF(ISNUMBER({margin}),{c("p_net")}-{c("p_sales")}*(1-{margin}),0)', MONEY)
+                helper(ws, rr, K['pre_net'], '=' + flows(None), MONEY)
+                helper(ws, rr, K['pre_cogs'], f'=N({inv0})+{c("pre_net")}-{c("end")}', MONEY)
+                helper(ws, rr, K['cogs'], 0, MONEY)
                 continue
             g = lambda body: f'=IF({m}>选月,0,{body})'
-            helper(ws, rr, 'E', g(f'SUMIFS({jh("a" + str(k))},{jh("ym")},$D{rr})'), MONEY)
-            helper(ws, rr, 'F', g(f'SUMIFS({db("val")},{db("in_u")},$C{rr},{db("ym")},$D{rr},{db("use")},1)'), MONEY)
-            helper(ws, rr, 'G', g(f'SUMIFS({db("val")},{db("out_u")},$C{rr},{db("ym")},$D{rr},{db("use")},1)'), MONEY)
-            helper(ws, rr, 'H', g(f'SUMIFS({bs("val")},{bs("st_u")},$C{rr},{bs("ym")},$D{rr},{bs("use")},1)'), MONEY)
-            helper(ws, rr, 'I', g(f'SUMIFS({kc("delta")},{kc("store")},$C{rr},{kc("ym")},$D{rr})'), MONEY)
-            helper(ws, rr, 'J', g(f'SUMIFS({kc("delta")},{kc("store")},$C{rr},{kc("kind")},"漏录进货",{kc("ym")},$D{rr})'), MONEY)
-            helper(ws, rr, 'K', f'=$E{rr}+$F{rr}-$G{rr}-$H{rr}+$I{rr}', MONEY)
-            helper(ws, rr, 'L', g(f'SUMIFS({sk("rev")},{sk("store")},$C{rr},{sk("ym")},$D{rr})-SUMIFS({ly("sales")},{ly("store")},$C{rr},{ly("ym")},$D{rr})'), MONEY)
-            helper(ws, rr, 'M', g(f'IF(AND($D{rr}>=开账月,COUNTIFS({yk("store")},$C{rr},{yk("ym")},$D{rr},{yk("dup")},0)>0),1,0)'), INT)
-            helper(ws, rr, 'N', f'=IF($M{rr}=1,SUMIFS({yk("amt")},{yk("store")},$C{rr},{yk("ym")},$D{rr},{yk("dup")},0),0)', MONEY)
-            helper(ws, rr, 'O', f'=IF(ISNUMBER({margin}),$L{rr}*(1-{margin}),$K{rr})', MONEY)
-            helper(ws, rr, 'P', f'=IF({m}>选月,$P{rr - 1},IF($M{rr}=1,$N{rr},$P{rr - 1}+$K{rr}-$O{rr}))', MONEY)
-            helper(ws, rr, 'Q', f'=IF({m}>选月,0,$P{rr - 1}+$K{rr}-$P{rr})', MONEY)
+            ym = c('ym')
+            helper(ws, rr, K['pur'], g(f'SUMIFS({jh("a" + str(k))},{jh("ym")},{ym})'), MONEY)
+            helper(ws, rr, K['din'], g(f'SUMIFS({db("val")},{db("in_u")},{S},{db("ym")},{ym},{db("use")},1)'), MONEY)
+            helper(ws, rr, K['dout'], g(f'SUMIFS({db("val")},{db("out_u")},{S},{db("ym")},{ym},{db("use")},1)'), MONEY)
+            helper(ws, rr, K['loss'], g(f'SUMIFS({bs("val")},{bs("st_u")},{S},{bs("ym")},{ym},{bs("use")},1)'), MONEY)
+            helper(ws, rr, K['py'], g(f'SUMIFS({py("val")},{py("st_u")},{S},{py("ym")},{ym},{py("use")},1)'), MONEY)
+            helper(ws, rr, K['kc'], g(f'SUMIFS({kc("delta")},{kc("store")},{S},{kc("ym")},{ym})'), MONEY)
+            helper(ws, rr, K['miss'], g(f'SUMIFS({kc("delta")},{kc("store")},{S},{kc("kind")},"{KT_MISSED}",{kc("ym")},{ym})'), MONEY)
+            helper(ws, rr, K['lq'], g(f'SUMIFS({lq("val")},{lq("st_u")},{S},{lq("ym")},{ym},{lq("use")},1)'), MONEY)
+            helper(ws, rr, K['net'], f'={c("pur")}+{c("din")}-{c("dout")}-{c("loss")}+{c("py")}+{c("kc")}-{c("lq")}', MONEY)
+            helper(ws, rr, K['self'], g(f'SUMIFS({sk("rev")},{sk("store")},{S},{sk("ym")},{ym})-SUMIFS({ly("sales")},{ly("store")},{S},{ly("ym")},{ym})'), MONEY)
+            helper(ws, rr, K['reg'], g(f'IF(AND({ym}>=开账月,COUNTIFS({yk("store")},{S},{yk("ym")},{ym},{yk("dup")},0)>0),1,0)'), INT)
+            helper(ws, rr, K['reg_amt'], f'=IF({c("reg")}=1,SUMIFS({yk("amt")},{yk("store")},{S},{yk("ym")},{ym},{yk("dup")},0),0)', MONEY)
+            helper(ws, rr, K['est'], f'=IF(ISNUMBER({margin}),{c("self")}*(1-{margin}),{c("net")})', MONEY)
+            prev = f'${K["end"]}{rr - 1}'
+            helper(ws, rr, K['end'], f'=IF({m}>选月,{prev},IF({c("reg")}=1,{c("reg_amt")},{prev}+{c("net")}-{c("est")}))', MONEY)
+            helper(ws, rr, K['cogs'], f'=IF({m}>选月,0,{prev}+{c("net")}-{c("end")})', MONEY)
 
 
 # ===================================================================================== 资产底稿
@@ -356,7 +370,7 @@ def md_col(k, m):
 
 
 def build_md(ws, r):
-    zj, sk, ly, dz, kc, bs, gz, lb = r.zj, r.sk, r.ly, r.dz, r.kc, r.bs, r.gz, r.lb
+    zj, sk, ly, dz, kc, bs, gz, lb, py, lq = r.zj, r.sk, r.ly, r.dz, r.kc, r.bs, r.gz, r.lb, r.py, r.lq
     a = ADc.nm
     MDc.clear()
     ws['A1'] = '月度底稿（隐藏）：利润表每一行、每家店、首页年份的每个月（月份以后为 0），最后三栏是年前累计（开账到上年末）'
@@ -380,14 +394,16 @@ def build_md(ws, r):
     add('ly_net', '减：联营结算款（净额法）', lambda k, m: f'IF(联营总额=1,0,{ref("ly_ret", k, m)})')
     add('oth_biz', '供应商费用收入（新品、堆头、节庆等）', lambda k, m: f'SUMIFS({dz("other")},{dz("store")},{S(k)},{dz("ym")},{ymcrit(m)})')
     add('rev', '营业收入合计', lambda k, m: f'{ref("pos", k, m)}-{ref("ly_net", k, m)}+{ref("oth_biz", k, m)}')
-    add('cogs', '普通商品销售成本', lambda k, m: (f"'{KD}'!$W${kd_row(k, 0)}" if m == 'pre' else f"'{KD}'!$Q${kd_row(k, m)}"))
+    add('cogs', '普通商品销售成本', lambda k, m: (f"'{KD}'!${KDL['pre_cogs']}${kd_row(k, 0)}" if m == 'pre' else f"'{KD}'!${KDL['cogs']}${kd_row(k, m)}"))
     add('ly_cost', '联营商品结算成本（总额法）', lambda k, m: f'IF(联营总额=1,{ref("ly_ret", k, m)},0)')
     add('rebate', '减：供应商返利、负毛利冲平', lambda k, m: f'SUMIFS({dz("cost")},{dz("store")},{S(k)},{dz("ym")},{ymcrit(m)})')
     add('cost', '营业成本合计', lambda k, m: f'{ref("cogs", k, m)}+{ref("ly_cost", k, m)}-{ref("rebate", k, m)}')
     add('gross', '营业毛利', lambda k, m: f'{ref("rev", k, m)}-{ref("cost", k, m)}')
-    add('loss', '商品报损', lambda k, m: f'SUMIFS({bs("val")},{bs("st_u")},{S(k)},{bs("ym")},{ymcrit(m)},{bs("use")},1)')
-    add('count', '盘亏（盘盈为负）及库存调整', lambda k, m: f'-(SUMIFS({kc("delta")},{kc("store")},{S(k)},{kc("ym")},{ymcrit(m)})'
-                                               f'-SUMIFS({kc("delta")},{kc("store")},{S(k)},{kc("kind")},"漏录进货",{kc("ym")},{ymcrit(m)}))')
+    add('loss', '商品报损（损耗）', lambda k, m: f'SUMIFS({bs("val")},{bs("st_u")},{S(k)},{bs("ym")},{ymcrit(m)},{bs("use")},1)')
+    add('count', '盘亏（盘盈为负）及库存调整', lambda k, m: f'-(SUMIFS({py("val")},{py("st_u")},{S(k)},{py("ym")},{ymcrit(m)},{py("use")},1)'
+                                               f'+SUMIFS({kc("delta")},{kc("store")},{S(k)},{kc("ym")},{ymcrit(m)})'
+                                               f'-SUMIFS({kc("delta")},{kc("store")},{S(k)},{kc("kind")},"{KT_MISSED}",{kc("ym")},{ymcrit(m)}))')
+    add('use', '商品领用（领用出库的成本）', lambda k, m: f'SUMIFS({lq("val")},{lq("st_u")},{S(k)},{lq("ym")},{ymcrit(m)},{lq("use")},1)')
     add('disc', '销售折扣（积分抵扣等）', lambda k, m: (f'SUMPRODUCT((qd_mode="记费用")*{qd_rng(k, 12)})' if m == 'pre'
                                                  else f'SUMPRODUCT((qd_mode="记费用")*{qd_rng(k, m - 1)})'))
     for i, key in enumerate(EXPK, 1):
@@ -401,7 +417,7 @@ def build_md(ws, r):
                                         else ad_dep(k, f'(选年*12+{m - 1})', 1)))
     add('amort', '长期待摊费用摊销', lambda k, m: (f'SUMPRODUCT(({a("kind")}=2)*{a("act")}*{a("p" + str(k))}*({a("cumA")}-{a("base")}))' if m == 'pre'
                                            else ad_dep(k, f'(选年*12+{m - 1})', 2)))
-    add('opex', '费用合计', lambda k, m: '+'.join(ref(x, k, m) for x in ['loss', 'count', 'disc'] + EXPK + ['exp_x', 'fee']) +
+    add('opex', '费用合计', lambda k, m: '+'.join(ref(x, k, m) for x in ['loss', 'count', 'use', 'disc'] + EXPK + ['exp_x', 'fee']) +
         f'-{ref("cut", k, m)}+{ref("dep", k, m)}+{ref("amort", k, m)}')
     add('op', '经营利润', lambda k, m: f'{ref("gross", k, m)}-{ref("opex", k, m)}')
     for i, key in enumerate(INCK, 1):

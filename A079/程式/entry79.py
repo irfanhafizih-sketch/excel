@@ -82,7 +82,7 @@ def build_entry():
     wb.remove(wb.active)
     s = {n: wb.create_sheet(n) for n in ENTRY_SHEETS}
     _jc(s[JC]); _hs(s[HS]); _lb(s[LB]); _wl(s[WL]); _qw(s[QW]); _qc(s[QC]); _zj(s[ZJ]); _sk(s[SK]); _jh(s[JH]); _ly(s[LY])
-    _dz(s[DZ]); _db(s[DB]); _bs(s[BS]); _kc(s[KC]); _yk(s[YK]); _gz(s[GZ]); _gd(s[GD]); _tx(s[TX])
+    _dz(s[DZ]); _db(s[DB]); _py(s[PY]); _bs(s[BS]); _kc(s[KC]); _lq(s[LQ]); _yk(s[YK]); _gz(s[GZ]); _gd(s[GD]); _tx(s[TX])
     m = s[MSG]
     m.sheet_state = 'hidden'
     m['A1'] = '问题提示的文字（公式算出编号，再到这里取字；别改顺序）'
@@ -104,6 +104,8 @@ def build_entry():
     names['渠道'] = rng(HS, CHc['name'], CH0, ch1)
     names['渠道方式'] = rng(HS, CHc['mode'], CH0, ch1)
     names['扣款方式'] = rng(HS, DEDc['mode'], DED0, DED0 + len(DED_ITEMS) - 1)
+    names['调整类型'] = rng(HS, KTc['name'], KT0, KT1)
+    names['调整方向'] = rng(HS, KTc['dir'], KT0, KT1)
     names['类别'] = rng(LB, 'A', R0, LB1)
     names['类别类型'] = rng(LB, LBc['typ_u'], R0, LB1)
     for i in range(N_ST):
@@ -202,12 +204,14 @@ def _jc(ws):
 # ===================================================================== 核算设置
 def _hs(ws):
     ws.sheet_properties.tabColor = TAB_GRAY
-    title(ws, f'{CO} 核算设置（收银渠道怎么记、供应商扣款怎么记）', 'L')
+    title(ws, f'{CO} 核算设置（收银渠道怎么记、供应商扣款怎么记、库存调整类型怎么记）', 'P')
     note(ws, '结算渠道：收银汇总里的付款方式归到 13 个渠道（右边灰字是包含的栏）。处理方式：到账＝钱以后会进账户（资金流水记「收银到账」时选这个渠道，没到的算待到账营业款）；'
              '冲预收＝用储值卡、零钱包、购物券付的（冲减以前收的钱）；记费用＝积分抵扣；记应收＝赊账。'
-             '扣款项目：供应商对账表每一栏扣款怎么记：冲减成本（返利、负毛利冲平）、其他业务收入（新品、堆头、节庆等费用）、冲减费用（联营承担的水电）、其他收入、质保金（以后要退，记其他应付）。', 'L', height=72)
+             '扣款项目：供应商对账表每一栏扣款怎么记：冲减成本（返利、负毛利冲平）、其他业务收入（新品、堆头、节庆等费用）、冲减费用（联营承担的水电）、其他收入、质保金（以后要退，记其他应付）。'
+             '库存调整类型：系统导出的库存调整「类型」怎么记：增加＝库存加（不管导出的金额正负）、减少＝库存减、按正负＝照导出的金额（正数加、负数减）；表里没有的类型按正负算。''「漏录进货」是特别的：库存增加、应付增加（库存调整右边要填供应商）。', 'P', height=84)
     ws.freeze_panes = 'A5'
-    widths(ws, {'A': 11, 'B': 9, 'C': 14, 'D': 8, 'E': 44, 'F': 40, 'G': 2, 'H': 14, 'I': 13, 'J': 36, 'K': 2, 'L': 12})
+    widths(ws, {'A': 11, 'B': 9, 'C': 14, 'D': 8, 'E': 44, 'F': 40, 'G': 2, 'H': 14, 'I': 13, 'J': 36, 'K': 2, 'L': 12, 'M': 2,
+                KTc['name']: 18, KTc['dir']: 9, KTc['note']: 48})
     section(ws, 3, '结算渠道', 'A')
     section(ws, 3, '供应商扣款项目', 'H')
     heads(ws, 4, 'A', ['渠道', '处理方式', '通常到账账户', '费率', '包含收银汇总的栏', '说明'])
@@ -229,7 +233,17 @@ def _hs(ws):
         inp(ws, r, 'I', DED_MODE[name])
         inp(ws, r, 'J', DED_NOTES.get(name))
     dv_list(ws, ','.join(DED_MODES), f'I{DED0}:I{DED0 + len(DED_ITEMS) - 1}')
+    section(ws, 3, '库存调整类型', KTc['name'])
+    heads(ws, 4, KTc['name'], ['类型（导出写的）', '怎么记', '说明'])
+    for i in range(KT1 - KT0 + 1):
+        r = KT0 + i
+        t = KT_PRESET[i] if i < len(KT_PRESET) else (None, None, None)
+        inp(ws, r, KTc['name'], t[0])
+        inp(ws, r, KTc['dir'], t[1])
+        inp(ws, r, KTc['note'], t[2])
+    dv_list(ws, ','.join(KT_DIRS), f"{KTc['dir']}{KT0}:{KTc['dir']}{KT1}")
     head(ws, 4, STLc, '门店下拉', helper=True)
+    ws.column_dimensions[STLc].hidden = True
     for i in range(N_ST):
         helper(ws, STL0 + i, STLc, f"={q(JC)}${STc['name']}${ST0 + i}&\"\"")
     helper(ws, STL0 + N_ST, STLc, PUB)
@@ -743,105 +757,297 @@ def _dz(ws):
     ws.auto_filter.ref = f'A4:{A["tip"]}{DZ1}'
 
 
-# ===================================================================== 店间调拨、商品报损
-def _db(ws):
+# ===================================================================== 系统导出贴上的表：店间调拨、盘盈盘亏、商品损耗、库存调整、商品领用
+MISS_L = CL(PASTE_MISS)
+
+
+def store_name(x):
+    """门店 from what an export writes: 门店名称, 系统店名 or 系统店号 ("" when none fits)"""
+    return (f'IF({x}="","",IF(ISNUMBER(MATCH({x},门店,0)),{x},IFERROR(INDEX(门店,MATCH({x},门店系统名,0))&"",'
+            f'IFERROR(INDEX(门店,MATCH({x},门店号,0))&"",""))))')
+
+
+def dval(x):
+    """a date cell (time of day cut off) or text like 2026-10-31 / 2026/10/31"""
+    return f'IF(ISNUMBER({x}),INT({x}),IFERROR(DATE(LEFT({x}&"",4),MID({x}&"",6,2),MID({x}&"",9,2)),""))'
+
+
+class Paste:
+    """a system export pasted at A4 (A..T), batch after batch; every row is read with the header row of its batch
+    (header table on the right, hidden: the row of the k-th header and the column of every field in it)"""
+    def __init__(self, ws, C, H, fields, anchors, r1):
+        self.ws, self.C, self.H, self.fields, self.anchors, self.r1 = ws, C, H, fields, anchors, r1
+
+    def g(self, k, r):
+        return f'${self.C[k]}{r}'
+
+    def row(self, r):
+        return f'$A{r}:${PASTE_LAST}{r}'
+
+    def pos(self, key, r):
+        h = self.H[key]
+        return f'INDEX(${h}${R0}:${h}${R0 + N_HDR - 1},MAX(1,MIN({self.g("hk", r)},{N_HDR})))'
+
+    def v(self, key, r):
+        return f'INDEX($A{r}:${MISS_L}{r},1,{self.pos(key, r)})'
+
+    def t(self, key, r):
+        return f'TRIM({self.v(key, r)}&"")'
+
+    def n(self, key, r):
+        return num(self.v(key, r))
+
+    def has(self, key, r):
+        """the header of this batch has the field"""
+        return f'({self.pos(key, r)}<>{PASTE_MISS})'
+
+    def base(self, r):
+        a, b = self.anchors
+        cnt = lambda words: '+'.join(f'COUNTIF({self.row(r)},"{w}")' for w in words)
+        g = lambda k: self.g(k, r)
+        return {'is_hdr': f'=IF(AND(({cnt(a)})>0,({cnt(b)})>0),1,0)',
+                'hk': f'={g("is_hdr")}' if r == R0 else f'=${self.C["hk"]}{r - 1}+{g("is_hdr")}',
+                'tot': f'=IF(OR({g("is_hdr")}=1,{g("hk")}=0),0,IF(({cnt(TOT_WORDS)})>0,1,0))'}
+
+    def data(self, r):
+        g = lambda k: self.g(k, r)
+        return f'AND({g("is_hdr")}=0,{g("hk")}>0,{g("hk")}<={N_HDR},{g("tot")}=0)'
+
+    def first(self, r):
+        """the first row with this key is in this row's batch: an export (or a 单号) pasted again is left out; no key = always"""
+        C, g = self.C, lambda k: self.g(k, r)
+        return (f'IF({g("key")}="",TRUE,INDEX(${C["hk"]}${R0}:${C["hk"]}${self.r1},'
+                f'MATCH({g("key")},${C["key"]}${R0}:${C["key"]}${self.r1},0))={g("hk")})')
+
+    def head_tips(self, r):
+        g = lambda k: self.g(k, r)
+        return [(f'{g("is_hdr")}=1', '（表头）'),
+                (f'{g("hk")}=0', '（表头以前的行：标题等，不算）'),
+                (f'{g("hk")}>{N_HDR}', f'贴了超过 {N_HDR} 次，这行不算：请换一本新的录入本'),
+                (f'{g("tot")}=1', '（合计、小计行，不算）')]
+
+    def header_table(self):
+        ws, H, C = self.ws, self.H, self.C
+        head(ws, 3, H['h_row'], '表头在第几行', helper=True)
+        for f in self.fields:
+            head(ws, 3, H[f], self.fields[f][0], helper=True)
+        for k in range(1, N_HDR + 1):
+            r = R0 + k - 1
+            hr = f'${H["h_row"]}{r}'
+            helper(ws, r, H['h_row'], f'=IFERROR(MATCH({k},${C["hk"]}${R0}:${C["hk"]}${self.r1},0),0)', INT)
+            hdr = f'INDEX($A${R0}:${PASTE_LAST}${self.r1},{hr},0)'
+            for f, names in self.fields.items():
+                chain = str(PASTE_MISS)
+                for nm_ in reversed(names):
+                    chain = f'IFERROR(MATCH("{nm_}",{hdr},0),{chain})'
+                helper(ws, r, H[f], f'=IF({hr}=0,{PASTE_MISS},{chain})', INT)
+        for k in H:
+            ws.column_dimensions[H[k]].hidden = True
+
+
+def paste_sheet(ws, C, H, fields, anchors, r1, show, title_text, note_text, heads_, prefill=None, inputs=()):
+    """common layout of the five paste sheets; heads_ = {key: header text} of the columns right of the paste area"""
     ws.sheet_properties.tabColor = TAB_PURPLE
-    title(ws, f'{CO} 店间调拨（系统导出格式还没给，先按这个格式贴或填）', 'P')
-    note(ws, '一行一个商品：调拨日期、单号、调出门店、调入门店（门店名称或系统店号都可以）、商品、数量、成本金额。调出店库存减少、调入店库存增加，不算销售；'
-             '同时记两家店之间的内部往来（调入店欠调出店），以后结算在资金流水记内部转账并填对方门店。单号＋商品编码＋数量＋金额一样的贴两次，后面的不算。', 'P', height=48)
-    ws.freeze_panes = 'C4'
-    widths(ws, {'A': 11, 'B': 13, 'C': 10, 'D': 10, 'E': 12, 'F': 22, 'G': 8, 'H': 12, 'I': 16, 'J': 11, 'K': 7, 'L': 10, 'M': 10,
-                'N': 12, 'O': 5, 'P': 30})
-    heads(ws, 3, 'A', ['调拨日期', '单号', '调出门店', '调入门店', '商品编码', '商品名称', '数量', '成本金额', '备注'])
-    for c, t in (('J', '日期'), ('K', '年月'), ('L', '调出'), ('M', '调入'), ('N', '金额'), ('O', '计入')):
-        head(ws, 3, c, t, helper=True)
-    head(ws, 3, 'P', '问题提示')
+    title(ws, title_text, C['tip'])
+    note(ws, note_text, C['tip'], height=72)
+    ws.freeze_panes = 'A4'
+    for c in range(1, PASTE_MISS):
+        ws.column_dimensions[CL(c)].width = 11
+    ws.column_dimensions[MISS_L].width = 2
+    c3 = ws.cell(3, 1, f'↓ 从这一格开始贴系统导出的整张表（A～{PASTE_LAST}，连表头一起；标题、合计一起贴也可以），下一次接着往下贴')
+    c3.font = F_NOTE
+    for k, h in heads_.items():
+        head(ws, 3, C[k], h, helper=(k not in show and k not in inputs))
+    ws.row_dimensions[3].height = 30
+    for k in C:
+        if k not in show and k not in inputs:
+            ws.column_dimensions[C[k]].hidden = True
+    widths(ws, {C[k]: (68 if k == 'tip' else 20 if k in inputs else 11) for k in list(show) + list(inputs)})
+    if prefill:
+        for i, h in enumerate(prefill):
+            head(ws, R0, CL(1 + i), h)
+    P = Paste(ws, C, H, fields, anchors, r1)
+    P.header_table()
+    return P
+
+
+def write_row(ws, r, C, f, fmts):
+    for k, v in f.items():
+        helper(ws, r, C[k], v, fmts.get(k, INT))
+
+
+def tip_cell(ws, r, C, chain, empty_if):
+    auto(ws, r, C['tip'], codechain(chain, empty_if=empty_if))
+
+
+MONEY_Z = '#,##0.00;[Red]-#,##0.00;;@'      # 0 shows nothing (the empty rows under a paste)
+SHOW_FMT = {'d': DATE, 'date': DATE, 'val': MONEY_Z, 'delta': MONEY_Z}
+
+
+def show_cells(ws, r, C, show):
+    """visible auto columns: gray auto style instead of the helper style"""
+    for k in show:
+        if k != 'tip':
+            c = ws[f'{C[k]}{r}']
+            v, fm = c.value, c.number_format
+            auto(ws, r, C[k], v, fm)
+
+
+def _db(ws):
+    C, H = DBc, DBh
+    P = paste_sheet(ws, C, H, DB_FIELDS, DB_ANCHORS, DB1, DB_SHOW,
+                    f'{CO} 店间调拨（系统导出整张贴在 A4，往下接着贴；也可以在第 4 行的表头下面手填）',
+                    '一行一笔（或一个商品）：调拨日期、单号、调出门店、调入门店、数量、成本金额。每一批照它自己的表头认栏位，栏位顺序不一样也可以；门店按基础资料的门店名称、'
+                    '系统店名或系统店号认。调出店库存减少、调入店库存增加（按成本金额，不算销售），两家店之间记内部往来（调入店欠调出店），以后结算在资金流水记内部转账并填对方门店。'
+                    '同一天、同一张单号上面贴过的，后面再贴不算；标题、合计行不算。右边灰色是自动认出来的（门店、日期、金额、问题提示）。',
+                    {'is_hdr': '是表头', 'hk': '第几批', 'tot': '合计行', 'nm_out': '调出(导出写的)', 'nm_in': '调入(导出写的)', 'out_u': '调出门店',
+                     'in_u': '调入门店', 'd': '日期', 'ym': '年月', 'key': '查重键', 'use': '计入', 'val': '成本金额', 'tip': '问题提示'},
+                    prefill=DB_HDR)
     for r in range(R0, DB1 + 1):
-        for c in 'ABCDEFGHI':
-            inp(ws, r, c, None, DATE if c == 'A' else (MONEY if c == 'H' else None))
-        helper(ws, r, 'J', '=' + datev(f'$A{r}'), DATE)
-        helper(ws, r, 'K', '=' + ymf(f'$J{r}'), INT)
-        for src, dst in (('C', 'L'), ('D', 'M')):
-            x = f'TRIM(${src}{r}&"")'
-            helper(ws, r, dst, f'=IF({x}="","",IF(ISNUMBER(MATCH({x},门店,0)),{x},{store_of(x, x)}))')
-        helper(ws, r, 'N', f'={num(f"$H{r}")}', MONEY)
-        key = f'$B{r}&"|"&$E{r}&"|"&$G{r}&"|"&$H{r}'
-        prev = f'COUNTIFS($B$3:$B{r - 1},$B{r},$E$3:$E{r - 1},$E{r},$G$3:$G{r - 1},$G{r},$H$3:$H{r - 1},$H{r})'
-        helper(ws, r, 'O', f'=IF(AND(ISNUMBER($J{r}),$L{r}<>"",$M{r}<>"",$L{r}<>$M{r},$N{r}<>0),IF(AND($J{r}>=开账日期,{prev}=0),1,0),0)', INT)
-        auto(ws, r, 'P', codechain([
-            (f'NOT(ISNUMBER($J{r}))', '调拨日期不对（这行不算）'),
-            (f'$L{r}=""', '调出门店认不出来'),
-            (f'$M{r}=""', '调入门店认不出来'),
-            (f'$L{r}=$M{r}', '调出、调入是同一家店'),
-            (f'$N{r}=0', '缺成本金额'),
-            (f'$J{r}<开账日期', '（开账以前的，不算）'),
-            (f'$O{r}=0', '（贴过了，不算）'),
-        ], empty_if=f'AND($A{r}="",$C{r}="",$D{r}="",$H{r}="")'))
-    tip_rules(ws, 'P', R0, DB1)
+        g = lambda k: P.g(k, r)
+        f = P.base(r)
+        f['nm_out'] = f'=IF(NOT({P.data(r)}),"",{P.t("out", r)})'
+        f['nm_in'] = f'=IF(NOT({P.data(r)}),"",{P.t("inn", r)})'
+        f['out_u'] = '=' + store_name(g('nm_out'))
+        f['in_u'] = '=' + store_name(g('nm_in'))
+        f['d'] = f'=IF(NOT({P.data(r)}),"",{dval(P.v("date", r))})'
+        f['ym'] = '=' + ymf(g('d'))
+        no = P.t('no', r)
+        f['key'] = f'=IF(OR({g("out_u")}="",{g("in_u")}="",NOT(ISNUMBER({g("d")})),{no}=""),"",TEXT({g("d")},"yyyymmdd")&"|#"&{no})'
+        ok = f'AND({P.data(r)},{g("out_u")}<>"",{g("in_u")}<>"",{g("out_u")}<>{g("in_u")},ISNUMBER({g("d")}),{P.has("amt", r)})'
+        f['use'] = f'=IF({ok},IF(AND({g("d")}>=开账日期,{P.first(r)}),1,0),0)'
+        f['val'] = f'=IF({g("use")}=1,{P.n("amt", r)},0)'
+        write_row(ws, r, C, f, SHOW_FMT)
+        show_cells(ws, r, C, DB_SHOW)
+        tip_cell(ws, r, C, P.head_tips(r) + [
+            (f'AND({g("nm_out")}="",{g("nm_in")}="",{P.t("date", r)}="")', '（没有门店、日期的行：合计等，不算）'),
+            (f'NOT(ISNUMBER({g("d")}))', '调拨日期认不出来（要像 2026-10-13 这样；这行不算）'),
+            (f'{g("out_u")}=""', '调出门店认不出来（跟基础资料的门店、系统店名、店号都对不上；这行不算）'),
+            (f'{g("in_u")}=""', '调入门店认不出来（跟基础资料的门店、系统店名、店号都对不上；这行不算）'),
+            (f'{g("out_u")}={g("in_u")}', '调出、调入是同一家店（这行不算）'),
+            (f'NOT({P.has("amt", r)})', '这一批的表头没有「成本金额」（这行不算）'),
+            (f'{g("d")}<开账日期', '（开账以前的，不算）'),
+            (f'{g("use")}=0', '（同一天同一张单号上面贴过了，这行不算）'),
+            (f'N({g("val")})=0', '注意：成本金额是 0'),
+        ], f'COUNTA({P.row(r)})=0')
+    tip_rules(ws, C['tip'], R0, DB1)
+
+
+def _store_sheet(ws, C, H, fields, anchors, r1, show, title_text, note_text, prefill, what, date_name, amt_name, key_of, dup_msg, zero_msg):
+    """盘盈盘亏、商品损耗、商品领用: one store per row (仓库名称), a date, an amount"""
+    P = paste_sheet(ws, C, H, fields, anchors, r1, show, title_text, note_text,
+                    {'is_hdr': '是表头', 'hk': '第几批', 'tot': '合计行', 'nm': '门店(导出写的)', 'st_u': '门店', 'd': '日期', 'ym': '年月',
+                     'key': '查重键', 'use': '计入', 'val': what, 'tip': '问题提示'}, prefill)
+    for r in range(R0, r1 + 1):
+        g = lambda k: P.g(k, r)
+        f = P.base(r)
+        f['nm'] = f'=IF(NOT({P.data(r)}),"",{P.t("store", r)})'
+        f['st_u'] = '=' + store_name(g('nm'))
+        f['d'] = f'=IF(NOT({P.data(r)}),"",{dval(P.v("date", r))})'
+        f['ym'] = '=' + ymf(g('d'))
+        f['key'] = key_of(P, r)
+        ok = f'AND({P.data(r)},{g("st_u")}<>"",ISNUMBER({g("d")}),{P.has("amt", r)})'
+        f['use'] = f'=IF({ok},IF(AND({g("d")}>=开账日期,{P.first(r)}),1,0),0)'
+        f['val'] = f'=IF({g("use")}=1,{P.n("amt", r)},0)'
+        write_row(ws, r, C, f, SHOW_FMT)
+        show_cells(ws, r, C, show)
+        chain = P.head_tips(r) + [
+            (f'AND({g("nm")}="",{P.t("date", r)}="")', '（没有门店、日期的行：合计等，不算）'),
+            (f'{g("st_u")}=""', '仓库名称认不出来（跟基础资料的门店、系统店名、店号都对不上；这行不算）'),
+            (f'NOT(ISNUMBER({g("d")}))', f'{date_name}认不出来（要像 2026-10-31 这样；这行不算）'),
+            (f'NOT({P.has("amt", r)})', f'这一批的表头没有「{amt_name}」（这行不算）'),
+            (f'{g("d")}<开账日期', '（开账以前的，不算）'),
+            (f'{g("use")}=0', dup_msg)]
+        if zero_msg:
+            chain.append((f'N({g("val")})=0', zero_msg))
+        tip_cell(ws, r, C, chain, f'COUNTA({P.row(r)})=0')
+    tip_rules(ws, C['tip'], R0, r1)
+
+
+def _py(ws):
+    def key_of(P, r):
+        g = lambda k: P.g(k, r)
+        return (f'=IF(OR({g("st_u")}="",NOT(ISNUMBER({g("d")}))),"",{g("st_u")}&"|"&TEXT({g("d")},"yyyymmdd")&"|"&{P.t("batch", r)})')
+    _store_sheet(ws, PYc, PYh, PY_FIELDS, PY_ANCHORS, PY1, PY_SHOW,
+                 f'{CO} 盘盈盘亏（系统《盘盈盘亏明细报表》整张贴在 A4，往下接着贴）',
+                 '每次盘点导出一次《盘盈盘亏明细报表》，从 A4 开始整张贴（标题、表头、仓库小计、合计一起贴也没关系；盈亏数量是 0 的行可以先筛掉再贴，省位置）。'
+                 '按「仓库名称」认门店、「盘点日期」入账，金额用「成本价盈亏金额」：正数＝盘盈（库存增加）、负数＝盘亏（库存减少），记到利润表「盘亏（盘盈为负）及库存调整」。'
+                 '同一家店、同一天、同一个盘点批号上面贴过的，后面再贴不算。',
+                 None, '成本价盈亏', '盘点日期', '成本价盈亏金额', key_of, '（这一批盘点上面贴过了，这行不算）', None)
+
+
+def day_key(P, r):
+    """同一家店、同一天、同一张单号 = the same document (a doc number repeated on another day counts again)"""
+    g = lambda k: P.g(k, r)
+    no = P.t('no', r)
+    return f'=IF(OR({g("st_u")}="",NOT(ISNUMBER({g("d")})),{no}=""),"",{g("st_u")}&"|"&TEXT({g("d")},"yyyymmdd")&"|#"&{no})'
 
 
 def _bs(ws):
-    ws.sheet_properties.tabColor = TAB_PURPLE
-    title(ws, f'{CO} 商品报损（系统导出格式还没给，先按这个格式贴或填）', 'O')
-    note(ws, '一行一个商品：报损日期、单号、门店（名称或系统店号）、商品、数量、成本金额、报损原因。报损金额减少门店库存，记到利润表「商品报损」。'
-             '单号＋商品编码＋数量＋金额一样的贴两次，后面的不算。', 'O', height=48)
-    ws.freeze_panes = 'C4'
-    widths(ws, {'A': 11, 'B': 13, 'C': 10, 'D': 12, 'E': 22, 'F': 8, 'G': 12, 'H': 14, 'I': 16, 'J': 11, 'K': 7, 'L': 10, 'M': 12,
-                'N': 5, 'O': 30})
-    heads(ws, 3, 'A', ['报损日期', '单号', '门店', '商品编码', '商品名称', '数量', '成本金额', '报损原因', '备注'])
-    for c, t in (('J', '日期'), ('K', '年月'), ('L', '门店(用)'), ('M', '金额'), ('N', '计入')):
-        head(ws, 3, c, t, helper=True)
-    head(ws, 3, 'O', '问题提示')
-    for r in range(R0, BS1 + 1):
-        for c in 'ABCDEFGHI':
-            inp(ws, r, c, None, DATE if c == 'A' else (MONEY if c == 'G' else None))
-        helper(ws, r, 'J', '=' + datev(f'$A{r}'), DATE)
-        helper(ws, r, 'K', '=' + ymf(f'$J{r}'), INT)
-        x = f'TRIM($C{r}&"")'
-        helper(ws, r, 'L', f'=IF({x}="","",IF(ISNUMBER(MATCH({x},门店,0)),{x},{store_of(x, x)}))')
-        helper(ws, r, 'M', f'={num(f"$G{r}")}', MONEY)
-        prev = f'COUNTIFS($B$3:$B{r - 1},$B{r},$D$3:$D{r - 1},$D{r},$F$3:$F{r - 1},$F{r},$G$3:$G{r - 1},$G{r})'
-        helper(ws, r, 'N', f'=IF(AND(ISNUMBER($J{r}),$L{r}<>"",$M{r}<>0),IF(AND($J{r}>=开账日期,{prev}=0),1,0),0)', INT)
-        auto(ws, r, 'O', codechain([
-            (f'NOT(ISNUMBER($J{r}))', '报损日期不对（这行不算）'),
-            (f'$L{r}=""', '门店认不出来'),
-            (f'$M{r}=0', '缺成本金额'),
-            (f'$J{r}<开账日期', '（开账以前的，不算）'),
-            (f'$N{r}=0', '（贴过了，不算）'),
-            (f'$H{r}=""', '注意：没写报损原因'),
-        ], empty_if=f'AND($A{r}="",$C{r}="",$G{r}="")'))
-    tip_rules(ws, 'O', R0, BS1)
+    def key_of(P, r):
+        return day_key(P, r)
+    _store_sheet(ws, BSc, BSh, BS_FIELDS, BS_ANCHORS, BS1, BS_SHOW,
+                 f'{CO} 商品损耗（系统《商品损耗报表》整张贴在 A4，往下接着贴）',
+                 '商品报损（过期、破损、变质…）：每个月（或一段时间）导出一次《商品损耗报表》，从 A4 开始整张贴（表头、合计一起贴也没关系）。按「仓库名称」认门店、'
+                 '「操作日期」入账，金额用「金额」（成本）：门店库存减少，记到利润表「商品报损」。同一家店、同一天、同一张单号上面贴过的（导出的日期重叠了也一样），后面再贴不算。',
+                 None, '成本金额', '操作日期', '金额', key_of, '（同一天同一张单号上面贴过了，这行不算）', '注意：金额是 0（系统没有成本价？这行不影响库存）')
 
 
-# ===================================================================== 库存调整、月末库存
+def _lq(ws):
+    def key_of(P, r):
+        return day_key(P, r)
+    _store_sheet(ws, LQc, LQh, LQ_FIELDS, LQ_ANCHORS, LQ1, LQ_SHOW,
+                 f'{CO} 商品领用（系统《商品领用报表》整张贴在 A4，往下接着贴）',
+                 '门店自己用的商品（办公、清洁、赠送、员工用…）：导出《商品领用报表》，从 A4 开始整张贴（表头、合计一起贴也没关系）。按「仓库名称」认门店、「领用日期」入账，'
+                 '金额用「实际金额」（成本）：门店库存减少，领用成本记到那家店利润表的费用「商品领用」。同一家店、同一天、同一张单据编号上面贴过的，后面再贴不算。',
+                 None, '领用成本', '领用日期', '实际金额', key_of, '（同一天同一张单据编号上面贴过了，这行不算）', '注意：实际金额是 0')
+
+
 def _kc(ws):
-    ws.sheet_properties.tabColor = TAB_BLUE
-    title(ws, f'{CO} 库存调整（盘盈、盘亏、漏录进货、其他调整；手填，跟系统导入的分开）', 'J')
-    note(ws, '盘盈、盘亏：盘点跟账面的差（盘亏算损失、盘盈冲减损失）；漏录进货：系统里漏录的进货（库存增加，供应商要填，记应付）；其他调整：其他库存金额的调整（正数加、负数减，记成本调整）。'
-             '金额都填正数（其他调整可以填负数）。月末有系统库存或盘点数的，填在「月末库存」，销售成本按月末库存倒算。', 'J', height=48)
-    ws.freeze_panes = 'C4'
-    widths(ws, {'A': 11, 'B': 10, 'C': 10, 'D': 22, 'E': 12, 'F': 26, 'G': 9, 'H': 7, 'I': 12, 'J': 30})
-    heads(ws, 3, 'A', ['日期', '门店', '类型', '供应商\n(漏录进货)', '金额', '说明', '经办人'], height=36)
-    head(ws, 3, 'H', '年月', helper=True); head(ws, 3, 'I', '库存增减', helper=True); head(ws, 3, 'J', '问题提示')
+    C, H = KCc, KCh
+    P = paste_sheet(ws, C, H, KC_FIELDS, KC_ANCHORS, KC1, KC_SHOW,
+                    f'{CO} 库存调整（系统导出整张贴在 A4，往下接着贴；也可以在第 4 行的表头下面手填）',
+                    '日期、单号、门店、类型、数量、成本金额、说明、经办人。门店库存按「类型」在「核算设置」的库存调整类型加或减（增加、减少、按正负；不在表里的按金额正负算），'
+                    '记到利润表「盘亏（盘盈为负）及库存调整」。类型「漏录进货」＝系统漏录的进货：库存增加、应付增加，要在右边「供应商」填往来单位里的名称。'
+                    '同一家店、同一天、同一张单号上面贴过的，后面再贴不算；没有单号的每一行都算。',
+                    {'party_in': '供应商\n(漏录进货才填)', 'is_hdr': '是表头', 'hk': '第几批', 'tot': '合计行', 'nm': '门店(导出写的)', 'store': '门店',
+                     'date': '日期', 'ym': '年月', 'kind': '类型', 'dir': '方向', 'key': '查重键', 'party': '供应商(用)', 'use': '计入',
+                     'delta': '库存增减', 'tip': '问题提示'}, prefill=KC_HDR, inputs=('party_in',))
     for r in range(R0, KC1 + 1):
-        inp(ws, r, 'A', None, DATE); inp(ws, r, 'B'); inp(ws, r, 'C'); inp(ws, r, 'D'); inp(ws, r, 'E', None, MONEY); inp(ws, r, 'F'); inp(ws, r, 'G')
-        helper(ws, r, 'H', '=' + ymf(f'$A{r}'), INT)
-        ok = f'AND(ISNUMBER($A{r}),$A{r}>=开账日期,ISNUMBER(MATCH($B{r},门店,0)))'
-        helper(ws, r, 'I', f'=IF(NOT({ok}),0,IF($C{r}="盘盈",N($E{r}),IF($C{r}="盘亏",-N($E{r}),IF($C{r}="漏录进货",IF(ISNUMBER(MATCH($D{r},往来,0)),N($E{r}),0),'
-                           f'IF($C{r}="其他调整",N($E{r}),0)))))', MONEY)
-        auto(ws, r, 'J', codechain([
-            (f'NOT(ISNUMBER($A{r}))', '日期没填或不是日期'),
-            (f'$A{r}<开账日期', '日期在开账以前（这行不算）'),
-            (f'ISNA(MATCH($B{r},门店,0))', '门店不对（一家店一行）'),
-            (f'ISNA(MATCH($C{r},{arr(KC_KINDS)},0))', '类型选 盘盈／盘亏／漏录进货／其他调整'),
-            (f'N($E{r})=0', '缺金额'),
-            (f'AND($C{r}="漏录进货",ISNA(MATCH($D{r},往来,0)))', '漏录进货要填供应商（往来单位里的）'),
-            (f'AND($C{r}<>"其他调整",N($E{r})<0)', '金额填正数（盘亏也填正数）'),
-        ], empty_if=f'AND($A{r}="",$B{r}="",N($E{r})=0)'))
-    tip_rules(ws, 'J', R0, KC1)
-    dv_list(ws, '=L_店', f'B{R0}:B{KC1}')
-    dv_list(ws, ','.join(KC_KINDS), f'C{R0}:C{KC1}')
-    dv_list(ws, '=L_往来', f'D{R0}:D{KC1}')
+        g = lambda k: P.g(k, r)
+        inp(ws, r, C['party_in'])
+        f = P.base(r)
+        f['nm'] = f'=IF(NOT({P.data(r)}),"",{P.t("store", r)})'
+        f['store'] = '=' + store_name(g('nm'))
+        f['date'] = f'=IF(NOT({P.data(r)}),"",{dval(P.v("date", r))})'
+        f['ym'] = '=' + ymf(g('date'))
+        f['kind'] = f'=IF(NOT({P.data(r)}),"",{P.t("kind", r)})'
+        f['dir'] = (f'=IF({g("kind")}="",3,IFERROR(MATCH(INDEX(调整方向,MATCH({g("kind")},调整类型,0))&"",{arr(KT_DIRS)},0),3))')
+        no = P.t('no', r)
+        f['key'] = f'=IF(OR({g("store")}="",NOT(ISNUMBER({g("date")})),{no}=""),"",{g("store")}&"|"&TEXT({g("date")},"yyyymmdd")&"|#"&{no})'
+        pin = f'TRIM({g("party_in")}&"")'
+        f['party'] = f'=IF({g("kind")}="{KT_MISSED}",IF(ISNUMBER(MATCH({pin},往来,0)),{pin},""),"")'
+        ok = (f'AND({P.data(r)},{g("store")}<>"",ISNUMBER({g("date")}),{P.has("amt", r)},'
+              f'OR({g("kind")}<>"{KT_MISSED}",{g("party")}<>""))')
+        f['use'] = f'=IF({ok},IF(AND({g("date")}>=开账日期,{P.first(r)}),1,0),0)'
+        a_ = P.n('amt', r)
+        f['delta'] = f'=IF({g("use")}=0,0,CHOOSE({g("dir")},ABS({a_}),-ABS({a_}),{a_}))'
+        write_row(ws, r, C, f, SHOW_FMT)
+        show_cells(ws, r, C, KC_SHOW)
+        tip_cell(ws, r, C, P.head_tips(r) + [
+            (f'AND({g("nm")}="",{P.t("date", r)}="")', '（没有门店、日期的行：合计等，不算）'),
+            (f'{g("store")}=""', '门店认不出来（跟基础资料的门店、系统店名、店号都对不上；这行不算）'),
+            (f'NOT(ISNUMBER({g("date")}))', '日期认不出来（要像 2026-10-13 这样；这行不算）'),
+            (f'NOT({P.has("amt", r)})', '这一批的表头没有「成本金额」（这行不算）'),
+            (f'AND({g("kind")}="{KT_MISSED}",{g("party")}="")', '漏录进货要在右边「供应商」填往来单位里的名称（这行先不算）'),
+            (f'{g("date")}<开账日期', '（开账以前的，不算）'),
+            (f'{g("use")}=0', '（同一天同一张单号上面贴过了，这行不算）'),
+            (f'N({a_})=0', '注意：成本金额是 0'),
+            (f'{g("kind")}=""', '注意：没有类型，按金额正负算（正数加库存、负数减）'),
+            (f'ISNA(MATCH({g("kind")},调整类型,0))', '注意：类型不在「核算设置」的库存调整类型里，按金额正负算'),
+        ], f'AND(COUNTA({P.row(r)})=0,{g("party_in")}="")')
+    tip_rules(ws, C['tip'], R0, KC1)
+    dv_list(ws, '=L_往来', f'{C["party_in"]}{R0}:{C["party_in"]}{KC1}')
 
 
 def _yk(ws):

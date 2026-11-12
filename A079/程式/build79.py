@@ -19,6 +19,7 @@ from report79 import build_report
 from rbase79 import REPORT_SHEETS, HOME
 from layout79 import ENTRY_SHEETS, ENTRY_FILE, REPORT_FILE
 from inject import inject
+from shared import share
 
 
 def calc_settings(wb):
@@ -65,6 +66,7 @@ def main(outdir, recalc, fill=None, fill_report=None):
     calc_settings(wb)
     wb.save(entry_path)
     print('entry injected:', inject(entry_path, src, ENTRY_SHEETS))
+    share(entry_path)                          # filled-down formulas -> shared formulas (smaller, opens faster)
 
     report_path = os.path.join(outdir, REPORT_FILE)
     wb = Workbook()
@@ -79,6 +81,8 @@ def main(outdir, recalc, fill=None, fill_report=None):
     calc_settings(wb)
     wb.save(report_path)
     print('report injected:', inject(report_path, src, REPORT_SHEETS))
+    share(report_path)
+    print('sizes:', {os.path.basename(x): round(os.path.getsize(x) / 1e6, 1) for x in (entry_path, report_path)}, 'MB')
     print('done', round(time.time() - t0), 's')
     return info
 

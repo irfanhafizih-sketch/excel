@@ -1,4 +1,5 @@
 """A079 (三家超市统一录入、分店核算) — sheet names, capacities and column letters of the entry book."""
+from openpyxl.utils import get_column_letter as _CL, column_index_from_string as _CI
 
 ENTRY_FILE = 'A079-1_录入本.xlsx'
 REPORT_FILE = 'A079-2_报表本.xlsx'
@@ -16,14 +17,16 @@ JH = '购销进货'
 LY = '联营结算'
 DZ = '供应商对账'
 DB = '店间调拨'
-BS = '商品报损'
+PY = '盘盈盘亏'
+BS = '商品损耗'
 KC = '库存调整'
+LQ = '商品领用'
 YK = '月末库存'
 GZ = '挂账登记'
 GD = '固定资产'
 TX = '长期待摊'
 MSG = '提示文字'
-ENTRY_SHEETS = [JC, HS, LB, WL, QW, QC, ZJ, SK, JH, LY, DZ, DB, BS, KC, YK, GZ, GD, TX, MSG]
+ENTRY_SHEETS = [JC, HS, LB, WL, QW, QC, ZJ, SK, JH, LY, DZ, DB, PY, BS, KC, LQ, YK, GZ, GD, TX, MSG]
 
 N_ST = 3                 # 门店数（报表按 3 家店排版）
 R0 = 4                   # first data row of the list sheets (header on row 3)
@@ -49,6 +52,11 @@ DEDc = dict(name='H', mode='I', note='J')
 DED_MODES = ['冲减成本', '其他业务收入', '冲减费用', '其他收入', '质保金']
 STL0 = 5                 # 门店下拉（三家店＋公共）L5:L8
 STLc = 'L'
+# 库存调整类型（系统导出的「类型」怎么记：增加＝库存加、减少＝库存减、按正负＝照导出的金额正负）
+KT0, KT1 = 5, 24
+KTc = dict(name='N', dir='O', note='P')
+KT_DIRS = ['增加', '减少', '按正负']
+KT_MISSED = '漏录进货'   # 这个类型：库存增加、应付增加，右边要填供应商
 
 # ---- 收支类别
 LB1 = 83
@@ -118,20 +126,76 @@ DZ_AFTER = dict(total='U', pay='V', status='W', paydate='X', note='Y',
                 sup='Z', mode='AA', ym='AB', cost='AC', other='AD', exp='AE', oinc='AF', dep='AG', okt='AH', tip='AI')
 DZ_STATUS = ['已对账待付款', '已付款', '部分付款', '有争议']
 
-# ---- 店间调拨（系统导出格式还没给，先用这个格式）
-DB1 = 1003
-DBc = dict(date='A', doc='B', out='C', inn='D', sku='E', item='F', qty='G', amt='H', note='I',
-           d='J', ym='K', out_u='L', in_u='M', val='N', use='O', tip='P')
+# ---- 店间调拨、盘盈盘亏、商品损耗、库存调整、商品领用：系统导出整张贴在 A4（A～T），每一批照它自己的表头认栏位
+#      （右边隐藏的表头表：第 k 个表头在第几行、每个栏位在第几栏）；U 永远空着（导出没有的栏位指到这里）
+PASTE_LAST = 'T'
+PASTE_MISS = 21          # U
+N_HDR = 200              # 每张表最多贴 200 次（200 个表头）
+TOT_WORDS = ['合计', '合计:', '合计：', '总计', '总计:', '总计：', '小计', '小计:', '小计：', '仓库小计:', '仓库小计：', '门店小计:', '门店小计：']
 
-# ---- 商品报损
-BS1 = 1003
-BSc = dict(date='A', doc='B', store='C', sku='D', item='E', qty='F', amt='G', reason='H', note='I',
-           d='J', ym='K', st_u='L', val='M', use='N', tip='O')
 
-# ---- 库存调整（盘盈、盘亏、漏录、其他）
-KC1 = 503
-KCc = dict(date='A', store='B', kind='C', party='D', amt='E', memo='F', handler='G', ym='H', delta='I', tip='J')
-KC_KINDS = ['盘盈', '盘亏', '漏录进货', '其他调整']
+def _paste_cols(keys, start='V'):
+    c0 = _CI(start)
+    return {k: _CL(c0 + i) for i, k in enumerate(keys)}
+
+
+def _hdr_cols(after, fields):
+    c0 = _CI(after) + 2
+    return {k: _CL(c0 + i) for i, k in enumerate(['h_row'] + list(fields))}
+
+
+# 店间调拨（系统导出：调拨日期、单号、调出门店、调入门店、数量、成本金额、备注）
+DB1 = R0 + 1000 - 1
+DB_FIELDS = {'date': ['调拨日期', '日期', '单据日期', '调拨时间', '审核日期'], 'no': ['单号', '单据编号', '调拨单号', '单据号'],
+             'out': ['调出门店', '调出仓库', '调出机构', '调出店', '发货门店'], 'inn': ['调入门店', '调入仓库', '调入机构', '调入店', '收货门店'],
+             'qty': ['数量', '调拨数量'], 'amt': ['成本金额', '金额', '调拨金额', '成本', '进价金额'], 'note': ['备注', '说明']}
+DB_ANCHORS = (['调出门店', '调出仓库', '调出机构', '调出店', '发货门店'], ['调入门店', '调入仓库', '调入机构', '调入店', '收货门店'])
+DB_HDR = ['调拨日期', '单号', '调出门店', '调入门店', '数量', '成本金额', '备注']        # pre-filled on row 4 (type rows under it)
+DBc = _paste_cols(['is_hdr', 'hk', 'tot', 'nm_out', 'nm_in', 'out_u', 'in_u', 'd', 'ym', 'key', 'use', 'val', 'tip'])
+DB_SHOW = ['out_u', 'in_u', 'd', 'val', 'tip']
+DBh = _hdr_cols(DBc['tip'], DB_FIELDS)
+
+# 盘盈盘亏（系统《盘盈盘亏明细报表》：行号、仓库名称、货号、…、盘点批号、盘点日期、…、盈亏数量、…、成本价盈亏金额、售价盈亏金额…）
+PY1 = R0 + 6000 - 1
+PY_FIELDS = {'store': ['仓库名称', '门店', '门店名称', '仓库', '机构名称'], 'date': ['盘点日期', '日期', '盘点时间', '审核日期'],
+             'batch': ['盘点批号', '盘点单号', '单号', '批号'], 'sku': ['货号', '商品编码', '商品代码'], 'name': ['商品名称', '品名'],
+             'qty': ['盈亏数量'], 'amt': ['成本价盈亏金额', '成本盈亏金额', '盈亏金额(成本)', '盈亏成本'], 'retail': ['售价盈亏金额']}
+PY_ANCHORS = (['盘点批号', '盘点单号', '盘点日期'], ['成本价盈亏金额', '成本盈亏金额', '盈亏数量'])
+PYc = _paste_cols(['is_hdr', 'hk', 'tot', 'nm', 'st_u', 'd', 'ym', 'key', 'use', 'val', 'tip'])
+PY_SHOW = ['st_u', 'd', 'val', 'tip']
+PYh = _hdr_cols(PYc['tip'], PY_FIELDS)
+
+# 商品损耗（系统《商品损耗报表》：操作日期、仓库名称、单号、数量、金额、零售价、零售金额、报损原因、主供应商名称、申请人）
+BS1 = R0 + 3000 - 1
+BS_FIELDS = {'date': ['操作日期', '报损日期', '日期', '单据日期', '审核日期'], 'store': ['仓库名称', '门店', '门店名称', '仓库', '机构名称'],
+             'no': ['单号', '单据编号', '报损单号', '单据号'], 'qty': ['数量', '报损数量'], 'amt': ['金额', '成本金额', '报损金额', '进价金额'],
+             'retail': ['零售金额', '售价金额'], 'reason': ['报损原因', '原因'], 'sup': ['主供应商名称', '供应商名称', '供应商'],
+             'person': ['申请人', '经办人', '操作人']}
+BS_ANCHORS = (['操作日期', '报损日期'], ['报损原因', '零售金额', '主供应商名称'])
+BSc = _paste_cols(['is_hdr', 'hk', 'tot', 'nm', 'st_u', 'd', 'ym', 'key', 'use', 'val', 'tip'])
+BS_SHOW = ['st_u', 'd', 'val', 'tip']
+BSh = _hdr_cols(BSc['tip'], BS_FIELDS)
+
+# 库存调整（系统导出：日期、单号、门店、类型、数量、成本金额、说明、经办人；V 栏手填供应商＝类型「漏录进货」的才要）
+KC1 = R0 + 1000 - 1
+KC_FIELDS = {'date': ['日期', '调整日期', '单据日期', '审核日期'], 'no': ['单号', '单据编号', '调整单号', '单据号'],
+             'store': ['门店', '仓库名称', '门店名称', '仓库', '机构名称'], 'kind': ['类型', '调整类型', '调整原因'],
+             'qty': ['数量', '调整数量'], 'amt': ['成本金额', '金额', '调整金额', '进价金额'], 'memo': ['说明', '备注'], 'person': ['经办人', '操作人']}
+KC_ANCHORS = (['类型', '调整类型', '调整原因'], ['成本金额', '调整金额', '金额'])
+KC_HDR = ['日期', '单号', '门店', '类型', '数量', '成本金额', '说明', '经办人']
+KCc = _paste_cols(['party_in', 'is_hdr', 'hk', 'tot', 'nm', 'store', 'date', 'ym', 'kind', 'dir', 'key', 'party', 'use', 'delta', 'tip'])
+KC_SHOW = ['store', 'date', 'delta', 'tip']
+KCh = _hdr_cols(KCc['tip'], KC_FIELDS)
+
+# 商品领用（系统《商品领用报表》：仓库名称、领用日期、单据编号、数量、零售价、售价金额、实际价、实际金额）
+LQ1 = R0 + 1000 - 1
+LQ_FIELDS = {'store': ['仓库名称', '门店', '门店名称', '领用门店', '仓库', '机构名称'], 'date': ['领用日期', '日期', '单据日期', '审核日期'],
+             'no': ['单据编号', '单号', '领用单号', '单据号'], 'qty': ['数量', '领用数量'], 'retail': ['售价金额', '零售金额'],
+             'amt': ['实际金额', '成本金额', '进价金额', '金额'], 'dept': ['领用部门', '领用人', '用途']}
+LQ_ANCHORS = (['领用日期', '领用单号', '领用部门'], ['实际金额', '实际价', '成本金额'])
+LQc = _paste_cols(['is_hdr', 'hk', 'tot', 'nm', 'st_u', 'd', 'ym', 'key', 'use', 'val', 'tip'])
+LQ_SHOW = ['st_u', 'd', 'val', 'tip']
+LQh = _hdr_cols(LQc['tip'], LQ_FIELDS)
 
 # ---- 月末库存（系统库存或盘点，按店按月）
 YK1 = 203

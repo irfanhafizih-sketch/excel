@@ -15,7 +15,7 @@ sys.path.insert(0, here)
 from openpyxl import load_workbook
 from openpyxl.utils import column_index_from_string as ci, get_column_letter as CL
 from layout79 import *
-from presets79 import CATEGORIES, ACCOUNTS as PRE_ACC, SUPPLIER_ROWS, EXTRA_PARTIES, DED_MODE
+from presets79 import CATEGORIES, ACCOUNTS as PRE_ACC, SUPPLIER_ROWS, EXTRA_PARTIES, DED_MODE, KT_PRESET
 import report79
 from report79 import ROWS
 from rbase79 import HOME, LR, MR, BSH, ZY, QD_V, YSF, GYD, FYF, LYM, JXC, DBS, ZJT, CX
@@ -382,18 +382,129 @@ DZ_ROWS = [  # 对账日期, 门店, 账期, 供应商编码, 销售金额, 应�
     (D(2026, 2, 28), '玫瑰园店', '2026-01', L1[0], 32000, 28800, {'水电费': 500, '付款抹零': 0.5, 'DM宣传费': 400}, '部分付款'),
     (D(2026, 3, 31), '嘉陵店', '2026-02', G2[0], None, 4500, {'负毛利冲平': 150}, None),
     (D(2026, 3, 15), '公共', '2026-02', G2[0], None, 100, {'新品费': 100}, None, X)]
-DB_ROWS = [  # 调拨日期, 单号, 调出, 调入, 商品编码, 商品名称, 数量, 成本金额[, X]
-    (D(2025, 11, 18), 'DB001', '玫瑰园店', '天一店', 'SKU1', '商品甲', 10, 5000),
-    (D(2026, 2, 8), 'DB002', '02', '玫瑰园店', 'SKU2', '商品乙', 4, 2000),
-    (D(2025, 11, 18), 'DB001', '玫瑰园店', '天一店', 'SKU1', '商品甲', 10, 5000),
-    (D(2026, 3, 9), 'DB003', '天一店', '天一店', 'SKU3', '商品丙', 1, 100, X)]
-BS_ROWS = [  # 报损日期, 单号, 门店, 商品编码, 商品名称, 数量, 成本金额, 原因
-    (D(2025, 12, 10), 'BS001', '玫瑰园店', 'SKU3', '过期牛奶', 20, 800, '过期'),
-    (D(2026, 3, 11), 'BS002', '01', 'SKU4', '破损饼干', 3, 300, '破损'),
-    (D(2025, 12, 10), 'BS001', '玫瑰园店', 'SKU3', '过期牛奶', 20, 800, '过期')]
-KC_ROWS = [  # 日期, 门店, 类型, 供应商, 金额, 说明
-    (D(2025, 12, 31), '玫瑰园店', '盘亏', None, 1200, '年底盘点'), (D(2026, 1, 31), '天一店', '盘盈', None, 400, '盘点'),
-    (D(2026, 2, 20), '嘉陵店', '漏录进货', G2[1], 2500, '系统漏录'), (D(2026, 3, 31), '玫瑰园店', '其他调整', None, -300, '调整')]
+class Party(str):
+    """库存调整 漏录进货: the 供应商 typed on the right of the pasted row"""
+
+
+def py_row(no, store, sku, name, batch, date, book, real, cost, price, amt=None):
+    q_ = real - book
+    return [None, no, store, sku, '69' + sku, name, batch, date, book, real, q_, cost, price,
+            q_ * cost if amt is None else amt, q_ * price, real * cost, real * price]
+
+
+PY_HDR = [None, '行号', '仓库名称', '货号', '商品条码', '商品名称', '盘点批号', '盘点日期', '电脑库存', '实盘库存', '盈亏数量', '成本价', '零售价',
+          '成本价盈亏金额', '售价盈亏金额', '成本价盘点金额', '售价盘点金额']
+PY_1 = [py_row(1, '玫瑰园店', '10001', '矿泉水', 'PD2512001', '2025-12-31', 120, 118, 1.5, 2),
+        py_row(2, '玫瑰园店', '10002', '方便面', 'PD2512001', '2025-12-31', 50, 53, 2.35, 3.5),
+        py_row(3, '玫瑰园店', '10003', '洗衣液', 'PD2512001', '2025-12-31', 10, 10, 18.6, 25),
+        py_row(4, '玫瑰园店', '10004', '牛肉干', 'PD2512001', '2025-12-31', 40, 27, 12.3456, 20, amt='-160.4928')]
+BS_HDR = ['操作日期', '仓库名称', '单号', '数量', '金额', '零售价', '零售金额', '报损原因', '主供应商名称', '申请人']
+LQ_HDR = ['仓库名称', '领用日期', '单据编号', '数量', '零售价', '售价金额', '实际价', '实际金额']
+# 系统导出原样贴在 A4（每一块＝贴一次；X＝故意填错的，--clean 不放）
+DB_PASTE = [
+    ['调拨日期', '单号', '调出门店', '调入门店', '数量', '成本金额', '备注'],
+    [D(2025, 11, 18), 'DB001', '玫瑰园店', '天一店', 10, 5000, None],
+    [D(2025, 11, 18), 'DB001', '玫瑰园店', '天一店', 2, '600.00', '同一张单的第二个商品'],
+    [D(2026, 2, 8), 'DB002', '02', '玫瑰园店', 4, 2000, '调出写的是店号'],
+    [D(2025, 9, 20), 'DB000', '天一店', '嘉陵店', 1, 100, '开账以前'],
+    [None, '合计', None, None, 17, 7700, None],
+    [],
+    ['单号', '调拨日期', '调入门店', '调出门店', '成本金额', '数量', '备注'],          # 第二次贴：栏位顺序不一样
+    ['DB001', '2025-11-18', '天一店', '玫瑰园店', '5,000.00', 10, '上面贴过了'],
+    ['DB004', '2026-01-15', '天一店', '嘉陵店', '1,234.50', 3, '文字日期、文字金额'],
+    ['DB007', '2026-03-12', '玫瑰园店', '嘉陵店', 0, 2, '赠品，成本 0'],
+    ['DB005', '2026-03-09', '天一店', '天一店', 100, 1, None, X],
+    ['DB006', '2026-03-10', '天一店', '甲店', 50, 1, None, X],
+    [None, None, None, None, '6,334.50', 16, None]]
+PY_PASTE = [
+    ['盘盈盘亏明细报表'], ['打印日期：2026-01-05'],
+    PY_HDR, *PY_1,
+    [None, None, '仓库小计:', None, None, None, None, None, None, None, -12, None, None, -156.4428],
+    [None, None, '合计:', None, None, None, None, None, None, None, -12, None, None, -156.4428],
+    [],
+    PY_HDR,                                                                              # 一次导出两家店
+    py_row(1, '天一店', '10001', '矿泉水', 'PD2601001', '2026-01-31', 300, 305, 1.5, 2),
+    py_row(2, '天一店', '10005', '酱油', 'PD2601001', '2026-01-31', 60, 52, 12.1, 16),
+    [None, None, '仓库小计:', None, None, None, None, None, None, None, -3, None, None, -89.3],
+    py_row(3, '02', '10001', '矿泉水', 'PD2603001', '2026-03-31 18:20:00', 200, 196, 312.6, 400, amt='-1,250.40'),
+    py_row(4, '嘉陵店', '10006', '大米', 'PD2603001', '2026-03-31', 30, 31, 33.3, 45),
+    py_row(5, '嘉陵店', '10007', '食用油', 'PD2509001', '2025-09-30', 9, 8, 50, 60),
+    py_row(6, '总仓', '10008', '白糖', 'PD2603001', '2026-03-31', 5, 4, 20, 25) + [X],
+    [None, None, '仓库小计:', None, None, None, None, None, None, None, -4, None, None, -1287.1],
+    [None, None, '合计:', None, None, None, None, None, None, None, -7, None, None, -1376.4],
+    [],
+    PY_HDR, *PY_1]                                                                       # 2025-12 那次又贴了一次
+BS_PASTE = [
+    BS_HDR,
+    ['2025-12-10 09:12:30', '玫瑰园店', 'BS001', 20, 800, 5, 100, '过期', '养乐多', '张三'],
+    ['2025-12-10 09:12:30', '玫瑰园店', 'BS001', 5, 150, 4, 20, '过期', '养乐多', '张三'],
+    ['2026-03-11 14:05:00', '01', 'BS002', 3, 300, 150, 450, '破损', None, '李四'],
+    [None, None, None, 28, 1250, None, 570, None, None, None],
+    [],
+    BS_HDR,                                                                              # 导出的日期跟上一次重叠
+    ['2025-12-10 09:12:30', '玫瑰园店', 'BS001', 20, 800, 5, 100, '过期', '养乐多', '张三'],
+    ['2026-02-20 15:30:12', '嘉陵店', 'BS003', 12, '1,050.00', 120, 1440, '变质', None, '王五'],
+    ['2026-02-21 10:00:00', '嘉陵店', 'BS004', 1, 0, 6, 6, '破损', None, '王五'],
+    ['abc', '天一店', 'BS005', 1, 20, 30, 30, '过期', None, '李四', X],
+    ['合计', None, None, 34, 1870, None, 1576, None, None, None]]
+KC_PASTE = [
+    ['日期', '单号', '门店', '类型', '数量', '成本金额', '说明', '经办人'],
+    [D(2025, 12, 31), 'KC001', '玫瑰园店', '盘亏', 10, 1200, '年底盘点', '王五'],
+    [D(2026, 1, 31), 'KC002', '天一店', '盘盈', 4, 400, '盘点', None],
+    [D(2026, 2, 20), 'KC003', '嘉陵店', '漏录进货', 50, 2500, '系统漏录', None, Party(G2[1])],
+    [D(2026, 3, 31), 'KC004', '玫瑰园店', '其他调整', None, -300, '调整', None],
+    [D(2026, 3, 15), 'KC005', '天一店', '负库存补平', 2, 56.8, '退供商已退货再出售', None],
+    ['2026-03-20', None, '嘉陵店', '报损', 1, -80, '没有单号、类型不在表里', None],
+    [D(2026, 2, 25), 'KC006', '嘉陵店', '漏录进货', 10, 1000, '没填供应商', None, X],
+    [],
+    ['日期', '单号', '门店', '类型', '数量', '成本金额', '说明', '经办人'],
+    [D(2025, 12, 31), 'KC001', '玫瑰园店', '盘亏', 10, 1200, '年底盘点', '王五'],
+    [D(2026, 1, 31), 'KC002', '天一店', '盘盈', 4, '400', '盘点', None],
+    [D(2026, 3, 25), 'KC007', '天一店', None, 1, -45, '没有类型', None]]
+LQ_PASTE = [
+    LQ_HDR,
+    ['玫瑰园店', D(2025, 12, 5), 'LY001', 10, 12, 120, 8.55, 85.5],
+    ['玫瑰园店', D(2026, 1, 8), 'LY002', 2, 80, 160, 60, 120],
+    ['玫瑰园店', D(2026, 1, 8), 'LY002', 4, 15, 60, 11.4, 45.6],
+    ['天一店', dt.datetime(2026, 2, 14, 10, 30), 'LY003', 20, 20, 400, 15, 300],
+    ['嘉陵店', D(2026, 3, 3), 'LY004', 100, 16, 1600, 12, '1,200.00'],
+    [None, None, '合计', 136, None, 2340, None, 1751.1],
+    [],
+    LQ_HDR,
+    ['玫瑰园店', D(2026, 1, 8), 'LY002', 2, 80, 160, 60, 120],
+    ['天一店', D(2026, 2, 20), 'LY003', 5, 20, 100, 15, 75],                 # 同一张单号、另一天：照算
+    ['天一店', D(2026, 3, 20), 'LY005', 3, 30, 90, 22, 66],
+    ['嘉陵店', D(2026, 3, 21), 'LY006', 1, 5, 5, 0, 0],
+    ['公共', D(2026, 3, 22), 'LY007', 1, 50, 50, 40, 40, X]]
+PASTES = {DB: DB_PASTE, PY: PY_PASTE, BS: BS_PASTE, KC: KC_PASTE, LQ: LQ_PASTE}
+
+
+def sheet_rows(block, clean):
+    """the rows as they end up on the sheet from A4: (values A.., 供应商) — X rows left out with --clean"""
+    out = []
+    for r in block:
+        r = list(r)
+        if r and r[-1] == X:
+            if clean:
+                continue
+            r = r[:-1]
+        party = None
+        if r and isinstance(r[-1], Party):
+            party = str(r[-1])
+            r = r[:-1]
+        out.append((r, party))
+    return out
+
+
+def paste_block(ws, rows, party_col=None):
+    for i, (vals, party) in enumerate(rows):
+        for c, v in enumerate(vals, 1):
+            if v is not None:
+                ws.cell(R0 + i, c, v)
+        if party is not None and party_col:
+            ws[f'{party_col}{R0 + i}'] = party
+
+
 YK_ROWS = [  # 门店, 月份, 库存金额, 来源[, X]
     ('玫瑰园店', D(2025, 12, 31), 960000, '系统库存'), ('玫瑰园店', D(2026, 2, 28), 940000, '盘点'), ('天一店', D(2025, 12, 31), 610000, '盘点'),
     ('天一店', D(2025, 12, 15), 999999, '盘点', X), ('玫瑰园店', D(2025, 9, 30), 1, '系统库存', X)]
@@ -482,8 +593,9 @@ def fill_entry(wb, clean=False, ly_mode=None):
             dz.cell(DZ0 + i, i0 + DED_ITEMS.index(item), amt)
         if d[7]:
             dz[f'{DZ_AFTER["status"]}{DZ0 + i}'] = d[7]
-    for sheet, rows, cols in ((DB, DB_ROWS, 'ABCDEFGH'), (BS, BS_ROWS, 'ABCDEFGH'), (KC, KC_ROWS, 'ABCDEF'), (YK, YK_ROWS, 'ABCD'),
-                              (GZ, GZ_ROWS, 'ABCDEFG'), (GD, GD_ROWS, 'ABCDEFGHIJK'), (TX, TX_ROWS, 'ABCDEFG')):
+    for sheet, block in PASTES.items():
+        paste_block(wb[sheet], sheet_rows(block, clean), KCc['party_in'] if sheet == KC else None)
+    for sheet, rows, cols in ((YK, YK_ROWS, 'ABCD'), (GZ, GZ_ROWS, 'ABCDEFG'), (GD, GD_ROWS, 'ABCDEFGHIJK'), (TX, TX_ROWS, 'ABCDEFG')):
         ws = wb[sheet]
         for i, row in enumerate(keep(rows, clean)):
             put(ws, R0 + i, cols, list(strip(row)))
@@ -567,6 +679,127 @@ def first_header(rows, need):
         if all(n in vals for n in need):
             return i, {str(v): c for c, v in r.items() if not c.startswith('_')}
     return None, {}
+
+
+KT_DIR = {n: d for n, d, _ in KT_PRESET}
+FIELDS = {DB: DB_FIELDS, PY: PY_FIELDS, BS: BS_FIELDS, KC: KC_FIELDS, LQ: LQ_FIELDS}
+ANCHORS = {DB: DB_ANCHORS, PY: PY_ANCHORS, BS: BS_ANCHORS, KC: KC_ANCHORS, LQ: LQ_ANCHORS}
+STORE_TIPS = {PY: ('盘点日期', '成本价盈亏金额', '（这一批盘点上面贴过了', None),
+              BS: ('操作日期', '金额', '（同一天同一张单号上面贴过了', '注意：金额是 0'),
+              LQ: ('领用日期', '实际金额', '（同一天同一张单据编号上面贴过了', '注意：实际金额是 0')}
+
+
+def tx(v):
+    return '' if v is None else str(v).strip()
+
+
+def store_x(v):
+    s_ = tx(v)
+    if s_ in ST:
+        return ST.index(s_)
+    return SYSNO.index(s_) if s_ in SYSNO else None
+
+
+def dval_x(v):
+    if isinstance(v, dt.datetime):
+        return v.date()
+    if isinstance(v, D):
+        return v
+    s_ = tx(v)
+    try:
+        return D(int(s_[0:4]), int(s_[5:7]), int(s_[8:10]))
+    except ValueError:
+        return None
+
+
+def paste_model(sheet, rows):
+    """what every pasted row should show: 表头 / 合计 / data, the store, date, amount, whether it counts and the 问题提示 (a key part of it)"""
+    fields, (a1, a2) = FIELDS[sheet], ANCHORS[sheet]
+    out, hk, pos = [], 0, {}
+    for vals, party in rows:
+        cells = (list(vals) + [None] * 20)[:20]
+        texts = [v for v in cells if isinstance(v, str)]
+        is_hdr = any(w in texts for w in a1) and any(w in texts for w in a2)
+        if is_hdr:
+            hk += 1
+            pos = {f: next((cells.index(n) for n in names if n in cells), None) for f, names in fields.items()}
+        tot = not is_hdr and hk > 0 and any(w in texts for w in TOT_WORDS)
+        data = not is_hdr and 0 < hk <= N_HDR and not tot
+        x = dict(is_hdr=is_hdr, hk=hk, tot=tot, data=data, blank=all(v is None for v in cells), party_in=party,
+                 has=lambda f, p_=dict(pos): p_.get(f) is not None)
+        x['get'] = (lambda f, c_=cells, p_=dict(pos): c_[p_[f]] if p_.get(f) is not None else None) if data else (lambda f: None)
+        g = x['get']
+        x['d'] = dval_x(g('date')) if data else None
+        x['raw_date'] = tx(g('date'))
+        no = tx(g('no')) if 'no' in fields else ''
+        if sheet == DB:
+            x['nm_out'], x['nm_in'] = tx(g('out')), tx(g('inn'))
+            x['o'], x['i'] = store_x(x['nm_out']), store_x(x['nm_in'])
+            x['key'] = f'{x["d"]:%Y%m%d}|#{no}' if (x['o'] is not None and x['i'] is not None and x['d'] and no) else ''
+        else:
+            x['nm'] = tx(g('store'))
+            x['k'] = store_x(x['nm'])
+            if sheet == PY:
+                x['key'] = (f'{ST[x["k"]]}|{x["d"]:%Y%m%d}|{tx(g("batch"))}' if x['k'] is not None and x['d'] else '')
+            else:
+                x['key'] = f'{ST[x["k"]]}|{x["d"]:%Y%m%d}|#{no}' if x['k'] is not None and x['d'] and no else ''
+        if sheet == KC:
+            x['kind'] = tx(g('kind'))
+            x['party'] = tx(party) if x['kind'] == KT_MISSED and tx(party) in PARTY_NAMES else ''
+        out.append(x)
+    first = {}
+    for x in out:
+        if x['key']:
+            first.setdefault(x['key'].lower(), x['hk'])
+    for x in out:
+        d = x['d']
+        once = not x['key'] or first[x['key'].lower()] == x['hk']
+        if sheet == DB:
+            ok = x['data'] and x['o'] is not None and x['i'] is not None and x['o'] != x['i'] and d is not None and x['has']('amt')
+        else:
+            ok = x['data'] and x['k'] is not None and d is not None and x['has']('amt')
+            if sheet == KC:
+                ok = ok and (x['kind'] != KT_MISSED or x['party'] != '')
+        x['use'] = bool(ok and d >= OPEN and once)
+        a = num(x['get']('amt'))
+        x['amt'] = a
+        if sheet == KC:
+            dr = KT_DIR.get(x['kind'], '按正负') if x['kind'] else '按正负'
+            x['val'] = (abs(a) if dr == '增加' else -abs(a) if dr == '减少' else a) if x['use'] else 0.0
+        else:
+            x['val'] = a if x['use'] else 0.0
+        x['tip'] = paste_tip(sheet, x)
+    return out
+
+
+def paste_tip(sheet, x):
+    if x['blank'] and not (sheet == KC and x['party_in']):
+        return ''
+    if x['is_hdr']:
+        return '（表头）'
+    if x['hk'] == 0:
+        return '（表头以前的行'
+    if x['hk'] > N_HDR:
+        return '贴了超过'
+    if x['tot']:
+        return '（合计、小计行'
+    d = x['d']
+    if sheet == DB:
+        chain = [(x['nm_out'] == '' and x['nm_in'] == '' and x['raw_date'] == '', '（没有门店、日期的行'), (d is None, '调拨日期认不出来'),
+                 (x['o'] is None, '调出门店认不出来'), (x['i'] is None, '调入门店认不出来'), (x['o'] == x['i'], '调出、调入是同一家店'),
+                 (not x['has']('amt'), '没有「成本金额」'), (d is not None and d < OPEN, '（开账以前的'), (not x['use'], '（同一天同一张单号上面贴过了'),
+                 (x['val'] == 0, '注意：成本金额是 0')]
+    elif sheet == KC:
+        chain = [(x['nm'] == '' and x['raw_date'] == '', '（没有门店、日期的行'), (x['k'] is None, '门店认不出来'), (d is None, '日期认不出来'),
+                 (not x['has']('amt'), '没有「成本金额」'), (x['kind'] == KT_MISSED and x['party'] == '', '漏录进货要在右边'),
+                 (d is not None and d < OPEN, '（开账以前的'), (not x['use'], '（同一天同一张单号上面贴过了'), (x['amt'] == 0, '注意：成本金额是 0'),
+                 (x['kind'] == '', '注意：没有类型'), (x['kind'] not in KT_DIR, '注意：类型不在')]
+    else:
+        date_name, amt_name, dup, zero = STORE_TIPS[sheet]
+        chain = [(x['nm'] == '' and x['raw_date'] == '', '（没有门店、日期的行'), (x['k'] is None, '仓库名称认不出来'),
+                 (d is None, f'{date_name}认不出来'), (not x['has']('amt'), f'没有「{amt_name}」'), (d is not None and d < OPEN, '（开账以前的'),
+                 (not x['use'], dup), (zero is not None and x['val'] == 0, zero or '')]
+    return next((msg for cond, msg in chain if cond), '')
 
 
 class Model:
@@ -732,30 +965,12 @@ class Model:
                                 cost=g('冲减成本'), other=g('其他业务收入'), exp=g('冲减费用'), oinc=g('其他收入'), dep=g('质保金'),
                                 total=sum(items.values()), pay=(due or 0) - sum(items.values())))
             self.dz[-1]['okt'] = sum(self.dz[-1][x] for x in ('cost', 'other', 'exp', 'oinc', 'dep'))
-        self.db, seen = [], []
-        for r in keep(DB_ROWS, cl):
-            r = strip(r)
-            date, doc, out_, in_, sku, item, qty, amt = r
-            o, i = store_of(out_, out_), store_of(in_, in_)
-            key = (doc, sku, qty, amt)
-            first = key not in seen
-            seen.append(key)
-            if date >= OPEN and o is not None and i is not None and o != i and amt and first:
-                self.db.append(dict(o=o, i=i, amt=amt, ym=ymi(date), date=date))
-        self.bs_, seen = [], []
-        for r in keep(BS_ROWS, cl):
-            date, doc, store, sku, item, qty, amt, reason = strip(r)
-            k = store_of(store, store)
-            key = (doc, sku, qty, amt)
-            first = key not in seen
-            seen.append(key)
-            if date >= OPEN and k is not None and amt and first:
-                self.bs_.append(dict(k=k, amt=amt, ym=ymi(date)))
-        self.kc = []
-        for r in keep(KC_ROWS, cl):
-            date, store, kind, party, amt, memo = strip(r)
-            delta = {'盘盈': amt, '盘亏': -amt, '漏录进货': amt if party in PARTY_NAMES else 0, '其他调整': amt}[kind]
-            self.kc.append(dict(k=ST.index(store), kind=kind, party=party, delta=delta, ym=ymi(date), date=date))
+        self.paste = {sh: paste_model(sh, sheet_rows(b, cl)) for sh, b in PASTES.items()}
+        self.db = [dict(o=x['o'], i=x['i'], amt=x['val'], ym=ymi(x['d']), date=x['d']) for x in self.paste[DB] if x['use']]
+        self.bs_ = [dict(k=x['k'], amt=x['val'], ym=ymi(x['d'])) for x in self.paste[BS] if x['use']]
+        self.py = [dict(k=x['k'], amt=x['val'], ym=ymi(x['d'])) for x in self.paste[PY] if x['use']]
+        self.lq = [dict(k=x['k'], amt=x['val'], ym=ymi(x['d'])) for x in self.paste[LQ] if x['use']]
+        self.kc = [dict(k=x['k'], kind=x['kind'], party=x['party'], delta=x['val'], ym=ymi(x['d']), date=x['d']) for x in self.paste[KC] if x['use']]
         self.yk, seen = {}, set()
         for r in keep(YK_ROWS, cl):
             store, mon, amt, src = strip(r)[:4]
@@ -820,10 +1035,12 @@ class Model:
         Fi = sum(d['amt'] for d in self.db if d['i'] == k and d['ym'] == ym)
         G = sum(d['amt'] for d in self.db if d['o'] == k and d['ym'] == ym)
         Hh = sum(b['amt'] for b in self.bs_ if b['k'] == k and b['ym'] == ym)
+        PYv = sum(b['amt'] for b in self.py if b['k'] == k and b['ym'] == ym)
         I = sum(c['delta'] for c in self.kc if c['k'] == k and c['ym'] == ym)
         J = sum(c['delta'] for c in self.kc if c['k'] == k and c['ym'] == ym and c['kind'] == '漏录进货')
+        LQv = sum(b['amt'] for b in self.lq if b['k'] == k and b['ym'] == ym)
         L = sum(p['rev'] for p in self.pos if p['k'] == k and p['ym'] == ym) - sum(l['sales'] for l in self.ly if l['k'] == k and l['ym'] == ym)
-        return dict(E=E, F=Fi, G=G, H=Hh, I=I, J=J, K=E + Fi - G - Hh + I, L=L)
+        return dict(E=E, F=Fi, G=G, H=Hh, PY=PYv, I=I, J=J, LQ=LQv, K=E + Fi - G - Hh + PYv + I - LQv, L=L)
 
     def _inventory(self):
         self.inv = {}                     # (k, ym) -> dict(P, Q, flows, reg)
@@ -861,7 +1078,9 @@ class Model:
         L['cost'] = L['cogs'] + L['ly_cost'] - L['rebate']
         L['gross'] = L['rev'] - L['cost']
         L['loss'] = sum(b['amt'] for b in self.bs_ if b['k'] == k and b['ym'] == ym)
-        L['count'] = -sum(c['delta'] for c in self.kc if c['k'] == k and c['ym'] == ym and c['kind'] != '漏录进货')
+        L['count'] = -(sum(b['amt'] for b in self.py if b['k'] == k and b['ym'] == ym)
+                       + sum(c['delta'] for c in self.kc if c['k'] == k and c['ym'] == ym and c['kind'] != '漏录进货'))
+        L['use'] = sum(b['amt'] for b in self.lq if b['k'] == k and b['ym'] == ym)
         L['disc'] = sum(p['ch']['积分'] for p in self.pos if p['k'] == k and p['ym'] == ym)
         cats = {}
         for z in self.zj:
@@ -878,7 +1097,7 @@ class Model:
         L['amort'] = sum(a['p'][k] * self.dep(a, X) for a in self.assets if a['kind'] == 2 and a['act'])
         exp_sum = sum(v for c, v in cats.items() if CAT_TYPE.get(c) == '费用')
         inc_sum = sum(v for c, v in cats.items() if CAT_TYPE.get(c) == '收入')
-        L['opex'] = L['loss'] + L['count'] + L['disc'] + exp_sum + L['fee'] - L['cut'] + L['dep'] + L['amort']
+        L['opex'] = L['loss'] + L['count'] + L['use'] + L['disc'] + exp_sum + L['fee'] - L['cut'] + L['dep'] + L['amort']
         L['op'] = L['gross'] - L['opex']
         L['oinc'] = sum(d['oinc'] for d in dz)
         L['disp'] = sum(a['p'][k] * (a['disp_amt'] - (a['cost'] - a['cum_disp'])) for a in self.assets
@@ -1070,8 +1289,8 @@ VERBOSE = False
 VIEWS = [dict(y=2025, m=12, store='合计', ly='总额法', cx={'B4': '水电费'}),
          dict(y=2026, m=3, store='天一店', ly='总额法', cx={'B3': '天一店', 'B4': '水电费'}),
          dict(y=2026, m=3, store='合计', ly='净额法', cx={'D4': '收银赊账'})]
-RED_WANT = {'收支类别': 0, '往来单位': 0, '期初往来': 1, '资金流水': 5, '收银汇总': 1, '购销进货': 1, '联营结算': 1, '供应商对账': 1, '店间调拨': 1,
-            '商品报损': 0, '库存调整': 0, '月末库存': 2, '挂账登记': 1, '固定资产': 0, '长期待摊': 0}
+RED_WANT = {'收支类别': 0, '往来单位': 0, '期初往来': 1, '资金流水': 5, '收银汇总': 1, '购销进货': 1, '联营结算': 1, '供应商对账': 1, '店间调拨': 2,
+            '盘盈盘亏': 1, '商品损耗': 1, '库存调整': 1, '商品领用': 1, '月末库存': 2, '挂账登记': 1, '固定资产': 0, '长期待摊': 0}
 
 
 def load_view(recalc, outdir, view, reuse):
@@ -1282,8 +1501,9 @@ def check_view(wb, M, chk, view):
             continue
         iv = lambda k: M.inv.get((k, ym))
         f_ = lambda key: sel_sum(M, lambda k: iv(k)[key] if iv(k) else (M.inv_end(k, ym) if key in ('P', 'Pprev') else 0.0))
-        chk(f'{tag} 进销存 {mm}月', [v(JXC, f'{c}{rr}') for c in 'BCDEFGHIK'], [f_(x) for x in ('Pprev', 'E', 'F', 'G', 'H', 'I', 'Q', 'P', 'L')])
-    chk(f'{tag} 进销存 核对', v(JXC, 'I18'), 0.0)
+        chk(f'{tag} 进销存 {mm}月', [v(JXC, f'{c}{rr}') for c in 'BCDEFGHIJKM'],
+            [f_(x) for x in ('Pprev', 'E', 'F', 'G', 'H', 'PY', 'I', 'LQ', 'Q', 'P', 'L')])
+    chk(f'{tag} 进销存 核对', v(JXC, f'{ROWS["jxc_check_col"]}{ROWS["jxc_check"]}'), 0.0)
     # ---------------- 调拨报损
     for mm in range(1, M.m + 1):
         ym = M.y * 100 + mm
@@ -1291,8 +1511,14 @@ def check_view(wb, M, chk, view):
         for k in range(3):
             want += [sum(d['amt'] for d in M.db if d['o'] == k and d['ym'] == ym), sum(d['amt'] for d in M.db if d['i'] == k and d['ym'] == ym)]
         chk(f'{tag} 调拨 {mm}月', [v(DBS, f'{c}{4 + mm}') for c in 'BCDEFG'], want)
-        want = [sum(b['amt'] for b in M.bs_ if b['k'] == k and b['ym'] == ym) for k in range(3)]
-        chk(f'{tag} 报损 {mm}月', [v(DBS, f'{c}{26 + mm}') for c in 'BCDE'], want + [sum(want)])
+        for key, lab in report79.DBS_SECTIONS:
+            src = {'loss': (M.bs_, 'amt'), 'py': (M.py, 'amt'), 'kc': (M.kc, 'delta'), 'lq': (M.lq, 'amt')}[key]
+            want = [sum(b[src[1]] for b in src[0] if b['k'] == k and b['ym'] == ym) for k in range(3)]
+            chk(f'{tag} {lab[:4]} {mm}月', [v(DBS, f'{c}{ROWS["dbs_sections"][key] + 1 + mm}') for c in 'BCDE'], want + [sum(want)])
+    for key, lab in report79.DBS_SECTIONS:
+        src = {'loss': (M.bs_, 'amt'), 'py': (M.py, 'amt'), 'kc': (M.kc, 'delta'), 'lq': (M.lq, 'amt')}[key]
+        want = [sum(b[src[1]] for b in src[0] if b['k'] == k and M.y * 100 + 1 <= b['ym'] <= M.ym) for k in range(3)]
+        chk(f'{tag} {lab[:4]} 本年', [v(DBS, f'{c}{ROWS["dbs_sections"][key] + 14}') for c in 'BCDE'], want + [sum(want)])
     for i in range(3):
         want = [('' if i == j else sum(d['amt'] for d in M.db if d['o'] == i and d['i'] == j and d['ym'] == M.ym)) for j in range(3)]
         chk(f'{tag} 本月调拨 {ST[i]} 调出到', [v(DBS, f'{c}{21 + i}') for c in 'ABCD'], [ST[i]] + want)
@@ -1363,6 +1589,30 @@ def entry_checks(wb, chk):
     chk('购销进货 计入的行数', sum(1 for r in range(R0, JH1 + 1) if jh[f'{JHc["use"]}{r}'].value == 1), len(M.jh))
     ly = wb[LY]
     chk('联营结算 计入的返还', sum(ly[f'{LYc["ret"]}{r}'].value or 0 for r in range(R0, LY1 + 1)), sum(l['ret'] for l in M.ly))
+    show = {DB: (DBc, ['out_u', 'in_u', 'd', 'val']), PY: (PYc, ['st_u', 'd', 'val']), BS: (BSc, ['st_u', 'd', 'val']),
+            KC: (KCc, ['store', 'date', 'delta']), LQ: (LQc, ['st_u', 'd', 'val'])}
+    for sh, (C, keys) in show.items():
+        ws = wb[sh]
+        rows = M.paste[sh]
+        bad = []
+        for i, x in enumerate(rows + [None, None]):          # two empty rows after the paste
+            r = R0 + i
+            got = [ws[f'{C[k_]}{r}'].value for k_ in keys]
+            got = [g_.date() if isinstance(g_, dt.datetime) else ('' if g_ is None else g_) for g_ in got]
+            tip = ws[f'{C["tip"]}{r}'].value or ''
+            if x is None:
+                want, want_tip = ['', '', 0] if sh != DB else ['', '', '', 0], ''
+            elif sh == DB:
+                want = [ST[x['o']] if x['data'] and x['o'] is not None else '', ST[x['i']] if x['data'] and x['i'] is not None else '', x['d'] or '', x['val']]
+                want_tip = x['tip']
+            else:
+                want = [ST[x['k']] if x['data'] and x['k'] is not None else '', x['d'] or '', x['val']]
+                want_tip = x['tip']
+            same = all((abs(g_ - w_) < 0.005 if isinstance(w_, float) and isinstance(g_, (int, float)) else g_ == w_) for g_, w_ in zip(got, want))
+            if not same or (want_tip == '' and tip != '') or (want_tip and want_tip not in tip):
+                bad.append((r, got, tip, want, want_tip))
+        chk(f'{sh} 每一行（门店、日期、金额、问题提示）', bad[:3], [])
+        chk(f'{sh} 计入的行数', sum(1 for r in range(R0, R0 + len(rows) + 1) if ws[f'{C["use"]}{r}'].value == 1), sum(1 for x in rows if x['use']))
     jc = wb[JC]
     accs = {jc[f'{ACCc["name"]}{r}'].value: jc[f'{ACCc["bal"]}{r}'].value for r in range(ACC0, ACC1 + 1) if jc[f'{ACCc["name"]}{r}'].value}
     want = {a: sum(ACC_OPEN.get(a, (0, 0, 0))) + sum(z['inc'] - z['out'] for z in M.zj if z['acct'] == a)

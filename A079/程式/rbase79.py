@@ -6,7 +6,7 @@ from layout79 import *
 
 HOME, LR, MR, BSH, ZY, QD_V, YSF, GYD, FYF, LYM, JXC, DBS, ZJT, CX, SM = (
     '首页', '利润表', '月度利润', '资产负债表', '资金余额表', '收银到账核对', '应收应付汇总', '供应商对账表', '费用分析', '联营毛利', '进销存',
-    '调拨报损', '折旧摊销', '流水查询', '使用说明')
+    '调拨报损领用', '折旧摊销', '流水查询', '使用说明')
 MD, KD, QD, AD, WD, CD = '月度底稿', '库存底稿', '渠道底稿', '资产底稿', '往来底稿', '查询底稿'
 REPORT_SHEETS = [HOME, LR, MR, BSH, ZY, QD_V, YSF, GYD, FYF, LYM, JXC, DBS, ZJT, CX, SM, MD, KD, QD, AD, WD, CD]
 HIDDEN = [MD, KD, QD, AD, WD, CD]
@@ -48,6 +48,8 @@ class R:
     def db(self, k): return self.n('db', DB, DBc, k, R0, DB1)
     def bs(self, k): return self.n('bs', BS, BSc, k, R0, BS1)
     def kc(self, k): return self.n('kc', KC, KCc, k, R0, KC1)
+    def py(self, k): return self.n('py', PY, PYc, k, R0, PY1)
+    def lq(self, k): return self.n('lq', LQ, LQc, k, R0, LQ1)
     def yk(self, k): return self.n('yk', YK, YKc, k, R0, YK1)
     def gz(self, k): return self.n('gz', GZ, GZc, k, R0, GZ1)
     def gd(self, k): return self.n('gd', GD, GDc, k, R0, GD1)

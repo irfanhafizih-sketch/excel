@@ -4,7 +4,7 @@ every report can be shown per store: 利润表 and 资产负债表 show the thre
 from openpyxl.styles import Alignment, Font, Border
 from openpyxl.formatting.rule import FormulaRule
 from rbase79 import *
-from ledger79 import (build_qd, build_kd, build_ad, build_wd, build_md, MDc, md_col, qd_col, qd_rng, qd_month_sum, kd_row, ADc, WDc,
+from ledger79 import (build_qd, build_kd, build_ad, build_wd, build_md, MDc, md_col, qd_col, qd_rng, qd_month_sum, kd_row, KDL, ADc, WDc,
                       EXPK, INCK, st, sel_sum, sel_store)
 import guide79
 
@@ -67,7 +67,8 @@ PL_LINES = [('sec', '一、营业收入'), ('pos', '收银销售收入（含联�
             ('oth_biz', '供应商费用收入（新品、堆头、节庆等）'), ('rev', '营业收入合计', 'total'),
             ('sec', '二、营业成本'), ('cogs', '普通商品销售成本'), ('ly_cost', '联营商品结算成本（总额法）'), ('rebate', '减：供应商返利、负毛利冲平'),
             ('cost', '营业成本合计', 'total'), ('gross', '三、营业毛利', 'total'),
-            ('sec', '四、费用'), ('loss', '商品报损'), ('count', '盘亏（盘盈为负）及库存调整'), ('disc', '销售折扣（积分抵扣等）')] + \
+            ('sec', '四、费用'), ('loss', '商品报损（损耗）'), ('count', '盘亏（盘盈为负）及库存调整'), ('use', '商品领用（领用出库的成本）'),
+            ('disc', '销售折扣（积分抵扣等）')] + \
            [(k, None) for k in EXPK] + [('exp_x', '其他费用类别（超出上面的）'), ('fee', '支付手续费（收银到账扣的）'), ('cut', '减：供应商承担的费用（水电等）'),
                                        ('dep', '固定资产折旧'), ('amort', '长期待摊费用摊销'), ('opex', '费用合计', 'total'),
                                        ('op', '五、经营利润（毛利－费用）', 'total'), ('sec', '六、其他收支')] + \
@@ -114,8 +115,8 @@ def _lr(ws):
     ws.sheet_properties.tabColor = TAB_GREEN
     title(ws, f'{CO} 利润表（三家店分开；本月＝首页月份，本年＝1 月到首页月份）', 'K')
     note(ws, '收入：收银汇总的销售（营业收入＝各付款方式－零钱包存入＝实际销售－抹零），联营商品按「基础资料」的总额法（收银全额算收入、返还算成本）或净额法；供应商费用收入来自供应商对账的扣款。'
-             '成本：普通商品销售成本＝月初库存＋进货＋调入－调出－报损±库存调整－月末库存（月末库存有登记就按登记，没有按预估毛利率或进货即成本）；联营结算成本＝联营结算的返还金额。'
-             '费用：资金流水、挂账登记里的费用类别（公共的按分摊权重分）、收银到账的手续费、折旧摊销。', 'K', height=72)
+             '成本：普通商品销售成本＝月初库存＋进货＋调入－调出－损耗＋盘盈盘亏±库存调整－领用－月末库存（月末库存有登记就按登记，没有按预估毛利率或进货即成本）；联营结算成本＝联营结算的返还金额。'
+             '费用：商品损耗、盘亏（盘盈为负）及库存调整、商品领用（各店领用出库的成本）、资金流水和挂账登记里的费用类别（公共的按分摊权重分）、收银到账的手续费、折旧摊销。', 'K', height=72)
     widths(ws, {'A': 36, 'B': 2, 'K': 9})
     for c in STC + STY:
         ws.column_dimensions[c].width = 13
@@ -323,7 +324,8 @@ def _bs(ws, r):
     for t, lab in (('ar', '应收'), ('ap', '应付'), ('ot', '其他往来')):
         hv(f'{t}_pos', f'{lab}（按单位，正数）', lambda k, d, t=t: f'SUMIF({w(f"{t}{k}{d}")},">0")')
         hv(f'{t}_neg', f'{lab}（按单位，负数取正）', lambda k, d, t=t: f'-SUMIF({w(f"{t}{k}{d}")},"<0")')
-    hv('inv', '库存商品（进销存月末）', lambda k, d: (f"'{KD}'!$P${kd_row(k, 0)}" if d == 'A' else f"INDEX('{KD}'!$P${kd_row(k, 0)}:$P${kd_row(k, 12)},选月+1)"))
+    hv('inv', '库存商品（进销存月末）', lambda k, d: (f"'{KD}'!${KDL['end']}${kd_row(k, 0)}" if d == 'A' else
+                                                    f"INDEX('{KD}'!${KDL['end']}${kd_row(k, 0)}:${KDL['end']}${kd_row(k, 12)},选月+1)"))
     held = lambda d: a('held' + d)
     cum = lambda d: a('cum' + d)
     hv('fa_cost', '固定资产原值', lambda k, d: f'SUMPRODUCT(({a("kind")}=1)*{held(d)}*{a("p" + str(k))}*{a("cost")})')
@@ -779,7 +781,7 @@ def _fyf(ws):
     head(ws, 4, 'A', '费用项目')
     months_head(ws, 4, 'C')
     head(ws, 4, 'O', '本年累计')
-    keys = ['loss', 'count', 'disc'] + EXPK + ['exp_x', 'fee', 'cut', 'dep', 'amort']
+    keys = ['loss', 'count', 'use', 'disc'] + EXPK + ['exp_x', 'fee', 'cut', 'dep', 'amort']
     mr = ROWS['mr']
     rr = 5
     for key in keys + ['opex']:
@@ -862,50 +864,60 @@ def _lym(ws):
 
 
 # ===================================================================================== 进销存
+JXC_COLS = [('B', 'end', -1), ('C', 'pur', 0), ('D', 'din', 0), ('E', 'dout', 0), ('F', 'loss', 0), ('G', 'py', 0), ('H', 'kc', 0), ('I', 'lq', 0),
+            ('J', 'cogs', 0), ('K', 'end', 0), ('M', 'self', 0)]
+
+
 def _jxc(ws):
     ws.sheet_properties.tabColor = TAB_ORANGE
-    title(ws, f'{CO} 进销存（自营商品，成本金额；首页选的门店，合计＝三家店）', 'M')
-    note(ws, '月初库存＋进货（购销，含退货）＋调入－调出－报损＋库存调整（盘盈、盘亏、漏录、其他）－销售成本＝月末库存。月末库存有登记（月末库存表）就按登记、销售成本倒算；'
-             '没登记的月份按预估毛利率（门店设定）或进货即成本推算（标「推算」）。联营商品不在这里。', 'M', height=48)
-    widths(ws, {'A': 8, 'B': 13, 'C': 13, 'D': 12, 'E': 12, 'F': 12, 'G': 12, 'H': 13, 'I': 13, 'J': 8, 'K': 13, 'L': 9, 'M': 3})
+    title(ws, f'{CO} 进销存（自营商品，成本金额；首页选的门店，合计＝三家店）', 'O')
+    note(ws, '月初库存＋进货（购销，含退货）＋调入－调出－损耗＋盘盈盘亏（盘亏是负数）＋库存调整（含漏录进货）－领用－销售成本＝月末库存。月末库存有登记（月末库存表）就按登记、'
+             '销售成本倒算；没登记的月份按预估毛利率（门店设定）或进货即成本推算（标「推算」）。联营商品不在这里。', 'O', height=48)
+    widths(ws, {'A': 8, 'B': 13, 'C': 13, 'D': 12, 'E': 12, 'F': 12, 'G': 12, 'H': 12, 'I': 12, 'J': 13, 'K': 13, 'L': 8, 'M': 13, 'N': 9, 'O': 3})
     c = ws.cell(3, 1, '="门店："&选店&"　　"&选年&"年"')
     c.font = F_SECTION
-    heads(ws, 4, 'A', ['月份', '月初库存', '进货', '调入', '调出', '报损', '库存调整', '销售成本', '月末库存', '月末', '自营销售', '自营毛利率'], height=30)
-    kd = lambda k, m, c_: f"'{KD}'!${c_}${kd_row(k, m)}"
+    heads(ws, 4, 'A', ['月份', '月初库存', '进货', '调入', '调出', '损耗', '盘盈盘亏', '库存调整', '领用', '销售成本', '月末库存', '月末', '自营销售',
+                       '自营毛利率'], height=30)
+    kd = lambda k, m, c_: f"'{KD}'!${KDL[c_]}${kd_row(k, m)}"
     for m in range(1, 13):
         rr = 4 + m
         h = plain(ws, rr, 'A', m)
         h.number_format = MONTH_HDR
 
-        def v(c_, mm=m):
-            allst = '+'.join(kd(k, mm, c_) for k in range(1, N_ST + 1))
-            return f'IF(选店序=0,{allst},CHOOSE(MAX(1,选店序),{",".join(kd(k, mm, c_) for k in range(1, N_ST + 1))}))'
+        def v(key, mm=m):
+            allst = '+'.join(kd(k, mm, key) for k in range(1, N_ST + 1))
+            return f'IF(选店序=0,{allst},CHOOSE(MAX(1,选店序),{",".join(kd(k, mm, key) for k in range(1, N_ST + 1))}))'
         g = lambda body: f'=IF({m}>选月,"",{body})'
-        auto(ws, rr, 'B', g(v('P', m - 1)), MONEY)
-        for c_, src in (('C', 'E'), ('D', 'F'), ('E', 'G'), ('F', 'H'), ('G', 'I'), ('H', 'Q'), ('I', 'P'), ('K', 'L')):
-            auto(ws, rr, c_, g(v(src)), MONEY)
-        auto(ws, rr, 'J', g(f'IF({v("M")}>0,IF(选店序=0,IF({v("M")}={N_ST},"登记","部分登记"),"登记"),"推算")'))
-        auto(ws, rr, 'L', g(f'IF(N(K{rr})=0,"",(K{rr}-H{rr})/K{rr})'), PCT)
+        for c_, key, dm in JXC_COLS:
+            auto(ws, rr, c_, g(v(key, m + dm)), MONEY)
+        auto(ws, rr, 'L', g(f'IF({v("reg")}>0,IF(选店序=0,IF({v("reg")}={N_ST},"登记","部分登记"),"登记"),"推算")'))
+        auto(ws, rr, 'N', g(f'IF(N(M{rr})=0,"",(M{rr}-J{rr})/M{rr})'), PCT)
     total(ws, 17, 'A', '本年')
     total(ws, 17, 'B', '=B5', MONEY)
-    for c_ in 'CDEFGHK':
+    for c_ in 'CDEFGHIJM':
         total(ws, 17, c_, f'=SUM({c_}5:{c_}16)', MONEY)
-    total(ws, 17, 'I', '=INDEX(I5:I16,选月)', MONEY)
-    total(ws, 17, 'J')
-    total(ws, 17, 'L', '=IF(N(K17)=0,"",(K17-H17)/K17)', PCT)
-    plain(ws, 18, 'A', '核对：年初＋进货＋调入－调出－报损＋调整－成本－月末（应为 0）')
-    ws.merge_cells('A18:H18')
-    auto(ws, 18, 'I', '=ROUND(B17+C17+D17-E17-F17+G17-H17-I17,2)', MONEY)
-    cf_bad(ws, 'I18', 'ABS(I18)>=0.01')
+    total(ws, 17, 'K', '=INDEX(K5:K16,选月)', MONEY)
+    total(ws, 17, 'L')
+    total(ws, 17, 'N', '=IF(N(M17)=0,"",(M17-J17)/M17)', PCT)
+    plain(ws, 18, 'A', '核对：年初＋进货＋调入－调出－损耗＋盘盈盘亏＋调整－领用－成本－月末（应为 0）')
+    ws.merge_cells('A18:J18')
+    auto(ws, 18, 'K', '=ROUND(B17+C17+D17-E17-F17+G17+H17-I17-J17-K17,2)', MONEY)
+    cf_bad(ws, 'K18', 'ABS(K18)>=0.01')
     ROWS['jxc_check'] = 18
+    ROWS['jxc_check_col'] = 'K'
 
 
-# ===================================================================================== 调拨报损
+# ===================================================================================== 调拨报损领用
+DBS_SECTIONS = [('loss', '商品损耗（成本金额，记利润表「商品报损」）'), ('py', '盘盈盘亏（成本价盈亏金额：正数＝盘盈、负数＝盘亏）'),
+                ('kc', '库存调整（库存增减，含漏录进货）'), ('lq', '商品领用（领用成本，记各店利润表「商品领用」）')]
+
+
 def _dbs(ws, r):
-    db, bs = r.db, r.bs
+    db = r.db
     ws.sheet_properties.tabColor = TAB_ORANGE
-    title(ws, f'{CO} 调拨报损（店间调拨、商品报损，按月、按店）', 'J')
-    note(ws, '调拨按成本金额：调出店库存减少、调入店增加，不算收入成本，两家店之间记内部往来。报损按成本金额记到「商品报损」。', 'J', height=30)
+    title(ws, f'{CO} 调拨报损领用（店间调拨、商品损耗、盘盈盘亏、库存调整、商品领用，按月、按店）', 'J')
+    note(ws, '都按成本金额。调拨：调出店库存减少、调入店增加，不算收入成本，两家店之间记内部往来。损耗记「商品报损」，盘盈盘亏和库存调整记「盘亏（盘盈为负）及库存调整」，'
+             '领用记「商品领用」（都在利润表的费用里，按门店）。', 'J', height=36)
     widths(ws, {'A': 8, 'B': 12, 'C': 12, 'D': 12, 'E': 12, 'F': 12, 'G': 12, 'H': 12, 'I': 12, 'J': 12})
     section(ws, 3, '店间调拨（成本金额）')
     head(ws, 4, 'A', '月份')
@@ -929,20 +941,29 @@ def _dbs(ws, r):
         plain(ws, 20 + k, 'A', f'=店名{k}')
         for j in range(1, N_ST + 1):
             auto(ws, 20 + k, CL(1 + j), f'=IF({k}={j},"",SUMIFS({db("val")},{db("out_u")},店名{k},{db("in_u")},店名{j},{db("ym")},本月,{db("use")},1))', MONEY)
-    section(ws, 25, '商品报损（成本金额）')
-    head(ws, 26, 'A', '月份')
-    store_heads(ws, 26, ['B', 'C', 'D', 'E'])
-    for m in range(1, 13):
-        rr = 26 + m
-        h = plain(ws, rr, 'A', m)
-        h.number_format = MONTH_HDR
-        for k in range(1, N_ST + 1):
-            auto(ws, rr, CL(1 + k), f'=IF({m}>选月,"",SUMIFS({bs("val")},{bs("st_u")},店名{k},{bs("ym")},选年*100+{m},{bs("use")},1))', MONEY)
-        auto(ws, rr, 'E', f'=IF({m}>选月,"",SUM(B{rr}:D{rr}))', MONEY)
-    total(ws, 39, 'A', '本年')
-    for c_ in 'BCDE':
-        total(ws, 39, c_, f'=SUM({c_}27:{c_}38)', MONEY)
-    ROWS['dbs_loss_year'] = 39
+    expr = {'loss': lambda k, ym: f'SUMIFS({r.bs("val")},{r.bs("st_u")},店名{k},{r.bs("ym")},{ym},{r.bs("use")},1)',
+            'py': lambda k, ym: f'SUMIFS({r.py("val")},{r.py("st_u")},店名{k},{r.py("ym")},{ym},{r.py("use")},1)',
+            'kc': lambda k, ym: f'SUMIFS({r.kc("delta")},{r.kc("store")},店名{k},{r.kc("ym")},{ym})',
+            'lq': lambda k, ym: f'SUMIFS({r.lq("val")},{r.lq("st_u")},店名{k},{r.lq("ym")},{ym},{r.lq("use")},1)'}
+    pos = {}
+    for i, (key, lab) in enumerate(DBS_SECTIONS):
+        r0 = 25 + 16 * i
+        pos[key] = r0
+        section(ws, r0, lab)
+        head(ws, r0 + 1, 'A', '月份')
+        store_heads(ws, r0 + 1, ['B', 'C', 'D', 'E'])
+        for m in range(1, 13):
+            rr = r0 + 1 + m
+            h = plain(ws, rr, 'A', m)
+            h.number_format = MONTH_HDR
+            for k in range(1, N_ST + 1):
+                auto(ws, rr, CL(1 + k), f'=IF({m}>选月,"",{expr[key](k, f"选年*100+{m}")})', MONEY)
+            auto(ws, rr, 'E', f'=IF({m}>选月,"",SUM(B{rr}:D{rr}))', MONEY)
+        total(ws, r0 + 14, 'A', '本年')
+        for c_ in 'BCDE':
+            total(ws, r0 + 14, c_, f'=SUM({c_}{r0 + 2}:{c_}{r0 + 13})', MONEY)
+    ROWS['dbs_sections'] = pos
+    ROWS['dbs_loss_year'] = pos['loss'] + 14
 
 
 # ===================================================================================== 折旧摊销
@@ -1019,14 +1040,15 @@ def _home(ws, r):
     tips = [(LB, LBc['tip'], R0, LB1, '收支类别'), (WL, WLc['tip'], R0, WL1, '往来单位'), (QW, QWc['tip'], R0, QW1, '期初往来'),
             (ZJ, ZJc['tip'], R0, ZJ1, '资金流水'), (SK, SK_AFTER['tip'], R0, SK1, '收银汇总'), (JH, JHc['tip'], R0, JH1, '购销进货'),
             (LY, LYc['tip'], R0, LY1, '联营结算'), (DZ, DZ_AFTER['tip'], DZ0, DZ1, '供应商对账'), (DB, DBc['tip'], R0, DB1, '店间调拨'),
-            (BS, BSc['tip'], R0, BS1, '商品报损'), (KC, KCc['tip'], R0, KC1, '库存调整'), (YK, YKc['tip'], R0, YK1, '月末库存'),
+            (PY, PYc['tip'], R0, PY1, '盘盈盘亏'), (BS, BSc['tip'], R0, BS1, '商品损耗'), (KC, KCc['tip'], R0, KC1, '库存调整'),
+            (LQ, LQc['tip'], R0, LQ1, '商品领用'), (YK, YKc['tip'], R0, YK1, '月末库存'),
             (GZ, GZc['tip'], R0, GZ1, '挂账登记'), (GD, GDc['tip'], R0, GD1, '固定资产'), (TX, TXc['tip'], R0, TX1, '长期待摊')]
     bsck = ROWS['bs_check']
     checks = [('资产负债表核对（期末，三家店）应为 0', f"=ABS('{BSH}'!C{bsck})+ABS('{BSH}'!D{bsck})+ABS('{BSH}'!E{bsck})", MONEY),
               ('资产负债表核对（年初，三家店）应为 0', f"=ABS('{BSH}'!G{bsck})+ABS('{BSH}'!H{bsck})+ABS('{BSH}'!I{bsck})", MONEY),
               ('待查金额（期末，三家店）', f"='{BSH}'!F{bs['or_dc']}+'{BSH}'!F{bs['op_dc']}", MONEY),
               ('收银月末未到账（三家店，含开账时的）', f"='{QD_V}'!E{ROWS['qdv_store_total']}", MONEY),
-              ('进销存核对（应为 0）', f"='{JXC}'!I{ROWS['jxc_check']}", MONEY),
+              ('进销存核对（应为 0）', f"='{JXC}'!{ROWS['jxc_check_col']}{ROWS['jxc_check']}", MONEY),
               ('资金流向核对（应为 0）', f"=ABS('{ZY}'!F{ROWS['zy_flow_check']})", MONEY),
               ('资金账户名称重复', '=SUMPRODUCT((zy_name<>"")*(zy_first=0))', INT)]
     for sh, cl, a_, b_, lab in tips:
@@ -1050,7 +1072,8 @@ def _home(ws, r):
     desc = [(LR, '三家店的收入、成本、毛利、费用、利润（本月、本年）'), (MR, '首页门店按月的利润表'), (BSH, '三家店的资产负债表（期末、年初）'),
             (ZY, '每个账户的钱属于哪家店，本月资金流向'), (QD_V, '收银渠道的应到账、已到账、未到账、手续费'), (YSF, '每个供应商、客户的应付应收、逾期'),
             (GYD, '选供应商和月份，期初、进货、联营、扣款、付款、期末'), (FYF, '费用项目×月份、三家店对比、报销人员'), (LYM, '每个联营专柜的销售、扣点、返还、毛利'),
-            (JXC, '库存：月初、进货、调拨、报损、调整、销售成本、月末'), (DBS, '店间调拨、商品报损按月按店'), (ZJT, '固定资产折旧、长期待摊摊销明细'),
+            (JXC, '库存：月初、进货、调拨、损耗、盘盈盘亏、调整、领用、销售成本、月末'), (DBS, '店间调拨、商品损耗、盘盈盘亏、库存调整、商品领用按月按店'),
+            (ZJT, '固定资产折旧、长期待摊摊销明细'),
             (CX, '资金流水按条件列出'), (SM, '怎么录、怎么导入、怎么算、报表怎么连动')]
     for i, (sh, d) in enumerate(desc):
         rr = r0 + 1 + i
