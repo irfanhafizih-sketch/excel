@@ -21,13 +21,16 @@ def contract_raw(x):
 
 def zcount(srcs, ym):
     """number of 转 vouchers of the sources in srcs in month ym (sources are numbered in the order 出口、扣款、代垫、工资、计提、手工)"""
-    parts = {'ck': f'COUNTIFS({CR("ym")},{ym},{CR("dp")},1)', 'kk': f'COUNTIFS({KR("ym")},{ym},{KR("ok")},1)',
+    parts = {'ck': f'COUNTIFS({CR("ym")},{ym},{CR("dp")},1,{CR("nl")},">0")', 'kk': f'COUNTIFS({KR("ym")},{ym},{KR("ok")},1)',
              'dd': f'COUNTIFS({DR("ym")},{ym},{DR("ok")},1)', 'gz': f'COUNTIFS({GR("ym")},{ym},{GR("mfirst")},1)',
              'ac': f'COUNTIFS({ZR("aym")},{ym},{ZR("acr")},">0")'}
     return '+'.join(parts[s] for s in srcs) or '0'
 
 
 # ===================================================================== 出口明细
+CARRY = ['cdate', 'cno', 'sdate', 'sno', 'sup', 'cus', 'post', 'rate']
+
+
 def build_ck(ws):
     C = CKc
     last = list_sheet(ws, CK_SPEC, C, CK_INPUT, CK_HIDDEN, CK1, f'{CO} · 出口明细（每次收到报关单登记：一个货号一行；一张报关单＝一份出口合同，核算成本利润的单位）',
@@ -56,34 +59,38 @@ def build_ck(ws):
                f'{tr(c("ord"))}<>"",{tr(c("item"))}<>"",{tr(c("prod"))}<>"")')
         did = c('did')
         dl = f'{c("dline")}=1'
+        # rows without goods (and not a 报关单号 row) show nothing; the carried values come from the last row with content (h_*)
+        hide = f'OR({did}=0,AND({c("dline")}=0,NOT({has})))'
+        h = lambda k: f'{C["h_" + k]}{r - 1}'
         # ---- light green defaults (declaration level on the first row, then carried down)
         n_decl = f'COUNTIFS({top("dline", r)},1,{top("yy", r)},{c("yy")})'
-        calc_cell(ws, r, C['cdate'], (f'=IF({did}=0,"",IF({dl},IF({c("e_load")}>0,{c("e_load")}-合同提前,""),{p("cdate")}))'
-                                      if not first else f'=IF({did}=0,"",IF({c("e_load")}>0,{c("e_load")}-合同提前,""))'), DATE)
+        cd0 = f'IF({c("e_load")}>0,{c("e_load")}-合同提前,"")'
+        calc_cell(ws, r, C['cdate'], (f'=IF({hide},"",IF({dl},{cd0},{h("cdate")}))' if not first else f'=IF({hide},"",{cd0})'), DATE)
         cno0 = f'IF({c("e_load")}>0,前缀&TEXT(MOD(YEAR({c("e_load")}),100),"00")&TEXT({n_decl},"00"),"")'
-        calc_cell(ws, r, C['cno'], (f'=IF({did}=0,"",IF({dl},{cno0},{p("cno")}))' if not first else f'=IF({did}=0,"",{cno0})'), GEN)
+        calc_cell(ws, r, C['cno'], (f'=IF({hide},"",IF({dl},{cno0},{h("cno")}))' if not first else f'=IF({hide},"",{cno0})'), GEN)
         sd0 = f'IF(ISNUMBER({c("cdate")}),{c("cdate")}+内销晚,"")'
-        calc_cell(ws, r, C['sdate'], (f'=IF({did}=0,"",IF({c("gs")}=1,{sd0},{p("sdate")}))' if not first else f'=IF({did}=0,"",{sd0})'),
+        calc_cell(ws, r, C['sdate'], (f'=IF({hide},"",IF({c("gs")}=1,{sd0},{h("sdate")}))' if not first else f'=IF({hide},"",{sd0})'),
                   DATE)
         su = c('sdate_u')
         k_grp = (f'COUNTIFS({top("gs", r)},1,{top("sdate_u", r)},">="&DATE(YEAR({su}),MONTH({su}),1),'
                  f'{top("sdate_u", r)},"<"&DATE(YEAR({su}),MONTH({su})+1,1))')
         sno0 = f'IF({su}>0,前缀&TEXT(MOD(YEAR({su}),100),"00")&TEXT(MONTH({su}),"00")&TEXT({k_grp},"00"),"")'
-        calc_cell(ws, r, C['sno'], (f'=IF({did}=0,"",IF({c("gs")}=1,{sno0},{p("sno")}))' if not first else f'=IF({did}=0,"",{sno0})'), GEN)
+        calc_cell(ws, r, C['sno'], (f'=IF({hide},"",IF({c("gs")}=1,{sno0},{h("sno")}))' if not first else f'=IF({hide},"",{sno0})'), GEN)
         calc_cell(ws, r, C['amt'], f'=IF(AND(ISNUMBER({c("qty")}),ISNUMBER({c("price")})),ROUND({c("qty")}*{c("price")},2),"")', MONEY)
-        calc_cell(ws, r, C['sup'], (f'=IF(OR({did}=0,{dl}),"",{p("sup")}&"")' if not first else '=""'), GEN)
+        calc_cell(ws, r, C['sup'], (f'=IF(OR({hide},{dl}),"",{h("sup")}&"")' if not first else '=""'), GEN)
         cus0 = 'IF(默认客户>0,INDEX(单位名,默认客户)&"","")'
-        calc_cell(ws, r, C['cus'], (f'=IF({did}=0,"",IF({dl},{cus0},{p("cus")}&""))' if not first else f'=IF({did}=0,"",{cus0})'), GEN)
-        calc_cell(ws, r, C['post'], (f'=IF({did}=0,"",IF({dl},IF({c("e_load")}>0,{c("e_load")},""),{p("post")}))' if not first
-                                     else f'=IF({did}=0,"",IF({c("e_load")}>0,{c("e_load")},""))'), DATE)
-        calc_cell(ws, r, C['rate'], (f'=IF({did}=0,"",IF({dl},IF({c("mrate")}>0,{c("mrate")},""),{p("rate")}))' if not first
-                                     else f'=IF({did}=0,"",IF({c("mrate")}>0,{c("mrate")},""))'), FX)
+        calc_cell(ws, r, C['cus'], (f'=IF({hide},"",IF({dl},{cus0},{h("cus")}&""))' if not first else f'=IF({hide},"",{cus0})'), GEN)
+        post0 = f'IF({c("e_load")}>0,{c("e_load")},"")'
+        calc_cell(ws, r, C['post'], (f'=IF({hide},"",IF({dl},{post0},{h("post")}))' if not first else f'=IF({hide},"",{post0})'), DATE)
+        rate0 = f'IF({c("mrate")}>0,{c("mrate")},"")'
+        calc_cell(ws, r, C['rate'], (f'=IF({hide},"",IF({dl},{rate0},{h("rate")}))' if not first else f'=IF({hide},"",{rate0})'), FX)
         aq = f'IF(ISNUMBER({c("aqty")}),{c("aqty")},N({c("qty")}))'
         ap = f'IF(ISNUMBER({c("aprice")}),{c("aprice")},N({c("price")}))'
         calc_cell(ws, r, C['aamt'], (f'=IF({did}=0,"",IF(OR(ISNUMBER({c("aqty")}),ISNUMBER({c("aprice")})),ROUND({aq}*{ap},2),'
                                      f'IF(ISNUMBER({c("amt")}),{c("amt")},"")))'), MONEY)
         calc_cell(ws, r, C['bamt'], f'=IF(OR({did}=0,NOT(ISNUMBER({c("bprice")}))),"",ROUND({aq}*{c("bprice")},2))', MONEY)
-        calc_cell(ws, r, C['trate'], f'=IF({did}=0,"",默认退税率)', RATE)
+        calc_cell(ws, r, C['trate'], f'=IF({hide},"",默认退税率)', RATE)
+        calc_cell(ws, r, C['batch'], f'=IF(OR({hide},{c("e_load")}=0),"",{batch_text(batch_of_date(c("e_load")))})', GEN)
         # ---- hidden
         f = {
             'e_dno': (f'=IF({B}<>"",{B},{p("e_dno")}&"")' if not first else f'={B}'),
@@ -96,8 +103,8 @@ def build_ck(ws):
             'dkey1': f'=IF({dl},{key_of(c("cno"))},"")',
             'sup_i': '=' + idx(c('sup'), '单位名'),
             'cus_i': '=' + idx(c('cus'), '单位名'),
-            'gs': (f'=IF({did}=0,0,IF(OR({dl},{tr(c("sup"))}<>{tr(p("sup"))}),1,0))' if not first else f'=IF({did}=0,0,1)'),
-            'cg': (f'=IF({did}=0,0,IF(OR({c("gs")}=1,{tr(c("sno"))}<>{tr(p("sno"))}),1,0))' if not first else f'=IF({did}=0,0,1)'),
+            'gs': (f'=IF({hide},0,IF(OR({dl},{tr(c("sup"))}<>{tr(h("sup"))}),1,0))' if not first else f'=IF({hide},0,1)'),
+            'cg': (f'=IF({hide},0,IF(OR({c("gs")}=1,{tr(c("sno"))}<>{tr(h("sno"))}),1,0))' if not first else f'=IF({hide},0,1)'),
             'gn': (f'=IF({did}=0,0,IF({dl},1,{p("gn")}+{c("cg")}))' if not first else f'=IF({did}=0,0,1)'),
             'gid': f'=IF({did}=0,0,{did}*100+{c("gn")})',
             'skey1': f'=IF({c("cg")}=1,{key_of(c("sno"))},"")',
@@ -113,8 +120,8 @@ def build_ck(ws):
                     f'IF(MATCH({esc(c("dkey1"))},合同首行键,0)={i},1,0),0)'),
             'dp': f'=IF(AND({c("dok")}=1,{c("post_u")}>=开账日),1,0)',
             'ok': (f'=IF(AND({did}>0,{has},{c("sup_i")}>0,NOT({notnum(c("qty"))}),NOT({notnum(c("price"))}),NOT({notnum(c("aqty"))}),'
-                   f'NOT({notnum(c("aprice"))}),NOT({notnum(c("bprice"))}),OR(ISNUMBER({c("qty")}),ISNUMBER({c("aqty")}))),'
-                   f'IF(INDEX({CR("dok")},{did})=1,1,0),0)'),
+                   f'NOT({notnum(c("aprice"))}),NOT({notnum(c("bprice"))}),OR(ISNUMBER({c("qty")}),ISNUMBER({c("aqty")})),'
+                   f'{batch_code(c("batch"))}>0),IF(INDEX({CR("dok")},{did})=1,1,0),0)'),
             'pst': f'=IF(AND({c("ok")}=1,{c("post_u")}>=开账日),1,0)',
             'aqty_u': f'=IF({c("ok")}=1,{aq},0)',
             'aamt_u': f'=IF({c("ok")}=1,N({c("aamt")}),0)',
@@ -123,7 +130,7 @@ def build_ck(ws):
             'reb_u': f'=IF({c("ok")}=1,ROUND({c("bamt_u")}/(1+增值税率)*{c("trate_u")},2),0)',
             'diff': (f'=IF({c("ok")}=0,0,IF(OR(ABS(N({c("qty")})-{aq})>=0.005,ABS(N({c("price")})-{ap})>=0.00005,'
                      f'ABS(N({c("amt")})-{c("aamt_u")})>=0.005),1,0))'),
-            'bcode': f'=IF(AND({c("ok")}=1,{c("e_load")}>0),{batch_of_date(c("e_load"))},0)',
+            'bcode': f'=IF({c("ok")}=1,{batch_code(c("batch"))},0)',
             'bkey': f'=IF(OR({c("bcode")}=0,{c("sup_i")}=0,{c("pst")}=0),0,{c("sup_i")}*10000000+{c("bcode")})',
             'bfirst': f'=IF({c("bkey")}=0,0,IF(COUNTIF({top("bkey", r)},{c("bkey")})=1,1,0))',
             'bseq': f'=IF({c("bfirst")}=1,COUNTIF({top("bfirst", r)},1),0)',
@@ -155,18 +162,20 @@ def build_ck(ws):
             'v5': f'=-{c("v4")}',
             'v6': f'=IF(AND({c("gnz")}=1,INDEX({CR("dp")},MAX(1,{did}))=1),-{c("gcost")},0)',
             'nl': '=0',
-            'vn': f'=IF({c("dp")}=1,COUNTIFS({top("ym", r)},{c("ym")},{top("dp", r)},1),0)',
-            'vkey': f'=IF({c("dp")}=1,{c("ym")}*100000+10000+{c("vn")},0)',
+            # a declaration with nothing to post (no valid line) gets no voucher number
+            'vn': f'=IF(AND({c("dp")}=1,{c("nl")}>0),COUNTIFS({top("ym", r)},{c("ym")},{top("dp", r)},1,{top("nl", r)},">0"),0)',
+            'vkey': f'=IF(AND({c("dp")}=1,{c("nl")}>0),{c("ym")}*100000+10000+{c("vn")},0)',
             'lno': f'=IF({c("ok")}=1,{did}*1000+COUNTIFS({top("did", r)},{did},{top("ok", r)},1),0)',
         }
+        for k_ in CARRY:
+            f['h_' + k_] = (f'=IF(OR({c("dline")}=1,{has}),{c(k_)},{h(k_)})' if not first else f'={c(k_)}')
         ranks = cum_rank([c('v1'), c('v2'), c('v3'), c('v4'), c('v5')])
         for k_, fr in zip(['r1', 'r2', 'r3', 'r4'], ranks[:4]):
             f[k_] = fr
         f['nl'] = f'=IF({c("dp")}=1,{ranks[4][1:]}+{c("ngrp")},0)'
-        f['batch'] = f'=IF({c("ok")}=0,"",{batch_text(c("bcode"))})'
         f['due'] = f'=IF(OR({c("ok")}=0,{c("due_u")}=0),"",{c("due_u")})'
         f['rebate'] = f'=IF({c("ok")}=0,"",{c("reb_u")})'
-        f['vno'] = f'=IF({c("dp")}=1,"转-"&TEXT({c("vn")},"000"),"")'
+        f['vno'] = f'=IF({c("vn")}>0,"转-"&TEXT({c("vn")},"000"),"")'
         pk = f'INDEX(单位类型码,MAX(1,{c("sup_i")}))'
         lead = f'AND({did}=0,{has})'
         f['tip'] = codechain([
@@ -185,18 +194,23 @@ def build_ck(ws):
             (f'AND({did}>0,{has},OR({notnum(c("qty"))},{notnum(c("price"))},{notnum(c("aqty"))},{notnum(c("aprice"))},{notnum(c("bprice"))}))',
              '数量、单价要填数字'),
             (f'AND({did}>0,{has},NOT(ISNUMBER({c("qty")})),NOT(ISNUMBER({c("aqty")})))', '没填数量'),
+            (f'AND({did}>0,{has},{batch_code(c("batch"))}<=0)', '付款批次要写成 2026-05上（1～15 日装柜）或 2026-05下（16 日～月底）'),
             (f'AND({c("ok")}=1,NOT(ISNUMBER({c("bprice")})),{c("aqty_u")}<>0)', '注意：没填采购单价（这一行没有应付和成本）'),
             (f'AND({c("ok")}=1,{pk}<>{PK["工厂"]})', '注意：供应商在【往来单位】的类型不是工厂'),
             (f'AND({c("ok")}=1,{c("dline")}=0,ISNUMBER({c("load")}),INT(N({c("load")}))<>{c("e_load")})',
              '注意：装柜日期只认报关单第一行的（这一行的不算）'),
             (f'AND({c("ok")}=1,{c("dline")}=0,{tr(c("box"))}<>"")', '注意：柜号只认报关单第一行的'),
             (f'AND({c("ok")}=1,{c("trate_u")}=0,{c("bamt_u")}<>0)', '注意：退税率是 0（不算退税）'),
+            (f'AND({c("ok")}=1,{c("skey1")}<>"",COUNTIF(内销合同键,{esc(c("skey1"))})>1)', '注意：供应商合同号跟别的报关单重复（发票按合同号找批次会对不上）'),
+            (f'AND({c("ok")}=1,{c("bcode")}<>{batch_of_date(c("e_load"))})', '注意：付款批次改过（跟装柜日期的批次不一样）'),
             (f'AND({c("ok")}=1,{c("post_u")}<开账日)', '（开账以前入账的：不再记收入、应付，钱在往来单位的期初里）'),
             (f'AND({c("ok")}=1,{c("aqty_u")}=0)', '（实际数量 0：报关了但不是我们的货，不算应收、应付）'),
             (f'{c("diff")}=1', '（报关和实际不一样：应收、收入按实际算，看【报关差异】）'),
         ], empty_if=f'AND({did}=0,NOT({has}),{tr(c("load"))}="")')
         f['err'] = err_flag(c('tip'))
         fm = {k: MONEY for k in ('aamt_u', 'bamt_u', 'reb_u', 'adv', 'dusd', 'dcost', 'dreb', 'drev', 'dw', 'gcost') + tuple(CK_V)}
+        fm.update({'h_cdate': DATE, 'h_cno': None, 'h_sdate': DATE, 'h_sno': None, 'h_sup': None, 'h_cus': None, 'h_post': DATE,
+                   'h_rate': FX})
         fm.update({'e_dno': None, 'dkey1': None, 'skey1': None, 'e_box': None, 'batch': None, 'vno': None, 'rate_u': FX, 'mrate': FX,
                    'trate_u': PCT1, 'due': DATE, 'rebate': MONEY, 'e_load': DATE, 'sdate_u': DATE, 'post_u': DATE, 'due_u': DATE,
                    'aqty_u': QTY0, 'dqty': QTY0})
@@ -244,13 +258,14 @@ def build_kk(ws):
             'ok': (f'=IF(AND({c("date_u")}>=开账日,{c("type_i")}>0,OR({c("cusd_u")}<>0,{c("scny_u")}<>0),'
                    f'OR({c("cusd_u")}=0,AND({c("cus_i")}>0,{c("rate_u")}>0)),OR({c("scny_u")}=0,{c("sup_i")}>0),{c("mode_i")}>0,'
                    f'OR({tr(c("cno"))}="",{did}>0),NOT({notnum(c("cusd"))}),NOT({notnum(c("scny"))})),1,0)'),
-            's1': f'=IF({c("type_i")}=2,{S("cusexp")},{S("rev")})',
+            's1': f'=IF({c("type_i")}={KK_FEE},{S("cusexp")},{S("rev")})',
             's3': f'=IF({c("mode_i")}=1,{S("ap")},{S("supded")})',
             'v1': f'=IF({c("ok")}=1,ROUND({c("cusd_u")}*{c("rate_u")},2),0)',
             'v2': f'=-{c("v1")}',
             'v3': f'=IF({c("ok")}=1,{c("scny_u")},0)',
             'v4': f'=-{c("v3")}',
-            'bkey': (f'=IF(AND({c("ok")}=1,{c("scny_u")}<>0,{c("mode_i")}=1,{did}>0),IF({in_c},{c("sup_i")}*10000000+INDEX(合同批次码,{did}),0),0)'),
+            'bkey': (f'=IF(AND({c("ok")}=1,{c("scny_u")}<>0,{c("mode_i")}=1,{did}>0),IF({in_c},{c("sup_i")}*10000000+'
+                     f'_xlfn.MAXIFS({CR("bcode")},{CR("did")},{did},{CR("sup_i")},{c("sup_i")},{CR("pst")},1),0),0)'),
             'vn': f'=IF({c("ok")}=1,{zcount(["ck"], c("ym"))}+COUNTIFS({top("ym")},{c("ym")},{top("ok")},1),0)',
             'vkey': f'=IF({c("ok")}=1,{c("ym")}*100000+10000+{c("vn")},0)',
         }
@@ -275,7 +290,7 @@ def build_kk(ws):
             (f'AND({c("cusd_u")}<>0,{did}>0,{c("cus_i")}<>INDEX(合同客户序,MAX(1,{did})))', '注意：客户跟那张报关单的客户不一样'),
             (f'AND({c("cusd_u")}<>0,{did}=0)', '注意：客户扣款没填出口合同号（按先后冲最早没收的报关单）'),
             (f'AND({c("scny_u")}<>0,{did}>0,NOT({in_c}))', '注意：那张报关单上没有这家供应商（扣款按先后冲他的货款）'),
-            (f'AND({c("type_i")}=2,{c("scny_u")}<>0)', '注意：客户机票等费用一般不扣供应商'),
+            (f'AND({c("type_i")}={KK_FEE},{c("scny_u")}<>0)', '注意：客户机票等费用一般不扣供应商'),
         ], empty_if=f'AND({tr(c("date"))}="",{tr(c("type"))}="",{tr(c("cno"))}="",N({c("cusd")})=0,N({c("scny")})=0,{tr(c("sup"))}="")')
         f['err'] = err_flag(c('tip'))
         fm = {k: MONEY for k in ('cusd_u', 'scny_u', 'v1', 'v2', 'v3', 'v4')}
@@ -301,34 +316,43 @@ def build_fj(ws):
     for r in range(R0, FJ1 + 1):
         c = lambda k: f'{C[k]}{r}'
         sk = key_of(c('sno'))
-        grow = f'IFERROR(MATCH({esc(sk)},内销合同键,0),0)'
+        nmatch = f'COUNTIFS(内销合同键,{esc(sk)},{CR("sup_i")},{c("sup_i")})'
         f = {
             'date_u': date_u(c('date')),
             'sup_i': '=' + idx(c('sup'), '单位名'),
             'bcode': f'={batch_code(c("batch"))}',
-            'gb': (f'=IF({sk}="",0,IF({grow}=0,-1,IF(INDEX({CR("sup_i")},{grow})<>{c("sup_i")},-2,'
-                   f'{c("sup_i")}*10000000+INDEX({CR("bcode")},{grow}))))'),
+            # 内销合同号 → that supplier's batch (the number is not always unique: two declarations with the same number = ambiguous)
+            'gb': (f'=IF(OR({sk}="",{c("bcode")}<>0),0,IF(COUNTIF(内销合同键,{esc(sk)})=0,-1,IF({nmatch}=0,-2,IF({nmatch}>1,-3,'
+                   f'{c("sup_i")}*10000000+_xlfn.MAXIFS({CR("bcode")},内销合同键,{esc(sk)},{CR("sup_i")},{c("sup_i")})))))'),
             'amt_u': f'=IF(ISNUMBER({c("amt")}),ROUND({c("amt")},2),0)',
-            'ok': f'=IF(AND({c("date_u")}>=开账日,{c("sup_i")}>0,{c("amt_u")}<>0,{c("bcode")}>=0),1,0)',
+            'ok': (f'=IF(AND(OR({tr(c("date"))}="",{c("date_u")}>=开账日),{c("sup_i")}>0,{c("amt_u")}<>0,{c("bcode")}>=0,'
+                   f'NOT({notnum(c("amt"))})),1,0)'),
         }
         bk = f'{c("sup_i")}*10000000+{c("bcode")}'
         f['bkey'] = (f'=IF({c("ok")}=0,0,IF({c("bcode")}>0,IF(COUNTIF({CR("bkey")},{bk})>0,{bk},0),IF({c("gb")}>0,{c("gb")},0)))')
         bt = batch_text(f'MOD({c("bkey")},10000000)')
         f['to'] = f'=IF({c("ok")}=0,"",IF({c("bkey")}>0,{bt},"按先后冲"))'
-        f['tip'] = codechain(datechk(c('date'), c('date_u'), '没填收票日期', '（开账以前收的不算：开账时没开票的填【往来单位】期初未开票）') + [
+        # the date the invoice is listed at (供应商明细): 收票日期; without one, the end of its batch (or 开账日)
+        bc = f'MOD({c("bkey")},10000000)'
+        f['date_e'] = (f'=IF({c("ok")}=0,0,IF({c("date_u")}>0,{c("date_u")},IF({c("bkey")}>0,IF(MOD({bc},10)=1,'
+                       f'DATE(INT({bc}/1000),MOD(INT({bc}/10),100),15),DATE(INT({bc}/1000),MOD(INT({bc}/10),100)+1,0)),开账日)))')
+        f['tip'] = codechain([
+            (f'AND({tr(c("date"))}<>"",{c("date_u")}=0)', '收票日期不对（要填真的日期，例如 2026-10-8）'),
+            (f'AND({c("date_u")}>0,{c("date_u")}<开账日)', '（开账以前收的不算：开账时没开票的填【往来单位】期初未开票）'),
             (f'{tr(c("sup"))}=""', '没填供应商'),
             (f'{c("sup_i")}=0', '供应商不在【往来单位】'),
             (notnum(c('amt')), '金额要填数字'),
             (f'{c("amt_u")}=0', '没填金额'),
             (f'{c("bcode")}<0', '付款批次要写成 2026-05上（1～15 日装柜）或 2026-05下（16 日～月底）'),
+            (f'{tr(c("date"))}=""', '注意：收票日期没填（算已经收到）'),
             (f'AND({c("bcode")}>0,{c("bkey")}=0)', '注意：这一批没有这家的货（按先后冲）'),
             (f'{c("gb")}=-1', '注意：内销合同号在【出口明细】找不到（按先后冲）'),
             (f'{c("gb")}=-2', '注意：内销合同号是别家供应商的（按先后冲）'),
-            (f'AND({c("bcode")}>0,{c("gb")}>0,{c("gb")}<>{bk})', '注意：付款批次跟内销合同号不是同一批（按付款批次算）'),
+            (f'{c("gb")}=-3', '注意：这个内销合同号有几张报关单都用了（按先后冲；填付款批次就对了）'),
             (f'AND({tr(c("ino"))}<>"",COUNTIFS({JR("ino")},{c("ino")},{JR("sup_i")},{c("sup_i")})>1)', '注意：发票号重复（同一家供应商）'),
         ], empty_if=f'AND({tr(c("date"))}="",{tr(c("sup"))}="",{tr(c("batch"))}="",{tr(c("sno"))}="",{tr(c("ino"))}="",{tr(c("amt"))}="")')
         f['err'] = err_flag(c('tip'))
-        put(ws, r, C, f, FJ_HIDDEN, {'amt_u': MONEY, 'to': None, 'date_u': DATE})
+        put(ws, r, C, f, FJ_HIDDEN, {'amt_u': MONEY, 'to': None, 'date_u': DATE, 'date_e': DATE})
     finish(ws, C, FJ_HIDDEN, C['tip'], FJ1, last)
     print_to_last(ws, [C['date'], C['sup'], C['amt']], C['err'], last, FJ1)
     dv(ws, '=L_工厂', f'{C["sup"]}{R0}:{C["sup"]}{FJ1}', warn=True)

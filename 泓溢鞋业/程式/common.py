@@ -197,3 +197,35 @@ FONT_REMIND = Font(color='FFC55A11')
 def cf_remind(ws, sqref, formula):
     """orange: reminders and 注意 (things to look at, not errors)."""
     ws.conditional_formatting.add(sqref, FormulaRule(formula=[formula], fill=FILL_REMIND, font=FONT_REMIND))
+
+
+def warn(ws, row, column, value):
+    """a red warning text without a frame (it only says something when there is something wrong)"""
+    cell = ws.cell(row, col(column), value)
+    cell.font = F_WARN
+    cell.border = Border()
+    return cell
+
+
+WIDTH_OF_FORMAT = {DATE: 12, 'yyyy"年"m"月"d"日"': 16, 'yyyy"年"m"月"': 12}
+
+
+def fit_widths(ws, money=13, rows=200):
+    """at least wide enough for the number formats of the column (dates, money): LibreOffice shows ### for 2026-04-24 in an
+    11-wide column and for a 7-digit amount with a total in a 12-wide one"""
+    from collections import Counter
+    seen = {}
+    for row in ws.iter_rows(min_row=1, max_row=min(ws.max_row, rows)):
+        for c_ in row:
+            # the input rows of an entry sheet are still empty when it is built: their date formats count too
+            if c_.value is None and c_.number_format not in WIDTH_OF_FORMAT:
+                continue
+            seen.setdefault(c_.column_letter, Counter())[c_.number_format] += 1
+    for letter, cnt in seen.items():
+        cd = ws.column_dimensions[letter]
+        if cd.hidden:
+            continue
+        # every format the column shows counts (a sheet with several blocks has money in one block, text in another)
+        need = max((WIDTH_OF_FORMAT.get(f) or (money if f.startswith('#,##0.00') else 0)) for f in cnt)
+        if need and (cd.width or 8.43) < need:
+            cd.width = need

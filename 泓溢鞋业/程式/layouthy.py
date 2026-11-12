@@ -45,7 +45,8 @@ CT_PARTY = [CT[n] for n in ('收货款', '付货款', '借款', '往来', '收�
 CT_EXP = [CT['运杂费'], CT['费用']]                 # recognised in the 归属月份 (预付／预提 when paid in another month)
 
 # 扣款登记的类型
-KK_TYPES = ['质量扣款', '客户机票等费用', '退货', '折扣', '其他扣款']
+KK_TYPES = ['质量扣款', '返工扣款', '延期扣款', '退货', '折扣', '补柜费用', '其他扣款', '客户机票等费用']
+KK_FEE = KK_TYPES.index('客户机票等费用') + 1      # 客户扣的这一类记销售费用—客户费用，别的冲减主营业务收入
 KK_MODES = ['抵货款', '退私账', '现金退回']           # 处理方式码 1..3 (空＝抵货款)
 ALLOC_BASIS = ['货值', '数量', '平均']               # 分摊依据码 1..3
 REBATE_MODES = ['估算', '实收']                      # 出口退税确认方式 1..2
@@ -163,7 +164,7 @@ CK_SPEC = [('load', '装柜日期\n（报关单第一行填）'), ('dno', '报�
            ('box', '柜号'), ('aqty', '实际数量\n（空＝报关数量）'), ('aprice', '实际单价\n（空＝报关单价）'),
            ('aamt', '实际金额\n（美元）'), ('bprice', '采购单价\n（人民币含税）'), ('bamt', '采购金额\n（人民币）'),
            ('trate', '退税率'),
-           ('batch', '付款批次'), ('due', '付款到期日'), ('rebate', '预计退税\n（人民币）'), ('vno', '凭证号'), ('tip', '问题提示'),
+           ('batch', '付款批次\n（淡绿＝按装柜日期）'), ('due', '付款到期日'), ('rebate', '预计退税\n（人民币）'), ('vno', '凭证号'), ('tip', '问题提示'),
            # hidden
            ('ok', '有效'), ('e_dno', '报关单号(用)'), ('e_load', '装柜日(用)'), ('dline', '报关单首行'), ('did', '报关单行'),
            ('dseq', '报关单序'), ('yy', '装柜年'), ('dkey1', '首行合同键'), ('dok', '报关单有效'), ('dp', '报关单记账'),
@@ -177,10 +178,12 @@ CK_SPEC = [('load', '装柜日期\n（报关单第一行填）'), ('dno', '报�
            ('dw', '分摊权重'), ('ngrp', '内销合同数'), ('gcost', '组采购'),
            ('v1', '应收'), ('v2', '收入'), ('v3', '成本'), ('v4', '应收退税'), ('v5', '退税收入'), ('v6', '应付'),
            ('r1', '排1'), ('r2', '排2'), ('r3', '排3'), ('r4', '排4'), ('nl', '分录行数'),
-           ('vn', '凭证序'), ('vkey', '凭证键'), ('lno', '单内行号'), ('err', '错')]
+           ('vn', '凭证序'), ('vkey', '凭证键'), ('lno', '单内行号'),
+           ('h_cdate', '接着用：合同日'), ('h_cno', '接着用：合同号'), ('h_sdate', '接着用：内销日'), ('h_sno', '接着用：内销号'),
+           ('h_sup', '接着用：供应商'), ('h_cus', '接着用：客户'), ('h_post', '接着用：入账日'), ('h_rate', '接着用：汇率'), ('err', '错')]
 CKc = cols_of(CK_SPEC)
 CK_INPUT = ['load', 'dno', 'ord', 'item', 'prod', 'spec', 'qty', 'price', 'note', 'box', 'aqty', 'aprice', 'bprice']
-CK_CALC = ['cdate', 'cno', 'sdate', 'sno', 'amt', 'sup', 'cus', 'post', 'rate', 'aamt', 'bamt', 'trate']
+CK_CALC = ['cdate', 'cno', 'sdate', 'sno', 'amt', 'sup', 'cus', 'post', 'rate', 'aamt', 'bamt', 'trate', 'batch']
 CK_HIDDEN = hidden_after(CK_SPEC, 'ok')
 CK_V = ['v1', 'v2', 'v3', 'v4', 'v5', 'v6']
 
@@ -219,7 +222,7 @@ FP1 = R0 + N_FP - 1
 FP_SPEC = [('ref', '单号★\n（资金台帐那一行的单号）'), ('cno', '出口合同号★'), ('amt', '金额★\n（那一行的币种）'), ('note', '备注'),
            ('date', '日期'), ('acct', '账户'), ('cat', '收支类别'), ('party', '往来单位'), ('tip', '问题提示'),
            ('zrow', '资金行'), ('ok', '有效'), ('did', '合同行'), ('ctype', '类别类型'), ('date_u', '日期(用)'), ('amt_u', '金额(用)'),
-           ('usd', '收汇美元'), ('cny', '运杂费人民币'), ('err', '错')]
+           ('usd', '收汇美元'), ('cny', '运杂费人民币'), ('cus', '客户序'), ('err', '错')]
 FPc = cols_of(FP_SPEC)
 FP_INPUT = ['ref', 'cno', 'amt', 'note']
 FP_HIDDEN = hidden_after(FP_SPEC, 'zrow')
@@ -248,7 +251,7 @@ FJ_SPEC = [('date', '收票日期★'), ('sup', '供应商★'), ('batch', '付�
            ('amt', '金额★\n（价税合计）'), ('note', '备注'),
            ('to', '归到批次'), ('tip', '问题提示'),
            ('ok', '有效'), ('date_u', '日期(用)'), ('sup_i', '供应商序'), ('bcode', '批次码'), ('gb', '合同的批次'), ('bkey', '批次键'),
-           ('amt_u', '金额(用)'), ('err', '错')]
+           ('amt_u', '金额(用)'), ('date_e', '排序日'), ('err', '错')]
 FJc = cols_of(FJ_SPEC)
 FJ_INPUT = ['date', 'sup', 'batch', 'sno', 'ino', 'amt', 'note']
 FJ_HIDDEN = hidden_after(FJ_SPEC, 'ok')
@@ -300,7 +303,7 @@ SG_SPEC = [('date', '日期★'), ('no', '凭证号★\n（同一张填一样的
            ('vno', '转字号'), ('tip', '问题提示'),
            ('pre', '行有效'), ('date_u', '日期(用)'), ('ym', '年月'), ('s1', '科目序'), ('use', '科目用途'), ('aux', '辅助'), ('did', '合同行'),
            ('v', '金额'), ('gk', '凭证组'), ('bal', '凭证差额'), ('ok', '有效'), ('gko', '有效组'), ('first', '首行'), ('k', '月内第几张'),
-           ('ln', '第几行'), ('vn', '凭证序'), ('vkey', '凭证键'), ('lk', '行键'), ('nl', '分录行数'), ('err', '错')]
+           ('ln', '第几行'), ('vn', '凭证序'), ('vkey', '凭证键'), ('lk', '行键'), ('nl', '分录行数'), ('pl', '合同损益'), ('err', '错')]
 SGc = cols_of(SG_SPEC)
 SG_INPUT = ['date', 'no', 'memo', 'subj', 'party', 'cno', 'dr', 'cr', 'note']
 SG_HIDDEN = hidden_after(SG_SPEC, 'pre')

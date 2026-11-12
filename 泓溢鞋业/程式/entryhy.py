@@ -57,6 +57,9 @@ def build_entry():
     _hl(s[HL])
     _km(s[KM])
     _qc(s[QC])
+    for n_ in ENTRY_SHEETS:
+        if n_ not in (GD, MSG):
+            fit_widths(s[n_], money=13)
     m = s[MSG]
     m.sheet_state = 'hidden'
     m['A1'] = '问题提示的文字（公式算出编号，再到这里取字；别改顺序）'
@@ -150,6 +153,7 @@ def _jc(ws):
         elif k in ('vat', 'trate'):
             c.number_format = RATE
     ws[f'B{SET["name"]}'] = COMPANY or None
+    ws[f'B{SET["name"]}'].alignment = A_WRAP           # the full company name takes two lines
     ws[f'B{SET["open"]}'] = _datetime.date(2026, 1, 1)
     dv(ws, ','.join(REBATE_MODES), f'B{SET["rmode"]}')
     dv(ws, ','.join(REBATE_TO), f'B{SET["rto"]}')
