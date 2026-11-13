@@ -39,7 +39,7 @@ def build_st(ws, r, kind):
     inp(ws, 3, 'E', None, DATE_CN)
     plain(ws, 3, 'F', '截止日').font = F_TOTAL
     inp(ws, 3, 'G', None, DATE_CN)
-    plain(ws, 3, 'H', f'（{who}空着＝第一个；日期空着＝首页那一年）').font = F_HELPER
+    plain(ws, 3, 'H', '（空着＝第一个、首页那一年）').font = F_HELPER
     lst = 'wd_lc' if kh else 'wd_ls'
     dv_list(ws, f'={lst}', 'B3')
     kname = 'wd_kac' if kh else 'wd_kas'

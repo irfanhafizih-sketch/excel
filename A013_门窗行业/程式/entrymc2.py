@@ -37,7 +37,7 @@ def build_tz(ws):
             inp(ws, r, V[k], None, GEN if k == 'w' else None)
         n = tr(c('name'))
         first = f'{INV_X["first"]}{r}'
-        helper(ws, r, INV_X['first'], f'=IF({n}="",0,IF(MATCH({esc(n)},出资人,0)={j},1,0))', INT)
+        helper(ws, r, INV_X['first'], f'=IF({n}="",0,IFERROR(IF(MATCH({esc(n)},出资人,0)={j},1,0),0))', INT)
         helper(ws, r, INV_X['len'], f'=LEN({n})', INT)
         helper(ws, r, INV_X['lk'], f'={"0" if j == 1 else INV_X["lk"] + str(r - 1)}+{first}', INT)
         g = lambda body: f'=IF({first}=0,"",{body})'
@@ -260,7 +260,7 @@ def build_gz(ws):
         gone = f'AND({c("dd_u")}>0,{c("dd_u")}<=截止)'
         f = {
             'key': f'=IF({tr(c("no"))}="","","#"&{tr(c("no"))})',
-            'first': f'=IF({key}="",0,IF(MATCH({esc(key)},资产键,0)={i},1,0))',
+            'first': f'=IF({key}="",0,IFERROR(IF(MATCH({esc(key)},资产键,0)={i},1,0),0))',
             'src_i': '=' + code_of(c('src'), GD_SRC),
             'date_u': date_u(c('date')),
             'dd_u': date_u(c('ddate')),

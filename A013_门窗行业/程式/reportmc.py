@@ -84,7 +84,12 @@ def period_line(ws, row, last, extra=None):
     c.border = Border()
 
 
-def listing(ws, r_head, n, kname, cols, hid, height=36):
+def cf_status(ws, rng_, formula, fill_, font_):
+    """a status colour that also draws the cell border (LibreOffice applies only one of two overlapping conditional formats)"""
+    ws.conditional_formatting.add(rng_, FormulaRule(formula=[formula], fill=fill_, font=font_, border=BORDER))
+
+
+def listing(ws, r_head, n, kname, cols, hid, height=36, border_to=None):
     """a list under header row r_head: row x shows the x-th item (MATCH(x, running count)); cols = (letter, header, width, fmt,
     fn(i, x) -> formula body of item i); returns the last row"""
     heads(ws, r_head, cols[0][0], [c_[1] for c_ in cols], height=height)
@@ -99,7 +104,7 @@ def listing(ws, r_head, n, kname, cols, hid, height=36):
             body = fn(i, x)
             plain(ws, rr, colx, f'=IF({i}=0,"",{body})', fm).border = Border()
     last = r_head + n
-    lined(ws, f'{cols[0][0]}{r_head + 1}:{cols[-1][0]}{last}', f'${hid}{r_head + 1}>0')
+    lined(ws, f'{cols[0][0]}{r_head + 1}:{border_to or cols[-1][0]}{last}', f'${hid}{r_head + 1}>0')
     ws.column_dimensions[hid].hidden = True
     return last
 
@@ -306,9 +311,9 @@ def build_bs(ws, r):
 # ===================================================================================== 收支对比
 DB_LEFT = ([('c_buy_cash', '进货（现付，资金台帐）'), ('c_buy_credit', '进货（赊购，进货登记）')] +
            [(f'c_exp{k}', '支出：' + PL_ITEMS[k - 1][0]) for k in EXP_ITEMS] +
-           [('c_exp_other', '支出：其他算进支出的（往来款等，按收支类别的归类）'), ('c_fa', '购置设备'),
-            ('c_refund', '销售退款（现款销售退给客户的、销售登记的退货）')])
-DB_RIGHT = [('c_cash_sale', '现款销售（当场收的）'), ('c_paid', '赊销已收（销售登记里已经收到钱的部分，含订金冲的）'),
+           [('c_exp_other', '支出：其他（往来款等归进支出的）'), ('c_fa', '购置设备'),
+            ('c_refund', '销售退款（现款退款、赊销退货）')])
+DB_RIGHT = [('c_cash_sale', '现款销售（当场收的）'), ('c_paid', '赊销已收（含订金冲掉的）'),
             ('c_unpaid', '赊销未收（应收款）')]
 DB_RULES = [
     '统计口径：',
@@ -334,7 +339,7 @@ def build_db(ws, r):
     note(ws, '看这一段时间进的货、花出去的钱，跟卖出去的（收到的钱和还没收的应收款）哪个大。①是本月、本年累计、开账以来，②是选的那一年每个月，'
              '③是统计口径（哪些算、哪些不算）。资金余额只是参考（投资、借款进来的钱也在里面）。', last, height=40)
     period_line(ws, 3, last)
-    widths(ws, {'A': 50, 'B': 16, 'C': 16, 'D': 16})
+    widths(ws, {'A': 46, 'B': 17, 'C': 17, 'D': 17})
     rr = 5
     section(ws, rr, '① 对比（本月、本年累计、开账以来）')
     heads(ws, rr + 1, 'A', ['项目', '本月', '本年累计', '开账以来'], height=22)
@@ -377,7 +382,7 @@ def build_db(ws, r):
     for k, lab in DB_RIGHT:
         line(k, '　　' + lab)
     line('c_sales', '销售合计（已收＋应收款）', bold=True)
-    line('c_oi', '　　其他收入（卖废料、返利等；基础资料选了「算进收入」才加进下一行）')
+    line('c_oi', '　　其他收入（卖废料、返利等，单独列）')
     line('c_right', '收入方合计', bold=True)
     x += 1
     line('c_diff', '差额（收入方合计－进货＋所有支出）', bold=True)
@@ -385,7 +390,9 @@ def build_db(ws, r):
     c.font = BOLD
     for j, p in enumerate(per3):
         col_ = CL(2 + j)
-        plain(ws, x, col_, '=' + verdict(md('c_diff', p))).font = BOLD
+        c_ = plain(ws, x, col_, '=' + verdict(md('c_diff', p)), wrap=True)
+        c_.font = BOLD
+    ws.row_dimensions[x].height = 30
     rows['verdict'] = x
     cf_good(ws, f'B{x}:D{x}', f'LEFT(B{x},4)="收入大于"')
     cf_bad(ws, f'B{x}:D{x}', f'LEFT(B{x},4)="支出大于"')
@@ -397,13 +404,13 @@ def build_db(ws, r):
     sub.border = Border()
     x += 1
     begin = {'本月': 'SUM(zd_b_mb)', '本年': 'SUM(zd_b_y0)', '开账以来': 'SUM(zd_open)'}
-    line('m_begin', '　　期初资金余额（所有账户合计：月初、年初、开账时）', val=lambda p: begin[p])
-    line('m_end', '　　期末资金余额（所有账户合计，到选的月末）', val=lambda p: 'SUM(zd_b_me)')
+    line('m_begin', '　　期初资金余额（月初、年初、开账时）', val=lambda p: begin[p])
+    line('m_end', '　　期末资金余额（所有账户，到选的月末）', val=lambda p: 'SUM(zd_b_me)')
     line('c_rc_cash', '　　这一段收到的客户款：现金')
     line('c_rc_bank', '　　这一段收到的客户款：转账、微信等')
     line('c_rc_none', '　　这一段收到的客户款：没写方式的')
-    line('c_pend_in', '　　待查收入（类别、单位没对上，没算进上面）')
-    line('c_pend_out', '　　待查支出（类别、单位没对上，没算进上面）')
+    line('c_pend_in', '　　待查收入（没对上，没算进上面）')
+    line('c_pend_out', '　　待查支出（没对上，没算进上面）')
     ROWS['db'] = rows
     for k in ('c_pend_in', 'c_pend_out'):
         cf_bad(ws, f'B{rows[k]}:D{rows[k]}', f'ABS(N(B{rows[k]}))>=0.01')
@@ -590,7 +597,23 @@ def build_home(ws, r):
     for x in range(rr + 2 + 8, rr + 2 + 10):
         cf_bad(ws, f'G{x}', f'ABS(N(G{x}))>=0.01')
     ROWS['home_right'] = rr + 2
-    rr = rr + 2 + max(len(left), len(right)) + 1
+    # the two personal accounts in plain words (only when there is something to say)
+    gq = f'SUMIFS(zd_b_me,zd_type,{AT["个人保管"]})'
+    dz = f'SUMIFS(zd_b_me,zd_type,{AT["个人垫付"]})'
+    x0 = rr + 2 + max(len(left), len(right))
+    msgs = [(f'=IF({gq}<-0.005,"管钱人（个人保管）的账户月末是负数 "&TEXT(-{gq},"#,##0.00")&" 元：照资金台帐，付出去的比收进来的多，'
+             f'多出来的钱是谁出的账上没有记（例如还没投的增资、借的钱、股东另外拿的钱）；资产负债表先算在其他应付款—管钱人垫付。问清楚以后在资金台帐记'
+             f'「股东投入」或「借入款」，这个负数就没了。","")'),
+            (f'=IF({dz}<-0.005,"代垫报销人垫的钱还有 "&TEXT(-{dz},"#,##0.00")&" 元没报销（费用已经算了）：管钱人转款给他时，资金台帐记「报销转款」、'
+             f'对方账户选代垫报销人。","")')]
+    ROWS['home_msgs'] = x0
+    for k, f in enumerate(msgs):
+        ws.merge_cells(f'A{x0 + k}:H{x0 + k}')
+        c_ = ws.cell(x0 + k, 1, f)
+        c_.font = F_WARN
+        c_.alignment = A_WRAP
+        ws.row_dimensions[x0 + k].height = 30
+    rr = x0 + len(msgs) + 1
     section(ws, rr, '③ 收支对比（进货＋所有支出 跟 销售（已收＋应收款））')
     heads(ws, rr + 1, 'A', ['项目', '本月', '本年累计', '开账以来'])
     db = ROWS['db']
@@ -601,7 +624,9 @@ def build_home(ws, r):
         c_ = plain(ws, x, 'A', f'=HYPERLINK("#\'{DB_}\'!A1","{label}")')
         c_.font = F_LINK
         for j, col_ in enumerate('BCD'):
-            plain(ws, x, col_, f"='{DB_}'!{CL(2 + j)}{db[k]}", None if k == 'verdict' else MONEY)
+            plain(ws, x, col_, f"='{DB_}'!{CL(2 + j)}{db[k]}", None if k == 'verdict' else MONEY, wrap=k == 'verdict')
+        if k == 'verdict':
+            ws.row_dimensions[x].height = 30
     ROWS['home_db'] = rr + 2
     vx = rr + 2 + 4
     cf_good(ws, f'B{vx}:D{vx}', f'LEFT(B{vx},4)="收入大于"')

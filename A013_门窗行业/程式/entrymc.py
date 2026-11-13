@@ -238,7 +238,7 @@ def _jc(ws):
         j = i - ACC0 + 1
         t = f'{ACC_H["type_i"]}{i}'
         helper(ws, i, ACC_H['type_i'], f'=IF({a}="",0,{code_of(ACCc["type"] + str(i), ACC_TYPES)})', INT)
-        helper(ws, i, ACC_H['first'], f'=IF({tr(a)}="",0,IF(MATCH({esc(tr(a))},账户,0)={j},1,0))', INT)
+        helper(ws, i, ACC_H['first'], f'=IF({tr(a)}="",0,IFERROR(IF(MATCH({esc(tr(a))},账户,0)={j},1,0),0))', INT)
         helper(ws, i, ACC_H['open_u'], f'=IF({ACC_H["first"]}{i}=1,N({ACCc["open"]}{i}),0)', MONEY)
         auto(ws, i, ACCc['bal'], (f'=IF({a}="","",ROUND(N({ACCc["open"]}{i})+SUMIFS({zjr("net")},{zjr("acct_i")},{j},{zjr("date_u")},"<="&截止)'
                                   f'-SUMIFS({zjr("net")},{zjr("peer_t")},{j},{zjr("date_u")},"<="&截止),2))'), MONEY)
@@ -285,7 +285,7 @@ def _jc(ws):
             dflt = f'IF({u}={t},{v},{dflt})'
         dbcode = code_of(dbc, DB_KINDS)
         helper(ws, i, CAT_H['db_i'], f'=IF({free},IF({dbcode}>0,{dbcode},{dflt}),0)', INT)
-        helper(ws, i, CAT_H['first'], f'=IF({tr(a)}="",0,IF(MATCH({esc(tr(a))},类别,0)={j},1,0))', INT)
+        helper(ws, i, CAT_H['first'], f'=IF({tr(a)}="",0,IFERROR(IF(MATCH({esc(tr(a))},类别,0)={j},1,0),0))', INT)
         auto(ws, i, CATc['tip'], codechain([
             (wild(a), WILD_MSG),
             (f'{CAT_H["first"]}{i}=0', '类别重复（只认第一个）'),
@@ -314,7 +314,7 @@ def _jc(ws):
             inp(ws, i, RYc[k], v)
         a = f'{RYc["name"]}{i}'
         j = i - RY0 + 1
-        helper(ws, i, RY_H['first'], f'=IF({tr(a)}="",0,IF(MATCH({esc(tr(a))},人员,0)={j},1,0))', INT)
+        helper(ws, i, RY_H['first'], f'=IF({tr(a)}="",0,IFERROR(IF(MATCH({esc(tr(a))},人员,0)={j},1,0),0))', INT)
         rl = tr(f'{RYc["role"]}{i}')
         auto(ws, i, RYc['tip'], codechain([
             (f'{RY_H["first"]}{i}=0', '姓名重复'),
@@ -333,7 +333,7 @@ def _jc(ws):
             inp(ws, i, XMc[k], v)
         a = f'{XMc["name"]}{i}'
         j = i - XM0 + 1
-        helper(ws, i, XM_H['first'], f'=IF({tr(a)}="",0,IF(MATCH({esc(tr(a))},项目,0)={j},1,0))', INT)
+        helper(ws, i, XM_H['first'], f'=IF({tr(a)}="",0,IFERROR(IF(MATCH({esc(tr(a))},项目,0)={j},1,0),0))', INT)
         helper(ws, i, XM_H['seq'], j, INT)
         auto(ws, i, XMc['tip'], codechain([
             (wild(a), WILD_MSG),
@@ -385,7 +385,7 @@ def _wl(ws):
         h = c('h')
         f = {
             'type_i': '=' + code_of(c('type'), PARTY_TYPES),
-            'first': f'=IF({n}="",0,IF(MATCH({esc(n)},单位,0)={i},1,0))',
+            'first': f'=IF({n}="",0,IFERROR(IF(MATCH({esc(n)},单位,0)={i},1,0),0))',
             'h0': f'=IF({first}=1,N({c("o_ar")})+N({c("o_pre")})-N({c("o_ap")})-N({c("o_dep")}),0)',
             'o0': f'=IF({first}=1,SUMIFS({qc("o")},{qc("party_i")},{i},{qc("ok")},1),0)',
             'l0': f'=IF({first}=1,SUMIFS({qc("l")},{qc("party_i")},{i},{qc("ok")},1),0)',

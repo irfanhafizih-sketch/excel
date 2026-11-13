@@ -23,7 +23,7 @@ def build_zj(ws):
                       '记支出（他的余额变负数＝待报销），管钱人转钱给他报销：账户选管钱人、类别「报销转款」、对方账户选代垫报销人（费用只算一次）。'
                       '红字的行要改：类别、单位、编号、对方账户没对上的钱照样算在账户上，先算「待查」（资产负债表单独一行）。不要在中间插行，在下面空行接着填。',
                       {'date': 16, 'acct': 14, 'memo': 24, 'inc': 13, 'out': 13, 'bal': 14, 'way': 7, 'cat': 12, 'party': 14, 'proj': 16,
-                       'peer': 14, 'asset': 10, 'who': 9, 'note': 20, 'tip': 40},
+                       'peer': 14, 'asset': 12, 'who': 9, 'note': 20, 'tip': 40},
                       'D4', TAB_BLUE, note_h=92, hdr_h=44, fmts={'date': DATE_CN, 'inc': MONEY, 'out': MONEY, 'asset': '@'})
     T = lambda t: first_of(CT[t])
     for r in range(R0, ZJ1 + 1):

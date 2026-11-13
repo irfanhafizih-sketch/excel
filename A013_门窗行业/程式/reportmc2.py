@@ -1,7 +1,7 @@
 """A013 门窗业 report book: 往来跟进, 费用明细, 进货汇总, 销售汇总, 固定资产折旧, 投资汇总."""
 from openpyxl.styles import Border, Alignment
 from rbasemc import *
-from reportmc import listing, lined, period_line, landscape, BOLD
+from reportmc import listing, lined, period_line, landscape, BOLD, cf_status
 from ledgermc import md, EXP_ITEMS, PCOL, MD
 
 MON_LO = lambda m: f'DATE(选年,{m},0)'
@@ -49,16 +49,17 @@ def build_wg(ws, r):
             ('G', '预收订金', 14, MONEY, lambda i, x: f'MAX(0,-INDEX(wd_h_me,{i}))'),
             ('H', '最早没收清\n的那一笔', 16, DATE_CN, lambda i, x: f'IF(INDEX(wd_old,{i})>0,INDEX(wd_old,{i}),"")'),
             ('I', '到月末\n（天）', 9, INT, I('days')), ('J', '状态', 12, None, I('st'))]
-    end = listing(ws, r1 + 2, L_CUS, 'wd_kc', cols, 'L', height=40)
+    end = listing(ws, r1 + 2, L_CUS, 'wd_kc', cols, 'L', height=40, border_to='I')
     tot = r1 + 1
     total(ws, tot, 'A', '合计')
     for col_ in 'CDEFG':
         total(ws, tot, col_, f'=SUM({col_}{r1 + 3}:{col_}{end})', MONEY)
     total(ws, tot, 'H', f'="共 "&MAX(wd_kc)&" 个"')
     ROWS['wg_c'] = (r1 + 3, tot)
-    cf_bad(ws, f'J{r1 + 3}:J{end}', f'$J{r1 + 3}="要跟进"')
-    cf_remind(ws, f'J{r1 + 3}:J{end}', f'$J{r1 + 3}="未收清"')
-    cf_good(ws, f'J{r1 + 3}:J{end}', f'$J{r1 + 3}="已结清"')
+    cf_status(ws, f'J{r1 + 3}:J{end}', f'$J{r1 + 3}="要跟进"', BAD_FILL, BAD_FONT)
+    cf_status(ws, f'J{r1 + 3}:J{end}', f'$J{r1 + 3}="未收清"', FILL_REMIND, FONT_REMIND)
+    cf_status(ws, f'J{r1 + 3}:J{end}', f'$J{r1 + 3}="已结清"', GOOD_FILL, GOOD_FONT)
+    cf_status(ws, f'J{r1 + 3}:J{end}', f'$L{r1 + 3}>0', None, None)
     # the header of ① sits on row r1+2, the totals on r1+1 (above the header, so the list can grow)
     # ② 供应商
     section(ws, r2, '② 供应商（货款）')
@@ -67,15 +68,16 @@ def build_wg(ws, r):
             ('D', '累计进货', None, MONEY, I('buy')), ('E', '累计付款', None, MONEY, I('paid')),
             ('F', '应付余额', None, MONEY, lambda i, x: f'MAX(0,-INDEX(wd_h_me,{i}))'),
             ('G', '预付', None, MONEY, lambda i, x: f'MAX(0,INDEX(wd_h_me,{i}))'), ('H', '状态', None, None, I('st'))]
-    end = listing(ws, r2 + 2, L_SUP, 'wd_ks', cols, 'M', height=40)
+    end = listing(ws, r2 + 2, L_SUP, 'wd_ks', cols, 'M', height=40, border_to='G')
     tot = r2 + 1
     total(ws, tot, 'A', '合计')
     for col_ in 'CDEFG':
         total(ws, tot, col_, f'=SUM({col_}{r2 + 3}:{col_}{end})', MONEY)
     total(ws, tot, 'H', f'="共 "&MAX(wd_ks)&" 个"')
     ROWS['wg_s'] = (r2 + 3, tot)
-    cf_remind(ws, f'H{r2 + 3}:H{end}', f'$H{r2 + 3}="未付清"')
-    cf_good(ws, f'H{r2 + 3}:H{end}', f'$H{r2 + 3}="已结清"')
+    cf_status(ws, f'H{r2 + 3}:H{end}', f'$H{r2 + 3}="未付清"', FILL_REMIND, FONT_REMIND)
+    cf_status(ws, f'H{r2 + 3}:H{end}', f'$H{r2 + 3}="已结清"', GOOD_FILL, GOOD_FONT)
+    cf_status(ws, f'H{r2 + 3}:H{end}', f'$M{r2 + 3}>0', None, None)
     # ③ 个人往来
     section(ws, r3, '③ 个人往来（往来款：押金、借支等；借款）')
     expl = lambda i, x: (f'IF(INDEX(wd_o_me,{i})>0.005,"他欠我们 "&TEXT(INDEX(wd_o_me,{i}),"#,##0.00"),IF(INDEX(wd_o_me,{i})<-0.005,'
@@ -318,7 +320,7 @@ def build_tzh(ws, r):
             ('E', '实缴\n（前期投资）', 14, MONEY, lambda i, x: f'ROUND(SUMIFS({t("paid_u")},{t("inv_i")},{i},{t("ok")},1),2)'),
             ('F', '开账以后投入\n（到月末）', 14, MONEY,
              lambda i, x: f'ROUND(SUMIFS({z("cap")},{z("inv_i")},{i},{z("cls")},{CT["股东投入"]},{upto(z("date_u"), "月末日")}),2)'),
-            ('G', '开账以后取款\n（到月末）', 14, MONEY,
+            ('G', '开账以后取款\n（到月末）', 18, MONEY,
              lambda i, x: f'ROUND(-SUMIFS({z("cap")},{z("inv_i")},{i},{z("cls")},{CT["股东取款"]},{upto(z("date_u"), "月末日")}),2)'),
             ('H', '实收资本\n（月末）', 14, MONEY, lambda i, x: f'ROUND({CL(5)}{{row}}+F{{row}}-G{{row}},2)'),
             ('I', '状态', 12, None, lambda i, x: f'INDEX({r.inv("state")},{i})&""')]
@@ -358,9 +360,9 @@ def build_tzh(ws, r):
                ('开账时的实收资本（前期投资的实缴）', '报_开账资本'), ('倒算的未分配利润（资产－负债－实收资本）', '报_倒算')]
     ROWS['tzh3'] = y
     for k, (lab, n_) in enumerate(opening):
-        ws.merge_cells(f'A{y + k}:C{y + k}')
+        ws.merge_cells(f'A{y + k}:E{y + k}')
         plain(ws, y + k, 'A', lab)
-        plain(ws, y + k, 'D', '=' + n_, MONEY)
+        plain(ws, y + k, 'F', '=' + n_, MONEY)
     end_all = y + len(opening) - 1
     ws.print_area = f'A1:{last}{end_all}'
     ws.freeze_panes = 'B5'
