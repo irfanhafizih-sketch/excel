@@ -338,6 +338,9 @@ def build_xm(ws, r):
     cf_bad(ws, f'J{chk}', f'ABS(J{chk})>0.005')
     sec['n'] = dict(top=top, rows=rows3, tot=t3, chk=chk)
     ROWS['xm'] = sec
+    w_top, n_top = sec['w']['top'], sec['n']['top']
+    plain(ws, 4, 'A', f'=HYPERLINK("#\'{ws.title}\'!A{w_top}","→ 跳到 ② 维保合同（第 {w_top} 行）")').font = F_LINK
+    plain(ws, 4, 'H', f'=HYPERLINK("#\'{ws.title}\'!A{n_top}","→ 跳到 ③ 没挂合同的、核对（第 {n_top} 行）")').font = F_LINK
     ws.freeze_panes = 'C5'
     landscape(ws)
     ws.print_area = f'A1:{last_col}{chk}'
@@ -433,6 +436,7 @@ def build_xdt(ws, r):
         ws.merge_cells(start_row=rr, start_column=cc + 1, end_row=rr, end_column=cc + 2)
         plain(ws, rr, CL(cc + 1), f'={X(key)}', MONEY)
     tops['summ'] = dict(top=top, list0=top + 1)
+    plain(ws, 5, 'A', f'=HYPERLINK("#\'{ws.title}\'!A{top}","→ 跳到 ⑦ 小结（第 {top} 行）")').font = F_LINK
     end = top + 1 + (len(XDT_SUMM) + 2) // 3
     ROWS['xdt'] = tops
     widths(ws, {'A': 14, 'B': 16, 'C': 16, 'D': 16, 'E': 16, 'F': 15, 'G': 15, 'H': 14, 'I': 12})
@@ -958,6 +962,8 @@ def build_cd(ws, r):
     landscape(ws)
     ws.print_area = f'A1:{last_col}{x}'
     ROWS['cd'] = dict(acc0=7, top=top, list0=top + 2, n=N_BILL, nobill=x)
+    plain(ws, 4, 'A', f'=HYPERLINK("#\'{ws.title}\'!A{top}","→ 跳到 ② 每一张票（第 {top} 行）")').font = F_LINK
+    plain(ws, 4, 'E', f'=HYPERLINK("#\'{ws.title}\'!A{x}","→ 跳到 ③ 没填票据号的（第 {x} 行）")').font = F_LINK
 
 
 # ===================================================================================== 往来款
