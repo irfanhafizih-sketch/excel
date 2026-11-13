@@ -9,8 +9,9 @@ from calc100 import esc, mod_name
 import ledger100
 import guide100
 
-TABS = {HOME: TAB_NAVY, YS: TAB_GREEN, YF: TAB_GREEN, HT: TAB_GREEN, ZBJ: TAB_ORANGE, FPG: TAB_PURPLE, FPH: TAB_PURPLE,
-        WBG: TAB_ORANGE, MK: TAB_BLUE, ZB: TAB_BLUE, SM: TAB_GRAY}
+TABS = {HOME: TAB_NAVY, PLS: TAB_NAVY, BSS: TAB_NAVY, XMS: TAB_NAVY, XDS: TAB_NAVY, YS: TAB_GREEN, YF: TAB_GREEN, HT: TAB_GREEN,
+        DZS: TAB_GREEN, ZBJ: TAB_ORANGE, FPG: TAB_PURPLE, FPH: TAB_PURPLE, WBG: TAB_ORANGE, WFS: TAB_ORANGE, TCS: TAB_ORANGE,
+        MK: TAB_BLUE, ZB: TAB_BLUE, RJS: TAB_BLUE, CDS: TAB_BLUE, WLS: TAB_BLUE, SM: TAB_GRAY}
 
 
 def build_report(wb, ext=True):
@@ -24,21 +25,36 @@ def build_report(wb, ext=True):
         s[n] = wb.create_sheet(n)
         if n in TABS:
             s[n].sheet_properties.tabColor = TABS[n]
+    import ledger100b
+    import report100b as rb
     home_names(s[HOME], r)
     ledger100.build_hd(s[HD], r)
     ledger100.build_pd(s[KD], r, 'kh')
     ledger100.build_pd(s[GD], r, 'gy')
     ledger100.build_fd(s[FD], r)
     ledger100.build_td(s[TD], r)
+    ledger100b.build_ld(s[LD], r)
+    ledger100b.build_pl_base(s[PD], r)
+    ledger100b.build_xd(s[XD], r)
+    rb.build_pl(s[PLS], r)
+    rb.build_bs(s[BSS], r)
+    rb.build_xm(s[XMS], r)
+    rb.build_xdt(s[XDS], r)
     build_party(s[YS], r, 'kh')
     build_party(s[YF], r, 'gy')
     build_ht(s[HT], r)
+    rb.build_dz(s[DZS], r)
     build_zbj(s[ZBJ], r)
     build_fpg(s[FPG], r)
     build_fph(s[FPH], r)
     build_wbg(s[WBG], r)
+    rb.build_wf(s[WFS], r)
+    rb.build_tc(s[TCS], r)
     build_mk(s[MK], r)
     build_zb(s[ZB], r)
+    rb.build_rj(s[RJS], r)
+    rb.build_cd(s[CDS], r)
+    rb.build_wl(s[WLS], r)
     build_sm(s[SM], r)
     build_home(s[HOME], r)
     for n in HIDDEN:
@@ -110,7 +126,7 @@ def build_party(ws, r, kind):
     v, od = ('收', '逾期') if kh else ('付', '到期没付')
     I = lambda key: (lambda i, x: f'INDEX({p}_{key},{i})')
     cols = [('A', '序号', 5, INT, lambda i, x: str(x)), ('B', who, 16, None, I('name')),
-            ('C', f'期初应{v}', 13, MONEY, I('bal0')), ('D', f'本期应{v}\n（合同节点{"、维保费" if kh else ""}、{"收费单" if kh else "配件单"}、调整）', 15, MONEY, I('bill')),
+            ('C', f'期初应{v}', 13, MONEY, I('bal0')), ('D', f'本期应{v}\n（合同节点{"、维保费" if kh else ""}、{"收费单" if kh else "配件单"}、检验费、调整）', 15, MONEY, I('bill')),
             ('E', f'本期{v}款', 13, MONEY, I('cash')), ('F', f'期末应{v}\n（负数＝预{v}）', 14, MONEY, I('bal1')),
             ('G', '还没到期', 13, MONEY, I('nd')), ('H', f'{od}\n3 个月内', 12, MONEY, lambda i, x: f'INDEX({p}_u0,{i})-INDEX({p}_u3,{i})'),
             ('I', f'{od}\n3～6 个月', 12, MONEY, lambda i, x: f'INDEX({p}_u3,{i})-INDEX({p}_u6,{i})'),
@@ -120,7 +136,7 @@ def build_party(ws, r, kind):
     last_col = 'N'
     title(ws, f'{"应收" if kh else "应付"}账款（按{who}；期间、截止日期在【首页】改）', last_col)
     note(ws, (f'每个有往来的{who}一行。期初＝起始日以前{"欠我们" if kh else "我们欠他"}的（含【{who}】表的期初），本期应{v}＝这段期间到了节点的'
-              f'合同款{"、维保费" if kh else ""}、{"收费单" if kh else "配件单"}和调整，本期{v}款＝【资金台帐】{"收客户款" if kh else "付供应商款"}，'
+              f'合同款{"、维保费" if kh else ""}、{"收费单" if kh else "配件单"}、检验检测费和调整，本期{v}款＝【资金台帐】{"收客户款" if kh else "付供应商款"}，'
               f'期末＝期初＋本期应{v}－本期{v}款。{od}按账期算（每份合同、每张单的账期），这家所有的{v}款先冲最早到期的；'
               f'还没到期的质保金不算在应{v}里，单独列在「质保金未{v}」。每份合同的明细看【合同执行】。'), last_col, height=48)
     period_line(ws, 3, last_col)
@@ -167,8 +183,8 @@ def build_ht(ws, r):
             ('Q', '合同还没收／付\n（含没到节点的）', 14, MONEY, H('left')), ('R', '状态', 15, None, H('state'))]
     last_col = 'R'
     title(ws, '合同执行（销售安装、维保、采购合同，截止日期在【首页】改）', last_col)
-    note(ws, '每份有往来或还在执行的合同一行：销售安装、维保合同是应收（我们收），采购合同是应付（我们付）。应收／应付＝到了节点的钱（销售安装：签订、'
-             '到货、验收、质保到期；维保：到了收费日的期；挂在合同上的收费单、配件单、调整也算），已收／已付＝资金台帐关联单号填了这个合同号的，'
+    note(ws, '每份有往来或还在执行的合同一行：销售安装、维保合同是应收（我们收），采购合同是应付（我们付）。应收／应付＝到了节点的钱（销售安装、采购：签订、'
+             '排产、到货、验收、质保到期；维保：到了收费日的期；挂在合同上的收费单、配件单、调整也算），已收／已付＝资金台帐关联单号填了这个合同号的，'
              '已开票＝发票填了对应这个合同号的。不要票的合同显示「不要票」。没填合同号的收付款、发票只算在单位的总账（【应收账款】【应付账款】）。'
              '标题行可以筛选（按类型、单位、状态）。', last_col, height=48)
     period_line(ws, 3, last_col)
@@ -199,13 +215,13 @@ def build_zbj(ws, r):
         section(ws, top, label)
         ws.merge_cells(f'A{top + 1}:{last_col}{top + 1}')
         plain(ws, top + 1, 'A', f'="共 "&MAX({kname})&" 份，没{verb}的 "&{money_text(f"SUMIFS(hd_retl,hd_act_r{side},1)")}&"，其中已经到期 "'
-                                f'&{money_text(f"SUMIFS(hd_retl,hd_act_r{side},1,hd_d4,{chr(34)}<={chr(34)}&止日,hd_d4,{chr(34)}>0{chr(34)})")}').font = F_PLAIN
+                                f'&{money_text(f"SUMIFS(hd_retl,hd_act_r{side},1,hd_d5,{chr(34)}<={chr(34)}&止日,hd_d5,{chr(34)}>0{chr(34)})")}').font = F_PLAIN
         ws[f'A{top + 1}'].border = Border()
         H = lambda key: (lambda i, x: f'INDEX(hd_{key},{i})')
         cols = [('A', '序号', 5, INT, lambda i, x: str(x)), ('B', '合同号', 14, None, H('no')),
                 ('C', '客户' if side == 1 else '供应商', 16, None, H('party')),
-                ('D', '验收日期', 12, DATE, lambda i, x: nz_date(f'INDEX(hd_d3,{i})')),
-                ('E', '质保到期日', 12, DATE, lambda i, x: nz_date(f'INDEX(hd_d4,{i})')),
+                ('D', '验收日期', 12, DATE, lambda i, x: nz_date(f'INDEX(hd_d4,{i})')),
+                ('E', '质保到期日', 12, DATE, lambda i, x: nz_date(f'INDEX(hd_d5,{i})')),
                 ('F', '质保金', 13, MONEY, H('ret')), ('G', f'已{verb}', 13, MONEY, H('retr')), ('H', f'没{verb}', 13, MONEY, H('retl')),
                 ('I', '状态', 11, None, H('rstat')), ('J', '过了几天', 9, INT, H('rdays'))]
         n = N_XA if side == 1 else N_CA
@@ -390,10 +406,11 @@ def build_wbg(ws, r):
     top = last + 2
     section(ws, top, '④ 年检快到、已经过期的电梯')
     T = lambda key: (lambda i, x: f'INDEX(td_{key},{i})')
-    cols = [('A', '序号', 5, INT, lambda i, x: str(x)), ('B', '电梯编号', 14, None, T('no')), ('C', '使用单位／项目', 16, None, T('user')),
-            ('D', '维保合同号', 22, None, T('con')), ('E', '客户', 6, None, T('cus')),
+    cols = [('A', '序号', 5, INT, lambda i, x: str(x)), ('B', '出厂编号', 14, None, T('no')), ('C', '使用单位', 16, None, T('user')),
+            ('D', '所属辖区', 22, None, T('area')), ('E', '维保人', 6, None, T('wr')),
             ('F', '下次年检', 12, DATE, lambda i, x: nz_date(f'INDEX(td_insp,{i})')), ('G', '还有几天', 8, INT, T('days')),
-            ('H', '状态', 13, None, lambda i, x: f'IF(INDEX(td_days,{i})<0,"已经过期","快到了")')]
+            ('H', '状态', 13, None, lambda i, x: f'IF(INDEX(td_days,{i})<0,"已经过期","快到了")'),
+            ('I', '维保合同号', 13, None, T('con'))]
     last = listing(ws, top + 1, N_DT, 'td_k', cols, 'M')
     cf_bad(ws, f'H{top + 2}:H{last}', f'H{top + 2}="已经过期"')
     sec['insp'] = dict(top=top, list0=top + 2, last=last)
@@ -417,7 +434,7 @@ def build_mk(ws, r):
     note(ws, '① 本期每个模块：新签的销售合同额（销售安装合同的合同金额、维保合同的合同总额，按签订日期）、本期应收（到了节点的合同款、维保费、'
              '收费单、调整）、本期收客户款、本期应付（采购合同节点、配件单、调整）、本期付供应商款、本期费用（资金台帐费用类，按业务模块）、其他收入，'
              '最后一栏是现金：收款＋其他收入－付款－费用。收付款的模块按资金台帐那一行的业务模块（按合同自动带）。② 截止日期那一年每个月的现金。'
-             '这不是利润表（应收应付、付货款都按发生算，没分摊费用）。', last_col, height=48)
+             '这不是利润表（应收应付、付货款都按发生算，没分摊费用）：利润看【利润表】【项目损益】。', last_col, height=48)
     period_line(ws, 3, last_col)
     section(ws, 5, '① 本期')
     heads(ws, 6, 'A', ['业务模块', '新签销售合同额', '本期应收', '本期收客户款', '本期应付', '本期付供应商款', '本期费用', '本期其他收入',
@@ -596,8 +613,8 @@ ENTRY_TIPS = [('基础资料（开票公司）', JC, COc['tip'], CO0, CO1), ('�
               ('基础资料（收支类别）', JC, CATc['tip'], CAT0, CAT1), ('客户', KH, PTc['tip'], R0, KH1), ('供应商', GY, PTc['tip'], R0, GY1),
               ('资金台帐', ZJ, ZJc['tip'], R0, ZJ1), ('销售安装合同', XA, XAc['tip'], R0, XA1), ('维保合同', WB, WBc['tip'], R0, WB1),
               ('电梯台账', DT, DTc['tip'], R0, DT1), ('采购合同', CA, CAc['tip'], R0, CA1), ('收费单', SF, SFc['tip'], R0, SF1),
-              ('配件单', PJ, PJc['tip'], R0, PJ1), ('应收应付调整', TZ, TZc['tip'], R0, TZ1), ('销项发票', XX, FPc['tip'], R0, XX1),
-              ('进项发票', JX, FPc['tip'], R0, JX1)]
+              ('配件单', PJ, PJc['tip'], R0, PJ1), ('检验检测费', JY, JYc['tip'], R0, JY1), ('应收应付调整', TZ, TZc['tip'], R0, TZ1),
+              ('销项发票', XX, FPc['tip'], R0, XX1), ('进项发票', JX, FPc['tip'], R0, JX1), ('基础资料（人员）', JC, RYc['tip'], RY0, RY1)]
 
 
 def build_home(ws, r):
@@ -621,7 +638,7 @@ def build_home(ws, r):
     heads(ws, rr + 1, 'A', ['项目', '金额'])
     mk = ROWS['mk']['tot']
     z = r.zj
-    left = [('开单（到了节点的应收、维保费、收费单）', f"='{MK}'!C{mk}", MK), ('收客户款', f"='{MK}'!D{mk}", MK),
+    left = [('开单（节点应收、维保费、收费单）', f"='{MK}'!C{mk}", MK), ('收客户款', f"='{MK}'!D{mk}", MK),
             ('采购（到了节点的应付、配件单）', f"='{MK}'!E{mk}", MK), ('付供应商款', f"='{MK}'!F{mk}", MK),
             ('费用支出', f"='{MK}'!G{mk}", MK), ('新签销售合同额', f"='{MK}'!B{mk}", MK),
             ('开出的销项发票（价税合计）', '=SUM(fd_xs)', FPH), ('收到的进项发票（价税合计）', '=SUM(fd_js)', FPH)]
@@ -682,6 +699,31 @@ def build_home(ws, r):
     for i, n in enumerate(VISIBLE[1:]):
         c_ = plain(ws, rr + 1 + i, 'F', f'=HYPERLINK("#\'{n}\'!A1","{n}")')
         c_.font = F_LINK
-    end = max(rr + 1 + N_ACC, rr + len(VISIBLE))
+    # ⑦ 本期利润 and the balance sheet check
+    pr = rr + 2 + N_ACC + 1
+    section(ws, pr, '⑦ 本期利润（内账含税口径，看【利润表】【项目损益】）')
+    heads(ws, pr + 1, 'A', ['项目', '金额'])
+    plr = ROWS['pl']['rows']
+    bsr = ROWS['bs']['rows']
+    pl_items = [('营业收入', f"='{PLS}'!C{plr[('tot', 1)]}", PLS), ('营业成本', f"='{PLS}'!C{plr[('tot', 8)]}", PLS),
+                ('毛利', f"='{PLS}'!C{plr[('gp', None)]}", PLS), ('净利润（本期）', f"='{PLS}'!C{plr[('np', None)]}", PLS),
+                ('净利润（本年累计）', f"='{PLS}'!D{plr[('np', None)]}", PLS),
+                ('在建项目成本（没验收的项目已经花的）', f"='{BSS}'!B{bsr['wip']}", BSS),
+                ('预收款（没验收项目的、预收维保费）', f"='{BSS}'!B{bsr['adv']}", BSS),
+                ('应付维保提成（还没付的）', f"='{BSS}'!B{bsr['tc']}", TCS)]
+    for i, (label, f, sh) in enumerate(pl_items):
+        c_ = plain(ws, pr + 2 + i, 'A', f'=HYPERLINK("#\'{sh}\'!A1","{label}")')
+        c_.font = F_LINK
+        plain(ws, pr + 2 + i, 'B', f, MONEY)
+    chk = pr + 2 + len(pl_items)
+    ws.merge_cells(f'A{chk}:D{chk}')
+    bc, yc = f"'{BSS}'!B{bsr['chk']}", f"'{BSS}'!C{bsr['chk']}"
+    plain(ws, chk, 'A', (f'=IF(AND(ABS(N({bc}))<0.005,ABS(N({yc}))<0.005),"✔ 资产负债表平（期末、年初核对都是 0）",'
+                         f'"✘ 资产负债表不平：期末差 "&TEXT(N({bc}),"#,##0.00")&"，年初差 "&TEXT(N({yc}),"#,##0.00"))')).font = F_SECTION
+    ws[f'A{chk}'].border = Border()
+    cf_bad(ws, f'A{chk}', f'LEFT($A${chk},1)="✘"')
+    ROWS['home_pl'] = pr + 2
+    ROWS['home_bschk'] = chk
+    end = max(chk, rr + len(VISIBLE))
     ws.print_area = f'A1:H{end}'
     landscape(ws)

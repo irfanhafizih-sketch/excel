@@ -1,6 +1,6 @@
 """Build both A100 deliverables: a merged copy (entry + report sheets, local refs) is recalculated in LibreOffice to check
 every formula, then the computed values are written into the real (linked) books so they open with numbers.
-usage: build100.py <输出资料夹> <recalc.py>   (the empty template = 最新版/; test100.py --pair builds 示范/ with fill functions)"""
+usage: build100.py <输出资料夹> <recalc.py> [--merged <合并验算档>]   (the empty template = 最新版/; test100.py --pair builds 示范/ with fill functions)"""
 import json
 import os
 import pickle
@@ -85,10 +85,22 @@ def write_print_areas(path, areas):
     shutil.move(tmp, path)
 
 
-def main(outdir, recalc, fill=None, fill_report=None, merged_name='_merged_recalc.xlsx', shared=True):
+def check_cached(path):
+    """the cached values written into a book: no error values, no 00:00:00 kept as text"""
+    bad = {'err': 0, 'time_txt': 0}
+    with zipfile.ZipFile(path) as z:
+        for n in z.namelist():
+            if n.startswith('xl/worksheets/sheet') and n.endswith('.xml'):
+                t = z.read(n).decode('utf-8')
+                bad['err'] += len(re.findall(r'<c [^>]*t="e"', t))
+                bad['time_txt'] += len(re.findall(r't="str"[^>]*>(?:<f[^<]*</f>|<f[^>]*/>)?<v>00:00:00</v>', t))
+    return bad
+
+
+def main(outdir, recalc, fill=None, fill_report=None, merged_name='_merged_recalc.xlsx', shared=True, merged_path=None):
     os.makedirs(outdir, exist_ok=True)
     t0 = time.time()
-    merged = os.path.join(outdir, merged_name)
+    merged = merged_path or os.path.join(outdir, merged_name)
     info = recalc_merged(merged, recalc, fill, fill_report)
     print('recalc:', {k: info.get(k) for k in ('status', 'total_errors', 'total_formulas')}, info.get('error_summary') or info.get('raw'))
     src = load_workbook(merged, data_only=True)
@@ -122,10 +134,16 @@ def main(outdir, recalc, fill=None, fill_report=None, merged_name='_merged_recal
     if shared:
         share(report_path)
     print('sizes:', {os.path.basename(p): round(os.path.getsize(p) / 1e6, 1) for p in (entry_path, report_path)}, 'MB')
+    for p in (entry_path, report_path):
+        print('cached values', os.path.basename(p), check_cached(p))
     print('done', round(time.time() - t0), 's')
     info['src'] = src
     return info
 
 
 if __name__ == '__main__':
-    main(sys.argv[1], sys.argv[2])
+    args = [a for a in sys.argv[1:] if not a.startswith('--')]
+    mp = sys.argv[sys.argv.index('--merged') + 1] if '--merged' in sys.argv else None
+    if mp in args:
+        args.remove(mp)
+    main(args[0], args[1], merged_path=mp)
