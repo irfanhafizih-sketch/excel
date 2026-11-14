@@ -1,7 +1,10 @@
 """Build A109-2_报表本.xlsx (report book): reads the entry book through an external link ('[1]sheet'!) when ext=True, or local
 references when ext=False (merged copy for the LibreOffice check and the tests). Everything follows the 首页 selectors
 (年 B4, 月 D4, 主体 F4, 店铺 H4): 本月 / 本年累计 flows, balances at 月末 (and 年初); all in 人民币 except the 原币 columns."""
+from collections import OrderedDict
 from openpyxl.formatting.rule import FormulaRule
+from openpyxl.formula.translate import Translator
+from openpyxl.utils import range_boundaries
 from openpyxl.styles import Border
 from openpyxl.workbook.defined_name import DefinedName
 from rbase109 import *
@@ -54,6 +57,8 @@ def build_report(wb, ext=True):
     report109b.build_fph(s[FPH], r)
     report109b.build_sm(s[SM], r)
     build_home(s[HOME], r)
+    for n in REPORT_SHEETS:
+        cf_first(s[n])
     for n in HIDDEN:
         s[n].sheet_state = 'hidden'
     wb.move_sheet(s[HOME], offset=-wb.index(s[HOME]))
@@ -66,6 +71,56 @@ def build_report(wb, ext=True):
 
 def lined(ws, rng_, flag):
     ws.conditional_formatting.add(rng_, FormulaRule(formula=[flag], border=BORDER))
+
+
+def cf_first(ws):
+    """LibreOffice applies only one conditional format to a cell (the first block that covers it); Excel and WPS apply all of them.
+    So a highlight (fill / font) added after the list borders (lined) never shows in LibreOffice (平台对账 状态、进销存 负数…). Put each
+    highlight block that lies inside a border-only block ahead of it, give its rules the border too and repeat the border rule at the
+    end of the block: every app then shows the same thing."""
+    items = list(ws.conditional_formatting._cf_rules.items())
+    if len(items) < 2:
+        return
+
+    def border_only(rules):
+        return all(rl.dxf is not None and rl.dxf.border is not None and rl.dxf.fill is None and rl.dxf.font is None for rl in rules)
+
+    def boxes(cf):
+        return [range_boundaries(str(x)) for x in cf.sqref.ranges]
+
+    def inside(h, b):
+        return b[0] <= h[0] and b[1] <= h[1] and h[2] <= b[2] and h[3] <= b[3]
+
+    hosts = [(cf, rules) for cf, rules in items if border_only(rules)]
+    first, rest = [], []
+    for cf, rules in items:
+        host = None
+        if not border_only(rules):
+            for bcf, brules in hosts:
+                if all(any(inside(h, b) for b in boxes(bcf)) for h in boxes(cf)):
+                    host = (bcf, brules)
+                    break
+        if host is None:
+            rest.append((cf, rules))
+            continue
+        bcf, brules = host
+        for rl in rules:
+            if rl.dxf is not None and rl.dxf.border is None:
+                rl.dxf.border = BORDER
+        b0, h0 = boxes(bcf)[0], boxes(cf)[0]
+        org, dst = f'{CL(b0[0])}{b0[1]}', f'{CL(h0[0])}{h0[1]}'
+        for brl in brules:
+            rules.append(FormulaRule(formula=[Translator('=' + brl.formula[0], origin=org).translate_formula(dst)[1:]], border=BORDER))
+        first.append((cf, rules))
+    new = OrderedDict()
+    pr = 0
+    for cf, rules in first + rest:
+        for rl in rules:
+            pr += 1
+            rl.priority = pr
+        new[cf] = rules
+    ws.conditional_formatting._cf_rules = new
+    ws.conditional_formatting.max_priority = pr
 
 
 def nz_date(e):
