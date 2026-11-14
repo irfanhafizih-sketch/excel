@@ -1,0 +1,15 @@
+{
+  "project": "集团多公司资金日报表",
+  "received_date": "2026-11-14",
+  "status": "需求及原始資料交接，待 Claude 調整 Excel",
+  "files": [
+    {
+      "original_name": "资金日报表混合录入版-2026.9.28.xlsx",
+      "repository_path": "集团多公司资金日报表/原版/2026-11-14/资金日报表混合录入版-2026.9.28.xlsx",
+      "bytes": 1711074,
+      "sha256": "f188d6d42b63b6cc4845cb893529984a783e99460b620e3a7290d09e35b99532",
+      "git_blob_sha1": "c54a698fa3c976f4cefb9006ea05c76303792bf5",
+      "content_modified": false
+    }
+  ]
+}
