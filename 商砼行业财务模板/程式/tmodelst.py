@@ -95,7 +95,7 @@ def rate_of(x):
             v = float(s.replace('%', '')) / (100 if '%' in s else 1)
         except ValueError:
             return None
-    return v / 100 if v >= 1 else v
+    return v / 100 if v > 1 else v
 
 
 def first_index(names):

@@ -161,9 +161,9 @@ def build_ys(ws, r):
 # ===================================================================== 客户对账单、供应商对账单
 def statement_names(kdz, gdz, r):
     """selector cells of the two statements (and their short names, used by 对账底稿)"""
-    for ws in (kdz, gdz):
-        for c_ in ('B3', 'D3', 'F3', 'H3'):
-            inp(ws, 3, c_[0], None, DATE_CN if c_[0] in 'FH' else None)
+    for ws, cells in ((kdz, 'BDFH'), (gdz, 'BFH')):
+        for c_ in cells:
+            inp(ws, 3, c_, None, DATE_CN if c_ in 'FH' else None)
     items = [('对_项目序', f"=IF(TRIM('{KDZ}'!$B$3&\"\")=\"\",0,IFERROR(MATCH(TRIM('{KDZ}'!$B$3&\"\"),xmd_name,0),0))", INT),
              ('对_客户序', (f"=IF(对_项目序>0,INDEX(xmd_cust_i,对_项目序),IF(TRIM('{KDZ}'!$D$3&\"\")=\"\",0,"
                          f"IFERROR(MATCH(TRIM('{KDZ}'!$D$3&\"\"),wlg_name,0),0)))"), INT),

@@ -17,9 +17,9 @@ def idx(x, name):
 
 
 def rate_of(x):
-    """rate typed as 5% / 0.05 / 5 / "5%" → 0.05 ("" when empty or not a number)"""
+    """rate typed as 5% / 0.05 / 5 / "5%" → 0.05; 1 (and 100%) = 100% (付款比例常常是 100%); "" when empty or not a number"""
     v = f'IF(ISNUMBER({x}),{x},IFERROR(VALUE(SUBSTITUTE({tr(x)},"%",""))/IF(ISNUMBER(FIND("%",{x}&"")),100,1),""))'
-    return f'IF({tr(x)}="","",IF(ISNUMBER({v}),IF({v}>=1,{v}/100,{v}),""))'
+    return f'IF({tr(x)}="","",IF(ISNUMBER({v}),IF({v}>1,{v}/100,{v}),""))'
 
 
 def mon(d, open_='开账日'):
