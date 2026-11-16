@@ -124,7 +124,7 @@ def year_sum(name):
 # ===================================================================== 利润表
 def build_lr(ws, r):
     last = 'O'
-    top(ws, '利润表', last, '内帐口径（养猪免增值税、免所得税，交的税费按实际记）。收入按销售出库的销售类型；营业成本＝卖出去的猪按批次单位成本转出的、屠宰的猪的成本、'
+    top(ws, '利润表', last, '内账口径（养猪免增值税、免所得税，交的税费按实际记）。收入按销售出库的销售类型；营业成本＝卖出去的猪按批次单位成本转出的、屠宰的猪的成本、'
                          '淘汰种猪的净值、屠宰加工费、清栏差额、没分出去的费用；猪的饲料、兽药、人工、水电、折旧都先进批次（种猪群的进自繁仔猪），卖的时候才进成本。'
                          '本年＝1 月到选的月份；右边是选的年份每个月。', note_h=44)
     widths(ws, {'A': 34, 'B': 15, 'C': 15})
@@ -186,7 +186,7 @@ def bs_values(r, col_, nref, which, rowof):
         'pre': pos(f'{W("type")}=2', W(hcol)),
         'chk_a': f'MAX(0,{pend})',
         'inv': {'0': 'SUM(wld_oa)', 's': 'SUM(wld_as)', 'e': 'SUM(wld_ae)'}[which],
-        'bio': f'IF({n}<1,SUM(pcd_c0),SUMIF(pcd_rcm,{n},pcd_rC1))',
+        'bio': {'0': 'SUM(pcd_c0)', 's': 'SUM(pcd_C1s)', 'e': 'SUM(pcd_C1e)'}[which],
         'carry': f'IF({n}<1,{qc(7)},INDEX(ydd_carry,{n}))',
         'ppd': f'MAX(0,{ppd})',
         'sow_c': f'SUM(zzd_c{which})',
@@ -269,7 +269,7 @@ def build_cbh(ws, r):
     top(ws, '成本核算表', last, '① 选的月份和本年：种猪群（配种、产房、后备的费用＋分到的制造费用＋种猪折旧，全部转给断奶的自繁仔猪）和商品猪（所有批次加起来）。'
                                '每一个性质＝直接记的＋分摊来的。② 本月每一批：月初＋转入＋本月费用＝合计，单位成本＝(合计－转种猪价值)÷(月初＋转入－死亡盘亏－转种猪)'
                                '（死亡选「计入损失」时不减死亡），出售、屠宰、自用按单位成本转出，卖完了还剩的记清栏差额。', note_h=58)
-    widths(ws, {'A': 34})
+    widths(ws, {'A': 40})
     section(ws, 3, '① 猪群成本汇总', 'A')
     heads(ws, 4, 'A', ['项目', '本月 种猪群', '本月 商品猪', '本月 合计', '本年 种猪群', '本年 商品猪', '本年 合计'], height=36)
     for c_ in 'BCDEFG':
@@ -337,7 +337,7 @@ def build_cbh(ws, r):
     for j in range(len(CB_LIST)):
         if j >= 1:
             ws.column_dimensions[CL(1 + j)].width = max(ws.column_dimensions[CL(1 + j)].width or 0, 12)
-    ws.column_dimensions['A'].width = 34
+    ws.column_dimensions['A'].width = 40
     ws.freeze_panes = 'B5'
     landscape(ws)
     PRINT[ws.title] = f"'{ws.title}'!$A$1:INDEX('{ws.title}'!${last}$1:${last}${r2 + 1 + N_PC},MAX({r2 + 1},{r2 + 1}+MAX(pcd_km)))"
@@ -456,7 +456,7 @@ def build_ftb(ws, r):
                                 '那个月没有可以分的（没猪），费用进利润表「没分出去的费用」。② 选的月份每一个对象分到多少。', note_h=58)
     widths(ws, {'A': 34, 'B': 14})
     for i in range(12):
-        ws.column_dimensions[CL(3 + i)].width = 12
+        ws.column_dimensions[CL(3 + i)].width = 14
     section(ws, 3, '① 每个月的费用池和分摊', 'A')
     heads(ws, 4, 'A', ['项目', '本年'], height=30)
     mon_hdr(ws, 4, 3)
@@ -521,7 +521,7 @@ def build_home(ws, r):
     plain(ws, 4, 'A', '年份')
     plain(ws, 4, 'C', '月份')
     plain(ws, 4, 'E', '（空着＝最后一笔记录的月份）')
-    widths(ws, {'A': 30, 'B': 16, 'C': 16, 'D': 16, 'E': 32, 'F': 16, 'G': 16, 'H': 16})
+    widths(ws, {'A': 44, 'B': 16, 'C': 16, 'D': 10, 'E': 32, 'F': 16, 'G': 16, 'H': 16})
     section(ws, 6, '① 经营（本月、本年）', 'A')
     heads(ws, 7, 'A', ['项目', '本月', '本年'], height=24)
     biz = [('营业收入', 'rev'), ('营业成本', 'cogs'), ('毛利', 'gp'), ('期间费用（销售、管理、财务、税金）', None), ('净利润', 'np')]
@@ -576,8 +576,8 @@ def build_home(ws, r):
     section(ws, r5, '⑤ 要处理的问题（录入本红字的行不算，改好就算）', 'A')
     heads(ws, r5 + 1, 'A', ['检查', '数', '说明'], height=24)
     ws.merge_cells(f'C{r5 + 1}:H{r5 + 1}')
-    red = lambda sheet, col_, r1: (f'SUMPRODUCT((LEN({r.c(sheet, col_, R0, r1)})>0)*(LEFT({r.c(sheet, col_, R0, r1)},2)<>"注意")'
-                                   f'*(LEFT({r.c(sheet, col_, R0, r1)},1)<>"（"))')
+    red = lambda sheet, col_, r1, r0=R0: (f'SUMPRODUCT((LEN({r.c(sheet, col_, r0, r1)})>0)*(LEFT({r.c(sheet, col_, r0, r1)},2)<>"注意")'
+                                          f'*(LEFT({r.c(sheet, col_, r0, r1)},1)<>"（"))')
     checks = [(f'【{n_}】红字的行', red(sh, cm['tip'], r1), '到那张表看「问题提示」')
               for n_, sh, cm, r1 in ((CG, CG, CGc, CG1), (XS, XS, XSc, XS1), (BD, BD, BDc, BD1), (LY, LY, LYc, LY1), (PD, PD, PDc, PD1),
                                      (GZ, GZ, GZc, GZ1), (ZJ, ZJ, ZJc, ZJ1), (FY, FY, FYc, FY1), (PC, PC, PCc, PC1), (ZZ, ZZ, ZZc, ZZ1),
@@ -585,7 +585,8 @@ def build_home(ws, r):
                                      (QC, QC, QCc, QC1))]
     checks += [
         ('【基础资料】红字（设置、账户、收支类别、产品）',
-         f'{red(JC, ACCc["tip"], ACC1)}+{red(JC, CATc["tip"], CAT1)}+{red(JC, PRc["tip"], PR1)}', '到【基础资料】看提示'),
+         f'{red(JC, ACCc["tip"], ACC1, ACC0)}+{red(JC, CATc["tip"], CAT1, CAT0)}+{red(JC, PRc["tip"], PR1, PR0)}+'
+         f'IF(LEN({r.cell(JC, "A", SET["fa_salv"] + 1)})>0,1,0)', '到【基础资料】看提示（① 设置下面的红字、账户、收支类别、产品）'),
         ('资金流水分不了类的（待查）笔数', f'SUMIFS({r.zj("ok")},{r.zj("ok")},1,{r.zj("eff")},0)', '收支类别、往来单位、对方账户、资产编号没选对；钱照样算在账户上'),
         ('物料月末库存是负数的个数', 'SUMPRODUCT((wld_qe<-0.000001)*1)', '领用、盘点比买的多：漏记采购？看【物料进销存】'),
         ('物料领用了却没有单价的个数', 'SUMPRODUCT((wld_nc>0)*1)', '还没采购过、也没有期初金额：成本是 0'),

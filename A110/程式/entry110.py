@@ -83,7 +83,22 @@ def build_entry():
                   'L_产品': dyn(JC, PRc['name'], PR0, PR1)})
     for k, v in names.items():
         wb.defined_names[k] = DefinedName(k, attr_text=v)
+    _date_widths(wb)
     return wb
+
+
+def _date_widths(wb):
+    """a yyyy年m月d日 date (2025年12月20日) needs a column 16 wide: widen every visible column that shows one"""
+    for ws in wb.worksheets:
+        cols = set()
+        for row in ws.iter_rows(min_row=1, max_row=R0 + 2):
+            for c_ in row:
+                if c_.number_format == DATE_CN:
+                    cols.add(c_.column_letter)
+        for col in cols:
+            d = ws.column_dimensions[col]
+            if not d.hidden and (d.width or 0) < 16:
+                d.width = 16
 
 
 # ===================================================================== 填写说明
@@ -99,7 +114,8 @@ def _gd(ws):
             c_ = ws.cell(x, 2, line)
             c_.alignment = A_TOPWRAP
             c_.font = F_PLAIN
-            ws.row_dimensions[x].height = max(16, 16 * (1 + len(line) // 70))
+            units = sum(2 if ord(ch) > 255 else 1 for ch in line)      # column B is 120 wide: about 108 units a line in LibreOffice
+            ws.row_dimensions[x].height = 16 * (-(-units // 100)) + 4
             x += 1
         x += 1
     ws.print_area = f'A1:B{x}'
@@ -118,7 +134,7 @@ def first_of(keycol, r, r0, r1):
 def _jc(ws):
     ws.sheet_properties.tabColor = TAB_GRAY
     title(ws, f'{CO} · 基础资料（录入本）', 'U')
-    note(ws, '淡黄格手填、灰格自动、淡绿格是默认值（可以改）。先填开账日期（从这一天开始用这套帐）。① 设置：制造费用、商品猪（共同）费用每个月按什么分到'
+    note(ws, '淡黄格手填、灰格自动、淡绿格是默认值（可以改）。先填开账日期（从这一天开始用这套账）。① 设置：制造费用、商品猪（共同）费用每个月按什么分到'
              '种猪群和批次（头日数＝存栏头数×天数，最常用）。② 资金账户：银行、现金、微信、支付宝、个人卡都在这里，期初余额填开账那天的。③ 收支类别的'
              '「类型」决定资金流水怎么记；「费用」要选归属（种猪群、商品猪（共同）、制造费用是猪的成本，管理费用以下进利润表）和性质（饲料、兽药疫苗、人工、'
              '水电燃料、折旧摊销、其他：成本核算表按性质列）。④ 产品：销售出库的品名是哪一类（商品猪、猪肉、副产品、仔猪、淘汰种猪、其他）。', 'U', height=78)
@@ -605,7 +621,7 @@ def _gdzc(ws):
                 (f'AND({c("key")}<>"",ISNUMBER(MATCH({esc(c("key"))},种猪键,0)))', '注意：编号跟【种猪台账】的一样（资金流水付款算这里的）'),
             ], empty_if=f'AND({tr(a)}="",{tr(c("name"))}="",N({c("cost")})=0)'),
         }
-        put(ws, r, C, f, GD_HIDDEN, {'mdep': MONEY, 'accum': MONEY, 'cap': MONEY, 'base': MONEY, 'adj': MONEY, 'cumd': MONEY, 'onet': MONEY})
+        put(ws, r, C, f, GD_HIDDEN, {'mdep': MONEY_Z, 'accum': MONEY, 'cap': MONEY, 'base': MONEY, 'adj': MONEY, 'cumd': MONEY, 'onet': MONEY})
     finish(ws, C, GD_HIDDEN, C['tip'], GZC1, last)
     dv(ws, ','.join(GD_KINDS), f'{C["kind"]}{R0}:{C["kind"]}{GZC1}')
     dv(ws, ','.join(USES), f'{C["use"]}{R0}:{C["use"]}{GZC1}')
@@ -657,6 +673,6 @@ def _tx(ws):
                 (f'AND({c("key")}<>"",ISNUMBER(MATCH({esc(c("key"))},资产键,0)))', '注意：编号跟【固定资产】的一样（资金流水付款算固定资产的）'),
             ], empty_if=f'AND({tr(a)}="",{tr(c("name"))}="",N({c("cost")})=0)'),
         }
-        put(ws, r, C, f, TX_HIDDEN, {'mamt': MONEY, 'left': MONEY, 'base': MONEY, 'adj': MONEY, 'onet': MONEY})
+        put(ws, r, C, f, TX_HIDDEN, {'mamt': MONEY_Z, 'left': MONEY, 'base': MONEY, 'adj': MONEY, 'onet': MONEY})
     finish(ws, C, TX_HIDDEN, C['tip'], TX1, last)
     dv(ws, ','.join(USES), f'{C["use"]}{R0}:{C["use"]}{TX1}')

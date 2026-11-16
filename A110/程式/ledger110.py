@@ -190,7 +190,8 @@ PB_SPEC = ([('k', '批次'), ('ok', '有效'), ('no', '批次号'), ('src', '来
            + [('dirm', '本月直接费用'), ('allocm', '本月分摊'), ('Tm', '本月合计'), ('deadm', '死亡'), ('lossm', '盘亏'), ('soldm', '出售'),
               ('slm', '屠宰'), ('selfm', '自用'), ('giltm', '转种猪'), ('gvm', '转种猪价值'), ('outcm', '转出成本'), ('clrm', '清栏差额'),
               ('H1m', '月末头数'), ('C1m', '月末成本'), ('um', '单位成本'), ('hdm', '头日数'), ('bAm', '分摊依据A'), ('bBm', '分摊依据B'),
-              ('te', '月末第几个月'), ('H1e', '月末头数(选的月)'), ('C1e', '月末成本(选的月)'),
+              ('te', '月末第几个月'), ('H1e', '月末头数(选的月)'), ('C1e', '月末成本(选的月)'), ('ts', '年初第几个月'),
+              ('H1s', '年初头数'), ('C1s', '年初成本'),
               ('Lbh', '累计外购头数'), ('Lbc', '累计外购成本'), ('Lwh', '累计断奶头数'), ('Lwc', '累计断奶成本'), ('Lgh', '累计盘盈')]
            + [(f'L{x}', f'累计{n_}') for x, n_ in zip(NATK, NATURES)]
            + [('Ldead', '累计死亡'), ('Lloss', '累计盘亏'), ('Lsold', '累计出售'), ('Lsl', '累计屠宰'), ('Lself', '累计自用'), ('Lgilt', '累计转种猪'),
@@ -255,8 +256,15 @@ def build_pcd(ws, r):
             'clrm': '=' + atm('clr'), 'H1m': '=' + atm('H1'), 'C1m': '=' + atm('C1'), 'um': '=' + atm('u'), 'hdm': '=' + atm('hd'),
             'bAm': '=' + atm('bA'), 'bBm': '=' + atm('bB'),
             'te': f'=IF({c("s")}=0,0,末序-{c("s")}+1)',
-            'H1e': f'=IF(OR({ok}=0,{c("s")}=0),0,IF({c("te")}<1,0,IF({c("te")}>{N_LIFE},0,INDEX({rf("H1")},{base}+{c("te")}))))',
-            'C1e': f'=IF(OR({ok}=0,{c("s")}=0),0,IF({c("te")}<1,0,IF({c("te")}>{N_LIFE},0,INDEX({rf("C1")},{base}+{c("te")}))))',
+            'H1e': (f'=IF(OR({ok}=0,{c("s")}=0),0,IF({c("te")}<1,IF(AND({c("s")}=1,末序=0),{c("h0")},0),'
+                    f'INDEX({rf("H1")},{base}+MIN({N_LIFE},{c("te")}))))'),
+            'C1e': (f'=IF(OR({ok}=0,{c("s")}=0),0,IF({c("te")}<1,IF(AND({c("s")}=1,末序=0),{c("c0")},0),'
+                    f'INDEX({rf("C1")},{base}+MIN({N_LIFE},{c("te")}))))'),
+            'ts': f'=IF({c("s")}=0,0,初序-{c("s")}+1)',
+            'H1s': (f'=IF(OR({ok}=0,{c("s")}=0),0,IF({c("ts")}<1,IF(AND({c("s")}=1,初序=0),{c("h0")},0),'
+                    f'INDEX({rf("H1")},{base}+MIN({N_LIFE},{c("ts")}))))'),
+            'C1s': (f'=IF(OR({ok}=0,{c("s")}=0),0,IF({c("ts")}<1,IF(AND({c("s")}=1,初序=0),{c("c0")},0),'
+                    f'INDEX({rf("C1")},{base}+MIN({N_LIFE},{c("ts")}))))'),
             'Lbh': '=' + life('bh'), 'Lbc': '=' + life('bc'), 'Lwh': '=' + life('wh'), 'Lwc': '=' + life('wc'), 'Lgh': '=' + life('gh'),
             'Ldead': '=' + life('dead'), 'Lloss': '=' + life('loss'), 'Lsold': '=' + life('sold'), 'Lsl': '=' + life('sl'),
             'Lself': '=' + life('self'), 'Lgilt': '=' + life('gilt'), 'Lgv': '=' + life('gv'),
@@ -275,7 +283,7 @@ def build_pcd(ws, r):
         f['al'] = f'=IF(AND({ok}=1,{c("s")}>0,{c("s")}<=末序),1,0)'
         f['kl'] = f'={"0" if k == 1 else PB["kl"] + str(rr - 1)}+{c("al")}'
         for kk, v in f.items():
-            helper(ws, rr, PB[kk], v, None if kk in ('no', 'src', 'barn') else INT if kk in ('k', 'ok', 's', 'ti', 'tv', 'te', 'am', 'km',
+            helper(ws, rr, PB[kk], v, None if kk in ('no', 'src', 'barn') else INT if kk in ('k', 'ok', 's', 'ti', 'tv', 'te', 'ts', 'am', 'km',
                                                                                               'al', 'kl') else MONEY)
     for kk, _ in PB_SPEC:
         nm(f'pcd_{kk}', loc(ws.title, PB[kk], D0, D0 + N_PC - 1))
@@ -336,7 +344,7 @@ def build_pcd(ws, r):
             f['deadc'] = f'=IF(报_死亡码=2,({c("dead")}+{c("loss")})*{c("u")},0)'
             f['H1'] = f'={c("H0")}+{c("ih")}-{c("dead")}-{c("loss")}-{c("sold")}-{c("sl")}-{c("self")}-{c("gilt")}'
             f['rem'] = f'={c("T")}-{c("gv")}-{c("soldc")}-{c("slc")}-{c("selfc")}-{c("deadc")}'
-            last_m = 'TRUE' if j == N_LIFE else 'FALSE'
+            last_m = f'{act}=1' if j == N_LIFE else 'FALSE'
             f['clr'] = f'=IF(AND({A("ok")}=1,{A("s")}>0,OR({c("H1")}<=0.000001,{last_m})),{c("rem")},0)'
             f['C1'] = f'={c("rem")}-{c("clr")}'
             f['inkg'] = g(f'SUMIFS({r.cg("kg")},{r.cg("bk")},{key},{r.cg("cat_i")},4)+SUMIF({r.bd("tk")},{tk(key, 1)},{r.bd("wt")})')

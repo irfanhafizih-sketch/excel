@@ -38,6 +38,12 @@ def _yend(name):
     return f'IF(末序<1,0,INDEX({name},末序))'
 
 
+def _jump(ws, row, col_, target, text):
+    """a link to a part of the same sheet far below (the lists above it have a fixed number of rows)"""
+    c_ = ws.cell(row, CI(col_), f'=HYPERLINK("#\'{ws.title}\'!A{target}","→ {text}（第 {target} 行）")')
+    c_.font = F_LINK
+
+
 def _months(ws, row, col0):
     for i in range(12):
         head(ws, row, col0 + i, f'{i + 1}月')
@@ -191,6 +197,8 @@ def build_zjt(ws, r):
             lambda i: f'INDEX(txd_le,{i})', lambda i: f'INDEX(txd_dm,{i})', lambda i: f'INDEX(txd_dy,{i})']
     _listing(ws, r4 + 2, N_TX, 'txd_kk', cols, 'M', [None, None, None, MONEY, MONEY, MONEY, MONEY])
     ROWS['zjt_tx'] = r4 + 2
+    _jump(ws, 3, 'D', r3, '③ 固定资产')
+    _jump(ws, 3, 'G', r4, '④ 长期待摊')
     ws.freeze_panes = 'A5'
     landscape(ws)
     ws.print_area = f'A1:{last}{r4 + 1 + N_TX}'
@@ -244,6 +252,7 @@ def build_gzh(ws, r):
             auto(ws, rr, CL(3 + j), f'=IF(AND({_ym(j + 1)}>=1,{_ym(j + 1)}<={N_MON}),SUMIFS({r.gz("cost")},{r.gz("use_i")},{u},'
                                     f'{r.gz("mi")},{_ym(j + 1)}),0)', MONEY)
     ROWS['gzh_use'] = r2 + 2
+    _jump(ws, 3, 'D', r2, '② 每个月按归属的人工成本')
     ws.freeze_panes = 'A5'
     landscape(ws)
     ws.print_area = f'A1:{last}{r2 + 7}'
@@ -320,6 +329,7 @@ def build_xsh(ws, r):
         for j in range(12):
             auto(ws, rr, CL(3 + j), '=' + _at_m(f'ydd_rv{t}', j + 1), MONEY)
     ROWS['xsh_month'] = r3 + 2
+    _jump(ws, 3, 'D', r3, '③ 每个月的销售额')
     ws.freeze_panes = 'A5'
     landscape(ws)
     ws.print_area = f'A1:{last}{r3 + 8}'
@@ -419,7 +429,8 @@ def build_sm(ws, r):
             c_ = ws.cell(x, 2, line)
             c_.alignment = A_TOPWRAP
             c_.font = F_PLAIN
-            ws.row_dimensions[x].height = max(16, 16 * (1 + len(line) // 70))
+            units = sum(2 if ord(ch) > 255 else 1 for ch in line)      # column B is 120 wide: about 108 units a line in LibreOffice
+            ws.row_dimensions[x].height = 16 * (-(-units // 100)) + 4
             x += 1
         x += 1
     ws.print_area = f'A1:B{x}'

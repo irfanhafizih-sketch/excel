@@ -223,7 +223,7 @@ def build_fy(ws):
             (f'AND({c("ot")}=6,NOT({bv(k)}))', '【批次】表这一批那一行有问题，或者还没进栏'),
             (f'AND({c("ot")}=6,{win_bad(k, c("s"))})', f'月份不在这一批的期间（进栏起 {N_LIFE} 个月）'),
             (f'AND({tr(c("use_in"))}<>"",{ct}<>{CT["费用"]})', '注意：只有「费用」才用「用在」（这个不算）'),
-            (f'{c("e")}>{N_MON}', f'注意：摊到开账起 {N_MON} 个月以后（以后的月份这套帐不算）'),
+            (f'{c("e")}>{N_MON}', f'注意：摊到开账起 {N_MON} 个月以后（以后的月份这套账不算）'),
             (f'{tr(c("party"))}=""', '注意：没填欠谁（算其他应付）'),
         ], empty_if=f'AND({tr(c("date"))}="",{tr(c("cat"))}="",{tr(c("amt"))}="")')
         put(ws, r, C, f, FY_HIDDEN, {'date_u': DATE, 'mamt': MONEY, 'ae': MONEY, 'mamt_u': MONEY, 'lamt': MONEY})
