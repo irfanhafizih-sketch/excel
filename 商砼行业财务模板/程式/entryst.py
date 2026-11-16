@@ -73,6 +73,7 @@ def build_entry():
         '产品累计': rng(PB, PBc['cnt'], R0, PB1), '产品合计': rng(PB, PBc['tot'], R0, PB1),
         '车号': rng(CLV, CLc['no'], R0, CL1), '车辆键': rng(CLV, CLc['key'], R0, CL1), '车辆有效': rng(CLV, CLc['ok'], R0, CL1),
         '车辆司机序': rng(CLV, CLc['drv_i'], R0, CL1), '车辆类型码': rng(CLV, CLc['kind_i'], R0, CL1),
+        '车辆归属码': rng(CLV, CLc['own_i'], R0, CL1),
         '员工': rng(YG, YGc['name'], R0, YG1), '员工有效': rng(YG, YGc['ok'], R0, YG1), '员工归属码': rng(YG, YGc['use_i'], R0, YG1),
         '员工归属': rng(YG, YGc['use'], R0, YG1), '员工基本': rng(YG, YGc['base'], R0, YG1), '员工补贴': rng(YG, YGc['allow'], R0, YG1),
         '员工个人社保': rng(YG, YGc['soc_p'], R0, YG1), '员工公司社保': rng(YG, YGc['soc_c'], R0, YG1),
