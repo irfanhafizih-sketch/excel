@@ -85,7 +85,7 @@ def build_clf(ws, r):
     _r().period_pick(ws, 'B3', '车辆期间')
     hd = ['车号', '类型', '归属'] + [h for _, h, _ in CF_COLS] + ['单方成本', '每公里成本']
     heads(ws, 5, 'A', hd, height=44)
-    widths(ws, {'A': 12, 'B': 8, 'C': 7, **{CL(4 + i): 12 for i in range(len(CF_COLS) + 2)}})
+    widths(ws, {'A': 18, 'B': 8, 'C': 7, **{CL(4 + i): 12 for i in range(len(CF_COLS) + 2)}})
     pick = lambda k: lambda i, x: f'IF(车辆期间=2,INDEX(cld_{k}y,{i}),INDEX(cld_{k}m,{i}))'
     specs = [('A', lambda i, x: f'INDEX(cld_no,{i})', GEN),
              ('B', lambda i, x: f'IFERROR(CHOOSE(INDEX(cld_kind_i,{i}),{",".join(chr(34) + t + chr(34) for t in CL_KINDS)}),"")', GEN),
