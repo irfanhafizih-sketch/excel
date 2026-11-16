@@ -134,6 +134,7 @@ def build_zj(ws):
             'amt': f'=IF(OR({eff}={CT["费用"]},{eff}={CT["其他收入"]}),-{c("net")},0)',
             'dx': f'=IF(AND({eff}={CT["费用"]},{x}>0,{ot}>=1,{ot}<=5),({x}*100+{c("mi")})*10+{ot},0)',
             'vk': f'=IF(AND({eff}={CT["费用"]},{v}>0),({v}*100+{c("mi")})*10+{c("nat")},0)',
+            'sk': f'=IF({c("ok")}=1,{c("date_u")}*100000+{SK_OFF["zj"] + r - R0 + 1},0)',
         }
         f['onk'] = f'=IF({ot}>=1,({ot}*10+{c("nat")})*100+{c("mi")},0)'
         f['gk'] = f'=IF({ot}>=1,{ot}*100+{c("mi")},0)'
@@ -179,7 +180,7 @@ def build_zj(ws):
         f['bal'] = (f'=IF({c("ok")}=0,"",ROUND(N(INDEX(账户期初,{a}))+SUMIFS(${C["net"]}${R0}:{C["net"]}{r},${C["acc_i"]}${R0}:{C["acc_i"]}{r},{a})'
                     f'-SUMIFS(${C["net"]}${R0}:{C["net"]}{r},${C["peer_i"]}${R0}:{C["peer_i"]}{r},{a},${C["eff"]}${R0}:{C["eff"]}{r},'
                     f'{CT["内部转账"]}),2))')
-        put(ws, r, C, f, ZJ_HIDDEN, {'date_u': DATE, 'net': MONEY, 'amt': MONEY, 'bal': MONEY})
+        put(ws, r, C, f, ZJ_HIDDEN, {'date_u': DATE, 'net': MONEY, 'amt': MONEY, 'bal': MONEY, 'sk': '0'})
     finish(ws, C, ZJ_HIDDEN, C['tip'], ZJ1, last)
     print_to_last(ws, [C['date'], C['memo'], C['inc'], C['out']], C['err'], last, ZJ1)
     dv(ws, '=L_账户', f'{C["acct"]}{R0}:{C["acct"]}{ZJ1}')
@@ -231,6 +232,7 @@ def build_fy(ws):
             'lamt': f'=IF({c("ok")}=0,0,{c("ae")}-{c("mamt_u")}*({c("n")}-1))',
             'mamt': f'=IF({c("ok")}=0,"",ABS({c("mamt_u")}))',
             'dx': f'=IF(AND({c("ok")}=1,{ct}={CT["费用"]},{x}>0,{c("ot")}>=1,{c("ot")}<=5),({x}*100+{c("s")})*10+{c("ot")},0)',
+            'sk': f'=IF({c("ok")}=1,{c("date_u")}*100000+{SK_OFF["fy"] + r - R0 + 1},0)',
         }
         f['tip'] = codechain(datechk(c('date'), c('date_u'), '没填日期', '（开账以前的，不算：开账时欠的填在【往来单位】期初应付）') + [
             (f'{tr(c("cat"))}=""', '收支类别没选'),
@@ -255,7 +257,7 @@ def build_fy(ws):
             (f'{c("e")}>{N_MON}', f'注意：摊到开账起 {N_MON} 个月以后（以后的月份这套账不算）'),
             (f'{tr(c("party"))}=""', '注意：没填欠谁（算其他应付）'),
         ], empty_if=f'AND({tr(c("date"))}="",{tr(c("cat"))}="",{tr(c("amt"))}="")')
-        put(ws, r, C, f, FY_HIDDEN, {'date_u': DATE, 'mamt': MONEY, 'ae': MONEY, 'mamt_u': MONEY, 'lamt': MONEY})
+        put(ws, r, C, f, FY_HIDDEN, {'date_u': DATE, 'mamt': MONEY, 'ae': MONEY, 'mamt_u': MONEY, 'lamt': MONEY, 'sk': '0'})
     finish(ws, C, FY_HIDDEN, C['tip'], FY1, last)
     dv(ws, '=L_类别', f'{C["cat"]}{R0}:{C["cat"]}{FY1}', warn=True)
     dv(ws, '=L_单位', f'{C["party"]}{R0}:{C["party"]}{FY1}', warn=True)
@@ -297,6 +299,7 @@ def build_tz(ws):
             'off': f'=IF({okr},IF(OR({t}=4,{t}=5),N({c("amt")}),IF(OR({t}=7,{t}=8),-N({c("amt")}),0)),0)',
             'ap': f'=IF(AND({okr},{t}=8),N({c("amt")}),0)',
             'xm': f'=IF(AND({okr},{need_x}),{x}*100+{c("mi")},0)',
+            'sk': f'=IF({okr},{du}*100000+{SK_OFF["tz"] + r - R0 + 1},0)',
         }
         f['tip'] = codechain(datechk(c('date'), du, '没填日期', '（开账以前的，不算）') + [
             (f'{tr(c("type"))}=""', '类型没选'),
@@ -314,7 +317,7 @@ def build_tz(ws):
             (f'AND({t}>=4,{t}<>7,N({c("amt")})<0)', '注意：金额是负数'),
             (f'AND({t}=7,N({c("amt")})<0)', '注意：负数＝抵债资产卖得比抵的价多（营业外支出是负数）'),
         ], empty_if=f'NOT({content})')
-        put(ws, r, C, f, TZ_HIDDEN, {'date_u': DATE, 'ar': MONEY, 'rv': MONEY, 'off': MONEY, 'ap': MONEY})
+        put(ws, r, C, f, TZ_HIDDEN, {'date_u': DATE, 'ar': MONEY, 'rv': MONEY, 'off': MONEY, 'ap': MONEY, 'sk': '0'})
     finish(ws, C, TZ_HIDDEN, C['tip'], TZ1, last)
     dv(ws, '=L_项目', f'{C["proj"]}{R0}:{C["proj"]}{TZ1}', warn=True)
     dv(ws, ','.join(TZ_TYPES), f'{C["type"]}{R0}:{C["type"]}{TZ1}')

@@ -56,6 +56,7 @@ def build_fh(ws):
             'pkm': f'=IF({okr},{p}*100+{c("mi")},0)',
             'xm': f'=IF({okr},{x}*100+{c("mi")},0)',
             'cm': f'=IF({okr},{c("c")}*100+{c("mi")},0)',
+            'sk': f'=IF({okr},{du}*100000+{SK_OFF["fh"] + r - R0 + 1},0)',
         }
         f['tip'] = codechain(datechk(c('date'), du, '没填日期', '（开账以前的，不算：开账那天工地欠的填在【工程项目】期初应收）') + [
             (f'{tr(c("proj"))}=""', '项目没填'),
@@ -78,7 +79,7 @@ def build_fh(ws):
         ], empty_if=f'NOT({content})')
         f['err'] = err_flag(c('tip'))
         put(ws, r, C, f, FH_HIDDEN, {'date_u': DATE, 'rv1': MONEY, 'rv2': MONEY, 'rv3': MONEY, 'rv4': MONEY, 'fk': '0.##', 'pv': '0.##',
-                                    'kp': '0', 'kg': '0', 'qp': '0', 'qg': '0'})
+                                    'kp': '0', 'kg': '0', 'qp': '0', 'qg': '0', 'sk': '0'})
     finish(ws, C, FH_HIDDEN, C['tip'], FH1, last)
     print_to_last(ws, [C['date'], C['proj'], C['vol']], C['err'], last, FH1)
     dv(ws, '=L_项目', f'{C["proj"]}{R0}:{C["proj"]}{FH1}', warn=True)
@@ -119,6 +120,7 @@ def build_cg(ws):
             'ok': f'=IF({content},IF({okc},1,0),0)',
             'mi': f'=IF({okr},{md},0)',
             'pk': f'=IF({okr},{j}*100+{c("mi")},0)',
+            'sk': f'=IF({okr},{du}*100000+{SK_OFF["cg"] + r - R0 + 1},0)',
         }
         unit_d = (f'IF({j}>0,IF(INDEX(材料采购单位,{j})&""<>"",INDEX(材料采购单位,{j})&"",IF(INDEX(材料单位,{j})&""<>"",'
                   f'INDEX(材料单位,{j})&"","吨")),"")')
@@ -140,7 +142,7 @@ def build_cg(ws):
             (f'AND(N({c("sqty")})=0,N({c("amt")})<>0)', '注意：只填了金额（只调整成本，不加库存）'),
             (f'N({c("sqty")})<0', '注意：数量是负数（退货）'),
         ], empty_if=f'NOT({content})')
-        put(ws, r, C, f, CG_HIDDEN, {'date_u': DATE, 'ded_u': '0.0000', 'cv': '0.####'})
+        put(ws, r, C, f, CG_HIDDEN, {'date_u': DATE, 'ded_u': '0.0000', 'cv': '0.####', 'sk': '0'})
     finish(ws, C, CG_HIDDEN, C['tip'], CG1, last)
     dv(ws, '=L_单位', f'{C["sup"]}{R0}:{C["sup"]}{CG1}', warn=True)
     dv(ws, '=L_材料', f'{C["item"]}{R0}:{C["item"]}{CG1}', warn=True)

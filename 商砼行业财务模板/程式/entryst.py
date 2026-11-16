@@ -29,7 +29,7 @@ def build_entry():
     _jg(s[JG])
     _ml(s[ML])
     _pb(s[PB])
-    _cl(s[CL])
+    _cl(s[CLV])
     _yg(s[YG])
     _gdzc(s[GZC])
     _tx(s[TX])
@@ -71,8 +71,8 @@ def build_entry():
         '材料单位': rng(ML, MLc['unit'], R0, ML1), '材料采购单位': rng(ML, MLc['punit'], R0, ML1),
         '产品': rng(PB, PBc['name'], R0, PB1), '产品有效': rng(PB, PBc['ok'], R0, PB1), '产品默认价': rng(PB, PBc['price'], R0, PB1),
         '产品累计': rng(PB, PBc['cnt'], R0, PB1), '产品合计': rng(PB, PBc['tot'], R0, PB1),
-        '车号': rng(CL, CLc['no'], R0, CL1), '车辆键': rng(CL, CLc['key'], R0, CL1), '车辆有效': rng(CL, CLc['ok'], R0, CL1),
-        '车辆司机序': rng(CL, CLc['drv_i'], R0, CL1), '车辆类型码': rng(CL, CLc['kind_i'], R0, CL1),
+        '车号': rng(CLV, CLc['no'], R0, CL1), '车辆键': rng(CLV, CLc['key'], R0, CL1), '车辆有效': rng(CLV, CLc['ok'], R0, CL1),
+        '车辆司机序': rng(CLV, CLc['drv_i'], R0, CL1), '车辆类型码': rng(CLV, CLc['kind_i'], R0, CL1),
         '员工': rng(YG, YGc['name'], R0, YG1), '员工有效': rng(YG, YGc['ok'], R0, YG1), '员工归属码': rng(YG, YGc['use_i'], R0, YG1),
         '员工归属': rng(YG, YGc['use'], R0, YG1), '员工基本': rng(YG, YGc['base'], R0, YG1), '员工补贴': rng(YG, YGc['allow'], R0, YG1),
         '员工个人社保': rng(YG, YGc['soc_p'], R0, YG1), '员工公司社保': rng(YG, YGc['soc_c'], R0, YG1),
@@ -86,7 +86,7 @@ def build_entry():
     names.update({'L_账户': dyn(JC, ACCc['name'], ACC0, ACC1), 'L_类别': dyn(JC, CATc['name'], CAT0, CAT1),
                   'L_泵送': dyn(JC, PMc['name'], PM0, PM1), 'L_单位': dyn(DW, DWc['name'], R0, DW1),
                   'L_项目': dyn(XM, XMc['name'], R0, XM1), 'L_材料': dyn(ML, MLc['name'], R0, ML1),
-                  'L_产品': dyn(PB, PBc['name'], R0, PB1), 'L_车号': dyn(CL, CLc['no'], R0, CL1, 'A'),
+                  'L_产品': dyn(PB, PBc['name'], R0, PB1), 'L_车号': dyn(CLV, CLc['no'], R0, CL1, 'A'),
                   'L_员工': dyn(YG, YGc['name'], R0, YG1),
                   'L_价目': (f"OFFSET({q(JC)}${LISTc}$5,0,0,MAX(1,MAX({rng(PB, PBc['cnt'], R0, PB1)})"
                             f"+MAX({rng(JC, JCh['pmcnt'], PM0, PM1)})),1)")})
