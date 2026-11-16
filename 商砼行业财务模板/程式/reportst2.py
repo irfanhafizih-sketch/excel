@@ -218,7 +218,7 @@ def build_kdz(ws, r):
     L1 = L0 + N_DZ - 1
     labs = [('open', '上期结转（起始日期以前欠的）', f'=IF(对_模式=0,0,IF(对_模式=1,{op1},{op2}))'),
             ('bill', '本期送货金额', f'=SUM(H{L0}:H{L1})-SUMIFS(H{L0}:H{L1},$M${L0}:$M${L1},2)'),
-            ('adj', '本期应收调整（方量差、价差、折让、抵款…，减少为负）', f'=SUMIFS(H{L0}:H{L1},$M${L0}:$M${L1},2)'),
+            ('adj', '本期调整（方量差、价差、抵款…）', f'=SUMIFS(H{L0}:H{L1},$M${L0}:$M${L1},2)'),
             ('got', '本期收款', f'=SUM(I{L0}:I{L1})'),
             ('end', '期末欠款', f'=F8+F9+F10-F11'),
             ('up', '期末欠款（大写）', '=' + cn_upper('F12'))]
@@ -282,7 +282,7 @@ def build_gdz(ws, r):
     plain(ws, 3, 'E', '起始日期')
     plain(ws, 3, 'G', '截止日期')
     _dv(ws, f"'{WLG}'!$C${D0}:$C${D0 + N_DW - 1}", 'B3')
-    widths(ws, {'A': 14, 'B': 22, 'C': 14, 'D': 11, 'E': 44, 'F': 16, 'G': 10, 'H': 16, 'I': 14, 'J': 16})
+    widths(ws, {'A': 14, 'B': 22, 'C': 14, 'D': 11, 'E': 44, 'F': 16, 'G': 16, 'H': 16, 'I': 16, 'J': 16})
     rows = {'sup': 5, 'per': 6, 'open': 8, 'buy': 9, 'pay': 10, 'end': 11, 'up': 12, 'sign': 14, 'date': 15}
     plain(ws, 5, 'A', '供应商')
     auto(ws, 5, 'B', '=IF(供_单位序=0,"（选供应商）",INDEX(wlg_name,供_单位序))', GEN)
@@ -296,7 +296,7 @@ def build_gdz(ws, r):
           f'+SUMIFS({r.zj("net")},{r.zj("hu")},{j},{r.zj("eff")},{CT["付供应商款"]},{r.zj("date_u")},"<"&供_起))')
     L0 = 19
     L1 = L0 + N_DZ - 1
-    labs = [('open', '上期结转（起始日期以前欠他的；预付是负数）', '=' + op),
+    labs = [('open', '上期结转（以前欠他的；预付为负）', '=' + op),
             ('buy', '本期应付增加（采购、费用）', f'=SUM(G{L0}:G{L1})'),
             ('pay', '本期付款、抵付', f'=SUM(H{L0}:H{L1})'),
             ('end', '期末应付', '=F8+F9-F10'),
@@ -395,7 +395,7 @@ def build_gzh(ws, r):
     r2 = 12
     section(ws, r2, '② 每个人（本年）', 'A')
     heads(ws, r2 + 1, 'A', ['姓名', '归属', '月数'] + [h for _, h in GZ_COLS] + ['本月实发'], height=30)
-    widths(ws, {'A': 12, 'B': 14, 'C': 7, **{CL(4 + i): 11 for i in range(len(GZ_COLS) + 1)}})
+    widths(ws, {'A': 12, 'B': 14, 'C': 15, **{CL(4 + i): 11 for i in range(len(GZ_COLS) + 1)}})
     # hidden helper: each employee's row count this year and the running count
     hc_a, hc_k, hc_i = 'T', 'U', 'V'
     yr = lambda e: f'{r.gz("emp_i")},{e},{r.gz("ok")},1,{mrange(r.gz("mi"), "年起序", "末序")}'

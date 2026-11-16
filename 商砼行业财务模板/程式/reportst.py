@@ -55,6 +55,9 @@ def build_report(wb, ext=True):
     reportst2.build_zjh(s[ZJH], r)
     reportst2.build_sm(s[SM], r)
     build_home(s[HOME], r)
+    for n in VISIBLE:
+        if n not in (HOME, SM):
+            widen(s[n])
     for n in REPORT_SHEETS:
         cf_first(s[n])
     for n in HIDDEN:
@@ -65,6 +68,24 @@ def build_report(wb, ext=True):
     for k, v in NAMES.items():
         wb.defined_names[k] = DefinedName(k, attr_text=v)
     return wb
+
+
+def widen(ws):
+    """money columns at least 15 wide, quantity columns 12: a plant's yearly figures run to 8 digits (12,345,678.90), bold totals
+    need one more (LibreOffice shows ### otherwise)"""
+    need = {}
+    for row in ws.iter_rows(min_row=4, max_row=ws.max_row):
+        for c in row:
+            if c.value is None:
+                continue
+            nf = c.number_format
+            w = 15 if nf in (MONEY, UNIT) else 12 if nf in (VOLN, NUM, QTY) else 0
+            if w:
+                need[c.column_letter] = max(need.get(c.column_letter, 0), w)
+    for col_, w in need.items():
+        d = ws.column_dimensions[col_]
+        if not d.hidden and (d.width or 0) < w:
+            d.width = w
 
 
 def lined(ws, rng_, flag):
@@ -580,7 +601,7 @@ def build_home(ws, r):
     plain(ws, 4, 'A', '年份')
     plain(ws, 4, 'C', '月份')
     plain(ws, 4, 'E', '（空着＝最后一笔记录的月份）')
-    widths(ws, {'A': 44, 'B': 16, 'C': 16, 'D': 10, 'E': 34, 'F': 16, 'G': 16, 'H': 16})
+    widths(ws, {'A': 44, 'B': 16, 'C': 16, 'D': 4, 'E': 44, 'F': 16, 'G': 10, 'H': 10})
     section(ws, 6, '① 经营（本月、本年）', 'A')
     heads(ws, 7, 'A', ['项目', '本月', '本年'], height=24)
     vol = lambda f_: f_('ydd_V')
@@ -599,19 +620,20 @@ def build_home(ws, r):
         ROWS[f'home_biz_{i}'] = rr
     section(ws, 6, '② 应收和垫资（月末）', 'E')
     heads(ws, 7, 'E', ['项目', '数'], height=24)
-    ar = [('应收账款（所有项目的欠款）', 'SUMPRODUCT((xmd_ok=1)*(xmd_are>0)*xmd_are)', MONEY),
+    ar = [('应收账款（跟资产负债表一样）', f"'{ZC}'!$B${{zc_ar}}", MONEY),
+          ('各工地欠款加起来（没分到工地的收款没减）', 'SUMPRODUCT((xmd_ok=1)*(xmd_are>0)*xmd_are)', MONEY),
           ('其中：按合同已经逾期的', 'SUM(xmd_od)', MONEY),
           ('其中：一年以上的', 'SUM(xmd_b5)', MONEY),
-          ('超过信用额度的项目（个）', 'SUMPRODUCT((xmd_olim>0)*1)', HEADS),
+          ('超过信用额度的工地（个）', 'SUMPRODUCT((xmd_olim>0)*1)', HEADS),
           ('超过信用额度的金额', 'SUM(xmd_olim)', MONEY),
           ('本月收工程款', 'SUMIFS(wlg_gotm,wlg_ok,1)', MONEY),
           ('本年收工程款', 'SUMIFS(wlg_goty,wlg_ok,1)', MONEY)]
     for i, (lab, f_, fm) in enumerate(ar):
         rr = 8 + i
         plain(ws, rr, 'E', lab)
-        auto(ws, rr, 'F', '=' + f_, fm)
+        auto(ws, rr, 'F', '=' + f_.replace('{zc_ar}', str(ROWS['zc_ar'])), fm)
         ROWS[f'home_ar_{i}'] = rr
-    cf_remind(ws, 'F9:F12', 'N(F9)>0')
+    cf_remind(ws, 'F10:F13', 'N(F10)>0')
     section(ws, 19, '③ 资金和存货（月末）', 'A')
     heads(ws, 20, 'A', ['项目', '数'], height=24)
     zr = lambda k: f"'{ZC}'!$B${ROWS['zc_' + k]}"

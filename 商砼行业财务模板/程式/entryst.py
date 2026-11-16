@@ -156,7 +156,7 @@ def _jc(ws):
 
     def want(row, h):
         need[row] = max(need.get(row, 0), h)
-    widths(ws, {'A': 46, 'B': 16, 'C': 2, 'D': 16, 'E': 9, 'F': 14, 'G': 26, 'H': 14, 'I': 30, 'J': 2, 'K': 20, 'L': 11, 'M': 16,
+    widths(ws, {'A': 46, 'B': 16, 'C': 2, 'D': 16, 'E': 9, 'F': 15, 'G': 26, 'H': 16, 'I': 30, 'J': 2, 'K': 20, 'L': 11, 'M': 16,
                 'N': 18, 'O': 38, 'P': 30, 'Q': 2, 'R': 12, 'S': 10, 'T': 12, 'U': 22, 'V': 26, 'W': 2})
     section(ws, 3, '① 设置', 'A')
     heads(ws, 4, 'A', ['项目', '内容'])
@@ -291,7 +291,7 @@ def _jc(ws):
     for i in range(1, N_PR + N_PM + 1):
         helper(ws, 4 + i, LISTc, (f'=IF({i}<={npb},IFERROR(INDEX(产品,MATCH({i},产品累计,0))&"",""),'
                                   f'IFERROR(INDEX(泵送方式,MATCH({i}-{npb},泵送累计,0))&"",""))'), GEN)
-    want(4, 36)
+    want(4, 44)
     for row, h in need.items():
         ws.row_dimensions[row].height = h
     for c_ in [HC, LISTc] + list(JCh.values()):
@@ -306,7 +306,7 @@ def _dw(ws):
                       '每个单位一行。客户（施工单位、开发商）：货款按【工程项目】一个工地一个工地算（期初应收也填在工程项目），这里的货款余额是他所有工地加起来、'
                       '再减没填项目的收款。供应商（水泥厂、砂石料场、外加剂厂、外雇车队、泵车、修理厂…）：采购入库、费用登记记应付，资金流水「付供应商款」冲；期初应付填开账那天欠的'
                       '（预付填负数）。押金、借支这种填期初其他往来。名称不要有 * ? ~。',
-                      {'name': 24, 'type': 9, 'ap0': 14, 'o0': 14, 'contact': 10, 'phone': 13, 'note': 20, 'h': 15, 'o': 14,
+                      {'name': 24, 'type': 9, 'ap0': 15, 'o0': 15, 'contact': 10, 'phone': 13, 'note': 20, 'h': 16, 'o': 15,
                        'tip': 34}, 'B4', TAB_BLUE, note_h=58, hdr_h=58, fmts=fm)
     for r in range(R0, DW1 + 1):
         c = lambda k: f'{C[k]}{r}'
@@ -345,8 +345,8 @@ def _xm(ws):
                       '运输成本按方公里分到项目）。付款比例＝合同约定每个月付送货额的几成（例如 70%，剩下的完工结算再付），账期＝送货以后几天付；按这个算逾期。'
                       '信用额度＝这个工地最多垫资多少（欠款超过有提示）。开账那天工地已经欠的填期初应收；开账前累计供货金额（可以不填）用来算回款率。'
                       '右边灰格是记到最后的累计数。',
-                      {'name': 22, 'cust': 18, 'addr': 16, 'km': 8, 'over': 11, 'ratio': 11, 'days': 9, 'limit': 13, 'ar0': 13, 'pre': 13,
-                       'state': 9, 'note': 14, 'vol': 12, 'rev': 14, 'got': 14, 'bal': 14, 'rate': 9, 'tip': 36}, 'B4', TAB_BLUE,
+                      {'name': 22, 'cust': 18, 'addr': 16, 'km': 8, 'over': 11, 'ratio': 11, 'days': 9, 'limit': 15, 'ar0': 15, 'pre': 15,
+                       'state': 9, 'note': 14, 'vol': 12, 'rev': 16, 'got': 16, 'bal': 16, 'rate': 9, 'tip': 36}, 'B4', TAB_BLUE,
                       note_h=72, hdr_h=72, fmts=fm)
     for r in range(R0, XM1 + 1):
         c = lambda k: f'{C[k]}{r}'

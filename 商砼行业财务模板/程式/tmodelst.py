@@ -606,7 +606,6 @@ class Model:
                 (not nums, '车数、方量、运距、单价、金额要填数字'), (not isnum(x.vol), '没填发货方量'), (N(x.vol) == 0, '发货方量是 0'),
                 (not isnum(x.amt_v), '没有金额'), (N(x.vol) < 0, '注意：发货方量是负数（退货）'),
                 (N(x.price_v) == 0, '注意：单价是 0（价格表、配合比都没有这个等级的价）'),
-                (st > 1, '注意：这个项目的状态是已完工或停供'),
                 (N(x.km_v) == 0 and self.tr_code == 1, '注意：没有运距（运输成本按方公里分不到这一行）'),
                 (self.pb[max(1, x.p) - 1].tot == 0, '注意：这个等级的配合比没填材料用量（理论材料成本 0）')], empty=not content)
             self.fh.append(x)

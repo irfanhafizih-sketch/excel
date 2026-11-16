@@ -395,10 +395,12 @@ def check_lists(M, V, B, ck, view):
         if lab == '资金流水分不了类的（待查）笔数':
             ck.eq(f'首页 {lab}', B.v(RB.HOME, 'B', rr), sum(1 for z in M.zj if z.ok and z.eff == 0))
     ar_rows = [r for i, r in sorted(V.xmd.items()) if r.ok]
-    for i, want in enumerate([sum(max(0, r.are) for r in ar_rows), sum(r.od for r in ar_rows), sum(r.b5 for r in ar_rows),
-                              sum(1 for r in ar_rows if r.olim > 0), sum(r.olim for r in ar_rows)]):
-        ck.eq(f'首页 应收 {i}', B.v(RB.HOME, 'F', rows[f'home_ar_{i}']), want)
     bs = V.balance_sheet()['e']
+    units_ = [V.unit(j) for j in range(1, len(M.dw) + 1)]
+    for i, want in enumerate([bs['ar'], sum(max(0, r.are) for r in ar_rows), sum(r.od for r in ar_rows), sum(r.b5 for r in ar_rows),
+                              sum(1 for r in ar_rows if r.olim > 0), sum(r.olim for r in ar_rows), sum(u.gotm for u in units_ if u.ok),
+                              sum(u.goty for u in units_ if u.ok)]):
+        ck.eq(f'首页 应收 {i}', B.v(RB.HOME, 'F', rows[f'home_ar_{i}']), want)
     for i, k in enumerate(('cash', 'bill', 'inv', 'ap', 'loan')):
         ck.eq(f'首页 资金 {k}', B.v(RB.HOME, 'B', rows[f'home_money_{i}']), bs[k])
     check_vehicles(M, V, B, ck, view)
