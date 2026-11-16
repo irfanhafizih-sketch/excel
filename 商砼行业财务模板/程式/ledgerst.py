@@ -230,11 +230,11 @@ def build_fhd(ws, r):
 CS = range(1, 6)                         # 成本中心
 NS = range(1, N_NAT + 1)                 # 性质
 GSP = (7, 8, 9, 10, 11, 12, 13, 14)      # 进利润表的归属码（成本中心以外）
-YD_SPEC = ([('m', '月序'), ('act', '要算'), ('ms', '月初'), ('me', '月末'), ('R1', '混凝土收入'), ('R2', '泵送收入'), ('R3', '超距收入'),
-            ('R4', '其他加价'), ('R5', '收入调整'), ('V', '发货方量'), ('SV', '结算方量'), ('TR', '车数'), ('FK', '方公里'), ('B', '运输依据'),
+YD_SPEC = ([('m', '月序'), ('act', '要算'), ('ms', '月初'), ('me', '月末'), ('RV1', '混凝土收入'), ('RV2', '泵送收入'), ('RV3', '超距收入'),
+            ('RV4', '其他加价'), ('RV5', '收入调整'), ('V', '发货方量'), ('SV', '结算方量'), ('TR', '车数'), ('FK', '方公里'), ('B', '运输依据'),
             ('PV', '泵送方量'), ('MC', '理论材料（发货）'), ('MT', '理论材料（材料）'), ('ML', '盘亏')]
            + [(f'K{c}{n}', f'{USES[c - 1]}{NATURES[n - 1]}') for c in CS for n in NS]
-           + [(f'C{c}', USES[c - 1]) for c in CS]
+           + [(f'CC{c}', USES[c - 1]) for c in CS]
            + [(f'D{c}', f'{USES[c - 1]}直接') for c in (1, 2, 3)]
            + [(f'P{c}', f'{USES[c - 1]}费用池') for c in (1, 2, 3)]
            + [(f'AL{c}', f'{USES[c - 1]}分出去') for c in (1, 2, 3)]
@@ -286,11 +286,11 @@ def build_ydd(ws, r):
             'act': f'=IF({m}<=最后月序号,1,0)',
             'ms': f'=DATE(YEAR(开账日期),MONTH(开账日期)+{m - 1},1)',
             'me': f'=EOMONTH({c("ms")},0)',
-            'R1': g(f'SUMIF({r.fh("mi")},{m},{r.fh("rv1")})'),
-            'R2': g(f'SUMIF({r.fh("mi")},{m},{r.fh("rv2")})'),
-            'R3': g(f'SUMIF({r.fh("mi")},{m},{r.fh("rv3")})'),
-            'R4': g(f'SUMIF({r.fh("mi")},{m},{r.fh("rv4")})'),
-            'R5': g(f'-SUMIF({r.tz("mi")},{m},{r.tz("rv")})'),
+            'RV1': g(f'SUMIF({r.fh("mi")},{m},{r.fh("rv1")})'),
+            'RV2': g(f'SUMIF({r.fh("mi")},{m},{r.fh("rv2")})'),
+            'RV3': g(f'SUMIF({r.fh("mi")},{m},{r.fh("rv3")})'),
+            'RV4': g(f'SUMIF({r.fh("mi")},{m},{r.fh("rv4")})'),
+            'RV5': g(f'-SUMIF({r.tz("mi")},{m},{r.tz("rv")})'),
             'V': g(f'SUMIF({r.fh("mi")},{m},{r.fh("vol")})'),
             'SV': g(f'SUMIF({r.fh("mi")},{m},{r.fh("svol")})'),
             'TR': g(f'SUMIF({r.fh("mi")},{m},{r.fh("trips")})'),
@@ -304,11 +304,11 @@ def build_ydd(ws, r):
         for o in CS:
             for x in NS:
                 f[f'K{o}{x}'] = g(src(o, x))
-            f[f'C{o}'] = '=' + '+'.join(c(f'K{o}{x}') for x in NS)
+            f[f'CC{o}'] = '=' + '+'.join(c(f'K{o}{x}') for x in NS)
         for o in (1, 2, 3):
             f[f'D{o}'] = g(f'SUMIFS({r.zj("amt")},{r.zj("dx")},">0",{r.zj("gk")},{o * 100 + m})'
                            f'+SUMIFS({r.fy("ae")},{r.fy("dx")},">0",{r.fy("s")},{m},{r.fy("ot")},{o})')
-            f[f'P{o}'] = f'={c("C" + str(o))}-{c("D" + str(o))}'
+            f[f'P{o}'] = f'={c("CC" + str(o))}-{c("D" + str(o))}'
         f['AL1'] = f'=IF({c("V")}<>0,{c("P1")},0)'
         f['AL2'] = f'=IF({c("B")}<>0,{c("P2")},0)'
         f['AL3'] = f'=IF({c("PV")}<>0,{c("P3")},0)'
@@ -322,9 +322,9 @@ def build_ydd(ws, r):
         f['IMP'] = g(f'-SUMIFS({r.tz("off")},{r.tz("typ")},7,{r.tz("mi")},{m})')
         f['FA'] = g(fy_month(r, f'{r.fy("ok")},1', m))
         f['cFA'] = f'={c("FA")}' if m == 1 else f'={YD["cFA"]}{rr - 1}+{c("FA")}'
-        leaf = {'r1': c('R1'), 'r2': c('R2'), 'r3': c('R3'), 'r4': c('R4'), 'r5': c('R5'), 'r6': f'-{c("g14")}',
-                'c1': c('MT'), 'c2': c('ML'), 'c3': c('C1'), 'c4': c('C2'), 'c5': c('C3'), 'c6': c('g9'),
-                'e1': c('C5'), 'e2': c('C4'), 'e3': c('g7'), 'e4': c('g8'),
+        leaf = {'r1': c('RV1'), 'r2': c('RV2'), 'r3': c('RV3'), 'r4': c('RV4'), 'r5': c('RV5'), 'r6': f'-{c("g14")}',
+                'c1': c('MT'), 'c2': c('ML'), 'c3': c('CC1'), 'c4': c('CC2'), 'c5': c('CC3'), 'c6': c('g9'),
+                'e1': c('CC5'), 'e2': c('CC4'), 'e3': c('g7'), 'e4': c('g8'),
                 'o1': f'-{c("g12")}', 'o2': f'-{c("g13")}', 'o3': c('DISP'), 'o4': c('BAD'), 'o5': f'{c("g10")}+{c("IMP")}', 'it': c('g11')}
         for k in PLK:
             f[k] = '=' + (leaf[k] if k in leaf else pl_expr(lambda x: c(x), k))

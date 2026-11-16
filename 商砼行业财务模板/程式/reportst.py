@@ -278,7 +278,7 @@ def build_zc(ws, r):
 
 # ===================================================================== 方量统计
 FL_ROWS = [('TR', '车数（趟）', HEADS), ('V', '发货方量', VOLN), ('SV', '结算方量', VOLN), ('PV', '泵送方量', VOLN),
-           ('R1', '混凝土收入', MONEY), ('R2', '泵送收入', MONEY), ('R3', '超距加价收入', MONEY), ('R4', '其他加价收入', MONEY),
+           ('RV1', '混凝土收入', MONEY), ('RV2', '泵送收入', MONEY), ('RV3', '超距加价收入', MONEY), ('RV4', '其他加价收入', MONEY),
            ('AMT', '结算金额合计', MONEY), ('AVG', '单方结算价（结算金额÷结算方量）', UNIT)]
 
 
@@ -301,7 +301,7 @@ def build_fl(ws, r):
         cols = ['B', 'C'] + [CL(4 + j) for j in range(12)]
         for ci, col_ in enumerate(cols):
             if k == 'AMT':
-                v = '+'.join(f'{col_}{rows[x]}' for x in ('R1', 'R2', 'R3', 'R4'))
+                v = '+'.join(f'{col_}{rows[x]}' for x in ('RV1', 'RV2', 'RV3', 'RV4'))
             elif k == 'AVG':
                 v = div(f'{col_}{rows["AMT"]}', f'{col_}{rows["SV"]}')
             else:
@@ -366,7 +366,7 @@ def build_fl(ws, r):
 
 # ===================================================================== 单方成本
 DF_ROWS = [('V', '发货方量', VOLN, None), ('MT', '原材料（理论）', MONEY, 'V'), ('ML', '原材料盘亏', MONEY, 'V'),
-           ('C1', '生产成本（搅拌站）', MONEY, 'V'), ('C2', '运输成本（罐车）', MONEY, 'V'), ('C3', '泵送成本（泵车）', MONEY, 'V'),
+           ('CC1', '生产成本（搅拌站）', MONEY, 'V'), ('CC2', '运输成本（罐车）', MONEY, 'V'), ('CC3', '泵送成本（泵车）', MONEY, 'V'),
            ('cogs', '营业成本合计', MONEY, 'V'), ('rev', '营业收入', MONEY, 'V'), ('gp', '毛利', MONEY, 'V'),
            ('per', '期间费用（销售、管理、财务、税金）', MONEY, 'V'), ('np', '净利润', MONEY, 'V')]
 
@@ -411,12 +411,12 @@ def build_df(ws, r):
     rows['u_pump'] = rr
     plain(ws, rr, 'A', '每泵送方的泵送成本（泵送成本÷泵送方量）')
     for ci, col_ in enumerate(cols):
-        auto(ws, rr, col_, '=' + div(val('C3', ci), val('PV', ci)), UNIT)
+        auto(ws, rr, col_, '=' + div(val('CC3', ci), val('PV', ci)), UNIT)
     rr += 1
     rows['u_pumprev'] = rr
     plain(ws, rr, 'A', '每泵送方的泵送收入')
     for ci, col_ in enumerate(cols):
-        auto(ws, rr, col_, '=' + div(val('R2', ci), val('PV', ci)), UNIT)
+        auto(ws, rr, col_, '=' + div(val('RV2', ci), val('PV', ci)), UNIT)
     ROWS.update({f'df_{k}': v for k, v in rows.items()})
     # ② 本月 成本中心×性质
     r2 = rr + 2
@@ -428,7 +428,7 @@ def build_df(ws, r):
         (total if n_ > N_NAT else plain)(ws, x, 'A', lab)
         for c_ in range(1, 6):
             col_ = CL(1 + c_)
-            v = at_now(f'ydd_K{c_}{n_}') if n_ <= N_NAT else at_now(f'ydd_C{c_}')
+            v = at_now(f'ydd_K{c_}{n_}') if n_ <= N_NAT else at_now(f'ydd_CC{c_}')
             (total if n_ > N_NAT else auto)(ws, x, col_, '=' + v, MONEY)
         (total if n_ > N_NAT else auto)(ws, x, 'G', f'=SUM(B{x}:F{x})', MONEY)
         (total if n_ > N_NAT else auto)(ws, x, 'H', '=' + div(f'B{x}', at_now('ydd_V')), UNIT)
@@ -627,7 +627,7 @@ def build_home(ws, r):
     heads(ws, 20, 'E', ['项目', '数'], height=24)
     mat = [('本月原材料（理论）', at_now('ydd_MT'), MONEY), ('本月原材料盘亏', at_now('ydd_ML'), MONEY),
            ('盘亏占理论材料的比例', div(at_now('ydd_ML'), at_now('ydd_MT')), RATE),
-           ('本月生产成本', at_now('ydd_C1'), MONEY), ('本月运输成本', at_now('ydd_C2'), MONEY), ('本月泵送成本', at_now('ydd_C3'), MONEY),
+           ('本月生产成本', at_now('ydd_CC1'), MONEY), ('本月运输成本', at_now('ydd_CC2'), MONEY), ('本月泵送成本', at_now('ydd_CC3'), MONEY),
            ('本月没分出去的成本', at_now('ydd_UA'), MONEY)]
     for i, (lab, f_, fm) in enumerate(mat):
         rr = 21 + i

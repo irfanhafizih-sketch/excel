@@ -50,6 +50,8 @@ PRINT = {}               # sheet -> print area formula (ends at a row worked out
 
 def nm(name, ref):
     assert NAMES.get(name, ref) == ref, (name, NAMES[name], ref)
+    low = {k.lower(): k for k in NAMES}
+    assert name.lower() not in low or low[name.lower()] == name, ('名称只差大小写（Excel 当成同一个）', name, low.get(name.lower()))
     NAMES.setdefault(name, ref)
     return name
 
