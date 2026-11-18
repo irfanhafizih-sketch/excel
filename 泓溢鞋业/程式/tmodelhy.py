@@ -195,6 +195,7 @@ class Book:
         self._employees()
         self._ck()
         self._kk()
+        self._ck_xinv()
         self._fj()
         self._dd()
         self._ck_adv()
@@ -434,7 +435,8 @@ class Book:
             r['rate_u'] = r['rate'] if isnum(r['rate']) and r['rate'] > 0 else 0.0
             aq = g('aqty') if isnum(g('aqty')) else N(qty)
             ap = g('aprice') if isnum(g('aprice')) else N(price)
-            r['aq'], r['ap'] = aq, ap
+            iq = g('iqty') if isnum(g('iqty')) else aq
+            r['aq'], r['ap'], r['iq'] = aq, ap, iq
             if did == 0:
                 aamt = ''
             elif isnum(g('aqty')) or isnum(g('aprice')):
@@ -442,7 +444,8 @@ class Book:
             else:
                 aamt = r['amt'] if isnum(r['amt']) else ''
             dflt('aamt', aamt)
-            dflt('bamt', '' if did == 0 or not isnum(g('bprice')) else xr(aq * g('bprice')))
+            dflt('bamt', '' if did == 0 or not isnum(g('bprice')) else xr(iq * g('bprice')))
+            r['acny'] = xr(r['aamt'] * r['rate_u']) if did > 0 and isnum(r['aamt']) and r['rate_u'] > 0 else ''
             dflt('trate', '' if hide else self.trate)
             dflt('batch', '' if hide or r['e_load'] == 0 else batch_text(batch_of_date(r['e_load'])))
             for k_ in ('cdate', 'cno', 'sdate', 'sno', 'sup', 'cus', 'post', 'rate'):
@@ -466,12 +469,14 @@ class Book:
         self.first_key = first_key
         for r in rows:
             g = r.t.get
-            nn = [notnum(g(k)) for k in ('qty', 'price', 'aqty', 'aprice', 'bprice')]
+            nn = [notnum(g(k)) for k in ('qty', 'price', 'aqty', 'aprice', 'bprice', 'iqty')]
             ok = (r['did'] > 0 and r['has'] and r['sup_i'] > 0 and not any(nn) and (isnum(g('qty')) or isnum(g('aqty')))
                   and batch_code(r['batch']) > 0 and rows[r['did'] - 1]['dok'] == 1)
             r['ok'] = 1 if ok else 0
             r['pst'] = 1 if ok and r['post_u'] >= self.open else 0
             r['aqty_u'] = r['aq'] if ok else 0.0
+            r['iqty_u'] = r['iq'] if ok else 0.0
+            r['xinv'] = xr((g('iqty') - r['aq']) * g('bprice')) if ok and isnum(g('iqty')) and isnum(g('bprice')) else 0.0
             r['aamt_u'] = N(r['aamt']) if ok else 0.0
             r['bamt_u'] = N(r['bamt']) if ok else 0.0
             r['trate_u'] = pct(r['trate'], 0) if ok and isnum(r['trate']) else 0.0
@@ -573,13 +578,14 @@ class Book:
             r['cus_i'] = self.party_idx(r['cus'])
             r['sup_i'] = self.party_idx(g('sup'))
             md = tr(g('mode'))
-            r['mode_i'] = 1 if md == '' else (KK_MODES.index(md) + 1 if md in KK_MODES else 0)
+            r['mode_i'] = (2 if r['type_i'] == KK_XINV else 1) if md == '' else (KK_MODES.index(md) + 1 if md in KK_MODES else 0)
             r['rate_u'] = r['rate'] if isnum(r['rate']) and r['rate'] > 0 else 0.0
             r['cusd_u'] = xr(g('cusd')) if isnum(g('cusd')) else 0.0
             r['scny_u'] = xr(g('scny')) if isnum(g('scny')) else 0.0
             ok = (r['date_u'] >= self.open and r['type_i'] > 0 and (r['cusd_u'] != 0 or r['scny_u'] != 0) and
                   (r['cusd_u'] == 0 or (r['cus_i'] > 0 and r['rate_u'] > 0)) and (r['scny_u'] == 0 or r['sup_i'] > 0) and
-                  r['mode_i'] > 0 and (tr(g('cno')) == '' or did > 0) and not notnum(g('cusd')) and not notnum(g('scny')))
+                  r['mode_i'] > 0 and (tr(g('cno')) == '' or did > 0) and not notnum(g('cusd')) and not notnum(g('scny')) and
+                  not (r['type_i'] == KK_XINV and r['cusd_u'] != 0))
             r['ok'] = 1 if ok else 0
             r['s1'] = self.sys['cusexp'] if r['type_i'] == KK_FEE else self.sys['rev']
             r['s3'] = self.sys['ap'] if r['mode_i'] == 1 else self.sys['supded']
@@ -594,10 +600,24 @@ class Book:
                 r['bkey'] = r['sup_i'] * 10000000 + bc
             else:
                 r['bkey'] = 0
+            # 抵货款 (扣款后开票): the 预计退税 goes down by the deduction × the 退税 ÷ 采购 of this supplier on it (else of the declaration)
+            if ok and r['mode_i'] == 1 and did > 0 and r['scny_u'] != 0:
+                if in_c:
+                    ls = [x for x in self.ck if x['did'] == did and x['sup_i'] == r['sup_i'] and x['pst'] == 1]
+                    sb = sum(x['bamt_u'] for x in ls)
+                    ratio = sum(x['reb_u'] for x in ls) / sb if sb else 0.0
+                else:
+                    h = self.decl(did)
+                    ratio = h['dreb'] / h['dcost'] if h['dcost'] else 0.0
+                r['rr'] = xr(r['scny_u'] * ratio)
+            else:
+                r['rr'] = 0.0
+            r['v5'] = r['rr'] if self.rmode == 1 else 0.0
+            r['v6'] = -r['v5']
             if ok:
                 cnt[r['ym']] = cnt.get(r['ym'], 0) + 1
                 r['vn'] = self.n_ck.get(r['ym'], 0) + cnt[r['ym']]
-                r['nl'] = sum(1 for k in ('v1', 'v2', 'v3', 'v4') if abs(r[k]) >= 0.005)
+                r['nl'] = sum(1 for k in ('v1', 'v2', 'v3', 'v4', 'v5', 'v6') if abs(r[k]) >= 0.005)
             else:
                 r['vn'] = 0
                 r['nl'] = 0
@@ -607,6 +627,16 @@ class Book:
             rows.append(r)
         self.kk = rows
         self.n_kk = cnt
+
+    def _ck_xinv(self):
+        """出口明细: 本单这家多开票 and 本单这家已登记多开票 (扣款登记 类型＝多开票差额)"""
+        for r in self.ck:
+            if r['xinv'] != 0:
+                r['xsum'] = xr(sum(x['xinv'] for x in self.ck if x['did'] == r['did'] and x['sup_i'] == r['sup_i']))
+                r['xrec'] = xr(sum(k['scny_u'] for k in self.kk if k['did'] == r['did'] and k['sup_i'] == r['sup_i'] and
+                                   k['type_i'] == KK_XINV and k['ok'] == 1))
+            else:
+                r['xsum'] = r['xrec'] = 0.0
 
     # ------------------------------------------------------------------ 发票登记
     def _fj(self):
@@ -848,7 +878,7 @@ class Book:
             if 'am' in t:
                 am = g('am')
                 am = serial(am) if isinstance(am, dt.date) else am
-            elif not ok or ct not in (CT['运杂费'], CT['费用']):
+            elif not ok or ct not in CT_EXP:
                 am = ''
             elif r['did'] > 0:
                 pd = date_of(self.decl(r['did'])['post_u'])
@@ -882,13 +912,13 @@ class Book:
             else:
                 kind = 2
             r['kind'] = kind
-            if kind == 2 and ct in (CT['运杂费'], CT['费用']):
+            if kind == 2 and ct in CT_EXP:
                 r['acr'] = 1 if r['aym'] < r['ym'] else (2 if r['aym'] > r['ym'] else 0)
             else:
                 r['acr'] = 0
             S = self.sys
             x = S['accrued'] if r['acr'] == 1 else (S['prepaid'] if r['acr'] == 2 else r['csub'])
-            choose = [S['ar'], S['ap'], x, x, r['csub'], r['csub'], S['wage'], r['csub'], r['csub'], r['csub'], S['adv'], S['supded'],
+            choose = [S['ar'], S['ap'], x, x, r['csub'], x, S['wage'], r['csub'], r['csub'], r['csub'], S['adv'], S['supded'],
                       S['refund'] if self.rmode == 1 else self.rebate_subj, self.rebate_subj, 0, r['csub']]
             if kind == 0:
                 s2 = 0
@@ -1159,6 +1189,8 @@ class Book:
                 add('kk', r, 2, S['ar'], r['v2'], y, d_, party=r['cus_i'], did=r['did'], vkey=k)
                 add('kk', r, 3, r['s3'], r['v3'], y, d_, party=r['sup_i'], did=r['did'], vkey=k)
                 add('kk', r, 4, S['cogs'], r['v4'], y, d_, did=r['did'], vkey=k)
+                add('kk', r, 5, self.rebate_subj, r['v5'], y, d_, did=r['did'], vkey=k)
+                add('kk', r, 6, S['refund'], r['v6'], y, d_, did=r['did'], vkey=k)
         for r in self.dd:
             if r['ok']:
                 add('dd', r, 1, S['adv'], r['v1'], r['ym'], r['date_u'], party=r['sup_i'], did=r['did'], vkey=r['vkey'])

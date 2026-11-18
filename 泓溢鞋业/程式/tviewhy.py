@@ -29,6 +29,14 @@ class View:
         p = self.cells.get('付款计划', {}).get('B3')
         self.payday = serial(p) if isinstance(p, dt.date) else self.me
         self.payday1 = self.payday - 1
+        # the supplier / customer picked on 应付跟踪, 应付月表, 应收账款, 应收月表 (D4): 0 = all, −1 = not in 往来单位
+        def pick(sheet):
+            v = self.cells.get(sheet, {}).get('D4')
+            if tr(v) == '':
+                return 0
+            j = b.party_idx(v)
+            return j if j > 0 else -1
+        self.yg_s, self.yy_s, self.ys_c, self.yr_c = pick('应付跟踪'), pick('应付月表'), pick('应收账款'), pick('应收月表')
         self.lines = b.lines()
         self._hx()
         self._yd()
@@ -451,6 +459,30 @@ class View:
                 w[f'pool{t}'] = xr(ptot - psp + dnb + sgp - w['oap'])
                 w[f'ipool{t}'] = xr(itot - isp + dnb + sgp - w['oni'])
             self.wd[j] = w
+        # ---- 对账底稿: 付货款 not tied to a batch, 收货款 not tied to a declaration — running totals by date (最近付款日、最近收汇日)
+        fpz = {}
+        for x in b.fp:
+            fpz[x['zrow']] = fpz.get(x['zrow'], 0.0) + x['usd']
+        for z in b.zj:
+            i = z.i
+            pv = z['pay'] if (z['kind'] == 2 and z['ctype'] == CT['付货款'] and z['bkey'] == 0 and z['party_i'] > 0) else 0.0
+            z['_pv'], z['_pp'] = pv, (z['party_i'] if pv != 0 else 0)
+            z['_pk'] = z['date_u'] * 100000 + i if z['_pp'] else 0
+            ru = (xr(z['rusd'] - z['rspec'] - fpz.get(i, 0.0)) if (z['kind'] == 2 and z['ctype'] == CT['收货款'] and z['party_i'] > 0)
+                  else 0.0)
+            z['_ru'], z['_rp'] = ru, (z['party_i'] if ru != 0 else 0)
+            z['_rk'] = z['date_u'] * 100000 + i if z['_rp'] else 0
+        for z in b.zj:
+            d_ = z['date_u']
+            j = z['_pp']
+            z['_pcu'] = xr(sum(y['_pv'] for y in b.zj if y['_pp'] == j and y['_pk'] <= z['_pk'])
+                           + sum(k['v3'] for k in b.kk if k['sup_i'] == j and k['mode_i'] == 1 and k['bkey'] == 0 and k['ok'] and k['date_u'] <= d_)
+                           + sum(g['v'] for g in b.sg if g['s1'] == S['ap'] and g['aux'] == j and g['ok'] and g['date_u'] <= d_)
+                           - self.wd[j]['oap']) if j else 0.0
+            j = z['_rp']
+            z['_rcu'] = xr(sum(y['_ru'] for y in b.zj if y['_rp'] == j and y['_rk'] <= z['_rk'])
+                           + sum(k['cusd_u'] for k in b.kk if k['cus_i'] == j and k['did'] == 0 and k['ok'] and k['date_u'] <= d_)
+                           - self.wd[j]['oar']) if j else 0.0
         # ---- 报关单底稿 (first the 期间费用 and 出口美元 per month)
         heads = [r for r in b.ck if r['dok']]
         heads.sort(key=lambda r: r['dseq'])
@@ -472,7 +504,8 @@ class View:
             ok = g['ok'] == 1
             g['rev'] = h['drev'] if ok else 0.0
             g['cost'] = h['dcost'] if ok else 0.0
-            g['reb'] = h['dreb']
+            g['rbk'] = xr(sum(x['rr'] for x in b.kk if x['did'] == p))
+            g['reb'] = xr(h['dreb'] - g['rbk'])
             g['dw'] = h['dw'] if ok else 0.0
             g['boxid'] = h['boxid'] if 'boxid' in h else 0
             bg.append(g)
@@ -484,7 +517,7 @@ class View:
         for g in bg:
             p, ok = g['p'], g['ok'] == 1
             if not ok:
-                for k in ('fdir', 'fbox', 'fday', 'fmon', 'adv', 'kded', 'kfee', 'kusd', 'sded', 'adj'):
+                for k in ('fdir', 'fbox', 'fday', 'fmon', 'adv', 'kded', 'kfee', 'kusd', 'sd1', 'sd2', 'sded', 'adj'):
                     g[k] = 0.0
             else:
                 g['fdir'] = xr(sum(x['frt'] for x in b.zj if x['fmode'] == 1 and x['did'] == p) + sum(x['cny'] for x in b.fp if x['did'] == p))
@@ -495,7 +528,9 @@ class View:
                 g['kded'] = xr(sum(x['v1'] for x in b.kk if x['did'] == p and x['s1'] == S['rev']))
                 g['kfee'] = xr(sum(x['v1'] for x in b.kk if x['did'] == p and x['s1'] == S['cusexp']))
                 g['kusd'] = xr(sum(x['cusd_u'] for x in b.kk if x['did'] == p and x['ok']))
-                g['sded'] = xr(sum(x['v3'] for x in b.kk if x['did'] == p))
+                g['sd1'] = xr(sum(x['v3'] for x in b.kk if x['did'] == p and x['mode_i'] == 1))
+                g['sd2'] = xr(sum(x['v3'] for x in b.kk if x['did'] == p and x['mode_i'] > 1))
+                g['sded'] = xr(g['sd1'] + g['sd2'])
                 g['adj'] = xr(sum(x['pl'] for x in b.sg if x['did'] == p))
             g['fa'] = xr(g['fdir'] + g['fbox'] + g['fday'])
             g['fm'] = g['fmon']
@@ -524,8 +559,21 @@ class View:
                 g['fifo'] = xr(max(0.0, min(g['need'], self.wd[g['cus']]['pool'] - g['cumb'])))
             g['recv'] = xr(g['spec'] + g['fifo'])
             g['left'] = xr(g['ar'] - g['recv'])
+            p = g['p']
+            if g['ok'] and g['post'] <= me:
+                ds = ([x['date_u'] for x in b.zj if x['did'] == p and x['rspec'] > 0 and x['date_u'] <= me] +
+                      [x['date_u'] for x in b.fp if x['did'] == p and x['usd'] > 0 and x['date_u'] <= me])
+                pool_d = 0
+                if g['fifo'] > 0:
+                    th = g['cumb'] + g['fifo'] - 0.005
+                    cand = [z['date_u'] for z in b.zj if z['_ru'] > 0 and z['_rp'] == g['cus'] and z['_rcu'] >= th and z['date_u'] <= me]
+                    pool_d = min(cand) if cand else 0
+                g['lastr'] = max(ds + [pool_d, 0])
+            else:
+                g['lastr'] = 0
             g['yl'] = 1 if g['ok'] and date_of(g['post']).year == Y and g['post'] <= me else 0
             g['al'] = 1 if g['ok'] and g['post'] <= me and (date_of(g['post']).year == Y or abs(g['left']) >= 0.005) else 0
+            g['alf'] = 1 if g['al'] and self.ys_c in (0, g['cus']) else 0
         self.bg = bg
         self.mexp_m, self.musd_m = mexp_m, musd_m
         # ---- 批次底稿
@@ -537,7 +585,8 @@ class View:
             c['sname'] = b.party(c['sup'])['name']
             c['label'] = batch_text(c['bcode'])
             c['from'], c['to'], c['due'] = batch_from(c['bcode']), batch_to(c['bcode']), batch_due(c['bcode'])
-            c['qty'] = sum(x['aqty_u'] for x in b.ck if x['bkey'] == bk)
+            c['qty'] = sum(x['iqty_u'] for x in b.ck if x['bkey'] == bk)
+            c['bym'] = c['bcode'] // 10
             pc.append(c)
         for t, T in ((1, me), (2, self.payday1)):
             for c in pc:
@@ -557,8 +606,10 @@ class View:
                 w = self.wd[c['sup']]
                 if c[f'need{t}'] == 0:
                     c[f'fifo{t}'] = 0.0
+                    c[f'cumb{t}'] = 0.0
                 else:
                     cumb = sum(x[f'need{t}'] for x in pc if x['sup'] == c['sup'] and x['bcode'] < c['bcode'])
+                    c[f'cumb{t}'] = cumb
                     c[f'fifo{t}'] = xr(max(0.0, min(c[f'need{t}'], w[f'pool{t}'] - cumb)))
                 if c[f'ineed{t}'] == 0:
                     c[f'ififo{t}'] = 0.0
@@ -578,8 +629,17 @@ class View:
             c['st'] = ('多付' if l1 < -0.005 else '已付清' if l1 <= 0.005 else '逾期' if due < me else '待付' if due <= me + g_ else '未到期')
             c['od'] = me - due if l1 > 0.005 and due < me else 0
             c['ist'] = '已收齐' if c['owe1'] <= 0.005 else ('没收票' if c['inv1'] <= 0.005 else '欠票')
-            c['l1'] = 1 if ((c['bcode'] // 10000 == Y or abs(c['left1']) >= 0.005 or abs(c['owe1']) >= 0.005) and c['from'] <= me) else 0
+            c['l1'] = 1 if ((c['bcode'] // 1000 == Y or abs(c['left1']) >= 0.005 or abs(c['owe1']) >= 0.005) and c['from'] <= me) else 0
             c['l2'] = 1 if due <= self.payday and (c['left2'] > 0.005 or c['payd'] > 0.005) else 0
+            c['pni1'] = xr(max(0.0, c['paid1'] - c['inv1']))
+            ds = [x['date_u'] for x in b.zj if x['bkey'] == c['bkey'] and x['pay'] > 0 and x['date_u'] <= me]
+            pool_d = 0
+            if c['fifo1'] > 0:
+                th = c['cumb1'] + c['fifo1'] - 0.005
+                cand = [z['date_u'] for z in b.zj if z['_pv'] > 0 and z['_pp'] == c['sup'] and z['_pcu'] >= th and z['date_u'] <= me]
+                pool_d = min(cand) if cand else 0
+            c['lastp'] = max(ds + [pool_d, 0])
+            c['l1f'] = 1 if c['l1'] and self.yg_s in (0, c['sup']) else 0
         self.pc = pc
         self.pc_by_bkey = {c['bkey']: c for c in pc}
         # ---- 内销底稿
@@ -589,7 +649,7 @@ class View:
             h = b.ck[r['did'] - 1]
             n['cno'] = tr(h['cno'])
             n['post'] = h['post_u']
-            n['qty'] = sum(x['aqty_u'] for x in b.ck if x['gid'] == r['gid'])
+            n['qty'] = sum(x['iqty_u'] for x in b.ck if x['gid'] == r['gid'])
             n['cost'] = r['gcost']
             n['bkey'] = max([x['bkey'] for x in b.ck if x['gid'] == r['gid']] or [0])
             n['label'] = batch_text(n['bkey'] % 10000000) if n['bkey'] else ''
@@ -626,10 +686,13 @@ class View:
                 w['aoth'] = xr(w['bM'] - w['adec'])
                 w['lastr'] = max([x['date_u'] for x in b.zj if x['party_i'] == j and x['rusd'] > 0 and x['date_u'] <= me] or [0])
                 w['lc'] = 1 if any(abs(w[k]) >= 0.005 for k in ('y0b', 'ship', 'rec', 'bM', 'ded')) else 0
+                w['lcm'] = 1 if self.yr_c in (0, j) and any(g['cus'] == j and g['al'] for g in bg) else 0
             else:
                 for k in ('y0b', 'ship', 'ded', 'rec', 'bM', 'kM', 'rM', 'a30', 'a60', 'a90', 'a90p', 'adec', 'aoth', 'lastr'):
                     w[k] = 0.0
-                w['lc'] = 0
+                w['lc'] = w['lcm'] = 0
+            w['lcf'] = 1 if w['lc'] and self.ys_c in (0, j) else 0
+            w['lsm'] = 1 if w['sup'] and self.yy_s in (0, j) and any(c['sup'] == j and c['l1'] for c in pc) else 0
             if w['sup']:
                 y4 = self.yd4[j - 1]
                 w['y0'] = -y4['y0']
@@ -749,6 +812,41 @@ def _pl(ck, wb, V, R):
     for no, row in R['pl'].items():
         for c_, vals in pl.items():
             ck.eq(f'利润表!{c_}{row}', cv(ws, f'{c_}{row}'), vals[no])
+    # detail rows: the subjects of 税金及附加、销售费用、管理费用、财务费用 (without 汇兑损益) in 科目表 order
+    grp_no = {'税金及附加': 3, '销售费用': 4, '管理费用': 6, '财务费用': 7}
+    cols = [('C', 'mnet'), ('D', 'ynet')] + [(chr(ord('E') + m - 1), f'm{m}') for m in MONTHS]
+    det = R['pl_det']
+    for d in det:
+        item, k, row, n = d['item'], d['k'], d['row'], d['n']
+        subs = [r for r in V.yd1 if r['ok'] and r['item'] == ITEM_I[item] and not (item == '财务费用' and r['key'] == 'fx')]
+        pre = '　其中：' if k == 1 and item != '财务费用' else '　　　　'
+        other = d['last'] and len(subs) > n
+        if other:
+            lab = f'{pre}其他（{len(subs) - n + 1}个科目）'
+        elif k <= len(subs):
+            r = subs[k - 1]
+            lab = pre + (r['dname'] if r['dname'] else r['name'])
+        else:
+            lab = ''
+        ck.eq(f'利润表!A{row} 明细', cv(ws, f'A{row}'), lab)
+        for c_, key in cols:
+            if other:
+                prev = sum(cv(ws, f'{c_}{x["row"]}') or 0 for x in det if x['item'] == item and x['k'] < k)
+                exp = xr(pl[c_][grp_no[item]] - prev - (pl[c_][8] if item == '财务费用' else 0))
+            elif k <= len(subs):
+                v = subs[k - 1][key]
+                if c_ not in ('C', 'D') and not V.live(int(key[1:])):
+                    v = 0.0
+                exp = xr(v)
+            else:
+                exp = ''
+            ck.eq(f'利润表!{c_}{row} 明细 {lab}', cv(ws, f'{c_}{row}'), exp)
+    # the details add up to their line
+    for item, no in grp_no.items():
+        rows_ = [x['row'] for x in det if x['item'] == item]
+        for c_, _k in cols:
+            tot = sum(cv(ws, f'{c_}{x}') or 0 for x in rows_) + (pl[c_][8] if item == '财务费用' else 0)
+            ck.eq(f'利润表 {item} {c_} 明细合计＝那一行', xr(tot), pl[c_][no])
 
 
 def _bs(ck, wb, V, R):

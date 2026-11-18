@@ -38,16 +38,18 @@ def build_ck(ws):
                       '前缀＋年＋第几张（HY2601…）、供应商签订日期＝出口合同日期往后 5 天、供应商合同号＝前缀＋年月＋当月第几份（HY260101…）都是淡绿的预设，'
                       '可以直接改（天数、前缀在【基础资料】改），改了下面几行跟着变。G～N 照原来的出口清单填：订单号、货号、产品、规格、数量、单价、金额（美元）。'
                       '供应商（一家几行的，第一行填，下面跟着）、客户（空＝默认客户）、入账日期（收到报关单确认收入和应付的日子，淡绿＝装柜日期）、汇率（淡绿＝当月）。'
-                      '报关报错（数量、单价跟实际出货不一样）：照报关单填 K～M，实际的填在「实际数量」「实际单价」，应收、收入按实际算；报关了但不是我们的货，实际数量填 0。'
-                      '采购单价＝跟供应商的含税单价，采购金额（淡绿）＝实际数量×采购单价，就是应付。付款批次：1～15 日装柜＝「上」、16 日～月底＝「下」，到期日按付款规则。'
-                      '不要在中间插行，在下面空行接着登。',
+                      '报关报错（数量、单价跟实际出货不一样）：照报关单填 K～M，实际的填在「实际数量」「实际单价」，应收、收入按实际算（实际金额人民币＝实际金额美元×汇率）；'
+                      '报关了但不是我们的货，实际数量填 0。采购单价＝跟供应商的含税单价；开票数量＝供应商发票上的数量（空着＝实际数量；供应商按报关数量开票、比实际多开的，'
+                      '填开票数量，差额在【扣款登记】记一笔「多开票差额」，退回私账）；采购金额（淡绿）＝开票数量×采购单价，就是应付和发票。'
+                      '付款批次：1～15 日装柜＝「上」、16 日～月底＝「下」，到期日按付款规则。不要在中间插行，在下面空行接着登。',
                       {'load': 12, 'dno': 19, 'cdate': 12, 'cno': 10, 'sdate': 12, 'sno': 11, 'ord': 26, 'item': 13, 'prod': 11,
                        'spec': 8, 'qty': 9, 'price': 8, 'amt': 11, 'note': 16, 'sup': 9, 'cus': 10, 'post': 12, 'rate': 8, 'box': 12,
-                       'aqty': 10, 'aprice': 9, 'aamt': 11, 'bprice': 10, 'bamt': 12, 'trate': 7, 'batch': 10, 'due': 12, 'rebate': 11,
+                       'aqty': 10, 'aprice': 9, 'aamt': 11, 'acny': 13, 'iqty': 10, 'bprice': 10, 'bamt': 12, 'trate': 7, 'batch': 10,
+                       'due': 12, 'rebate': 11,
                        'vno': 8, 'tip': 44},
                       'C4', TAB_BLUE, note_h=118, hdr_h=58,
                       fmts={'load': DATE, 'dno': '@', 'ord': '@', 'item': '@', 'qty': QTY0, 'price': PRICE, 'box': '@', 'aqty': QTY0,
-                            'aprice': PRICE, 'bprice': PRICE})
+                            'aprice': PRICE, 'iqty': QTY0, 'bprice': PRICE})
     top = lambda k, r: f'${C[k]}${R0}:{C[k]}{r}'
     for r in range(R0, CK1 + 1):
         i = r - R0 + 1
@@ -55,7 +57,7 @@ def build_ck(ws):
         p = lambda k: f'{C[k]}{r - 1}'
         first = r == R0
         B = tr(c('dno'))
-        has = (f'OR(ISNUMBER({c("qty")}),ISNUMBER({c("aqty")}),ISNUMBER({c("price")}),ISNUMBER({c("bprice")}),'
+        has = (f'OR(ISNUMBER({c("qty")}),ISNUMBER({c("aqty")}),ISNUMBER({c("price")}),ISNUMBER({c("bprice")}),ISNUMBER({c("iqty")}),'
                f'{tr(c("ord"))}<>"",{tr(c("item"))}<>"",{tr(c("prod"))}<>"")')
         did = c('did')
         dl = f'{c("dline")}=1'
@@ -88,7 +90,8 @@ def build_ck(ws):
         ap = f'IF(ISNUMBER({c("aprice")}),{c("aprice")},N({c("price")}))'
         calc_cell(ws, r, C['aamt'], (f'=IF({did}=0,"",IF(OR(ISNUMBER({c("aqty")}),ISNUMBER({c("aprice")})),ROUND({aq}*{ap},2),'
                                      f'IF(ISNUMBER({c("amt")}),{c("amt")},"")))'), MONEY)
-        calc_cell(ws, r, C['bamt'], f'=IF(OR({did}=0,NOT(ISNUMBER({c("bprice")}))),"",ROUND({aq}*{c("bprice")},2))', MONEY)
+        iq = f'IF(ISNUMBER({c("iqty")}),{c("iqty")},{aq})'
+        calc_cell(ws, r, C['bamt'], f'=IF(OR({did}=0,NOT(ISNUMBER({c("bprice")}))),"",ROUND({iq}*{c("bprice")},2))', MONEY)
         calc_cell(ws, r, C['trate'], f'=IF({hide},"",默认退税率)', RATE)
         calc_cell(ws, r, C['batch'], f'=IF(OR({hide},{c("e_load")}=0),"",{batch_text(batch_of_date(c("e_load")))})', GEN)
         # ---- hidden
@@ -120,10 +123,18 @@ def build_ck(ws):
                     f'IF(MATCH({esc(c("dkey1"))},合同首行键,0)={i},1,0),0)'),
             'dp': f'=IF(AND({c("dok")}=1,{c("post_u")}>=开账日),1,0)',
             'ok': (f'=IF(AND({did}>0,{has},{c("sup_i")}>0,NOT({notnum(c("qty"))}),NOT({notnum(c("price"))}),NOT({notnum(c("aqty"))}),'
-                   f'NOT({notnum(c("aprice"))}),NOT({notnum(c("bprice"))}),OR(ISNUMBER({c("qty")}),ISNUMBER({c("aqty")})),'
+                   f'NOT({notnum(c("aprice"))}),NOT({notnum(c("bprice"))}),NOT({notnum(c("iqty"))}),OR(ISNUMBER({c("qty")}),ISNUMBER({c("aqty")})),'
                    f'{batch_code(c("batch"))}>0),IF(INDEX({CR("dok")},{did})=1,1,0),0)'),
             'pst': f'=IF(AND({c("ok")}=1,{c("post_u")}>=开账日),1,0)',
             'aqty_u': f'=IF({c("ok")}=1,{aq},0)',
+            'iqty_u': f'=IF({c("ok")}=1,{iq},0)',
+            # 多开票差额 of this line (开票数量 typed and different from the actual) and of this supplier on this declaration, against the
+            # 多开票差额 rows of 扣款登记 (the amount there is what really came back; only "none at all" gets a 注意)
+            'xinv': (f'=IF(AND({c("ok")}=1,ISNUMBER({c("iqty")}),ISNUMBER({c("bprice")})),'
+                     f'ROUND(({c("iqty")}-{aq})*{c("bprice")},2),0)'),
+            'xsum': f'=IF({c("xinv")}=0,0,ROUND(SUMIFS({CR("xinv")},{CR("did")},{did},{CR("sup_i")},{c("sup_i")}),2))',
+            'xrec': (f'=IF({c("xinv")}=0,0,ROUND(SUMIFS({KR("scny_u")},{KR("did")},{did},{KR("sup_i")},{c("sup_i")},'
+                     f'{KR("type_i")},{KK_XINV},{KR("ok")},1),2))'),
             'aamt_u': f'=IF({c("ok")}=1,N({c("aamt")}),0)',
             'bamt_u': f'=IF({c("ok")}=1,N({c("bamt")}),0)',
             'trate_u': f'=IF(AND({c("ok")}=1,ISNUMBER({c("trate")})),IF({c("trate")}>=1,{c("trate")}/100,{c("trate")}),0)',
@@ -175,6 +186,7 @@ def build_ck(ws):
         f['nl'] = f'=IF({c("dp")}=1,{ranks[4][1:]}+{c("ngrp")},0)'
         f['due'] = f'=IF(OR({c("ok")}=0,{c("due_u")}=0),"",{c("due_u")})'
         f['rebate'] = f'=IF({c("ok")}=0,"",{c("reb_u")})'
+        f['acny'] = f'=IF(OR({did}=0,NOT(ISNUMBER({c("aamt")})),{c("rate_u")}=0),"",ROUND({c("aamt")}*{c("rate_u")},2))'
         f['vno'] = f'=IF({c("vn")}>0,"转-"&TEXT({c("vn")},"000"),"")'
         pk = f'INDEX(单位类型码,MAX(1,{c("sup_i")}))'
         lead = f'AND({did}=0,{has})'
@@ -191,7 +203,8 @@ def build_ck(ws):
             (f'AND({did}>0,{has},INDEX({CR("dok")},MAX(1,{did}))=0,{c("dline")}=0)', '这张报关单的第一行有错（看第一行的提示），这一行不算'),
             (f'AND({did}>0,{has},{tr(c("sup"))}="")', '没填供应商'),
             (f'AND({did}>0,{has},{c("sup_i")}=0)', '供应商不在【往来单位】（新工厂先加进去）'),
-            (f'AND({did}>0,{has},OR({notnum(c("qty"))},{notnum(c("price"))},{notnum(c("aqty"))},{notnum(c("aprice"))},{notnum(c("bprice"))}))',
+            (f'AND({did}>0,{has},OR({notnum(c("qty"))},{notnum(c("price"))},{notnum(c("aqty"))},{notnum(c("aprice"))},{notnum(c("bprice"))},'
+             f'{notnum(c("iqty"))}))',
              '数量、单价要填数字'),
             (f'AND({did}>0,{has},NOT(ISNUMBER({c("qty")})),NOT(ISNUMBER({c("aqty")})))', '没填数量'),
             (f'AND({did}>0,{has},{batch_code(c("batch"))}<=0)', '付款批次要写成 2026-05上（1～15 日装柜）或 2026-05下（16 日～月底）'),
@@ -201,6 +214,8 @@ def build_ck(ws):
              '注意：装柜日期只认报关单第一行的（这一行的不算）'),
             (f'AND({c("ok")}=1,{c("dline")}=0,{tr(c("box"))}<>"")', '注意：柜号只认报关单第一行的'),
             (f'AND({c("ok")}=1,{c("trate_u")}=0,{c("bamt_u")}<>0)', '注意：退税率是 0（不算退税）'),
+            (f'AND({c("xinv")}<>0,ABS({c("xsum")})>=0.005,{c("xrec")}=0)',
+             '注意：开票数量跟实际数量不一样，这家这张报关单多开（少开）票的差额还没在【扣款登记】记「多开票差额」'),
             (f'AND({c("ok")}=1,{c("skey1")}<>"",COUNTIF(内销合同键,{esc(c("skey1"))})>1)', '注意：供应商合同号跟别的报关单重复（发票按合同号找批次会对不上）'),
             (f'AND({c("ok")}=1,{c("bcode")}<>{batch_of_date(c("e_load"))})', '注意：付款批次改过（跟装柜日期的批次不一样）'),
             (f'AND({c("ok")}=1,{c("post_u")}<开账日)', '（开账以前入账的：不再记收入、应付，钱在往来单位的期初里）'),
@@ -208,12 +223,13 @@ def build_ck(ws):
             (f'{c("diff")}=1', '（报关和实际不一样：应收、收入按实际算，看【报关差异】）'),
         ], empty_if=f'AND({did}=0,NOT({has}),{tr(c("load"))}="")')
         f['err'] = err_flag(c('tip'))
-        fm = {k: MONEY for k in ('aamt_u', 'bamt_u', 'reb_u', 'adv', 'dusd', 'dcost', 'dreb', 'drev', 'dw', 'gcost') + tuple(CK_V)}
+        fm = {k: MONEY for k in ('aamt_u', 'bamt_u', 'reb_u', 'adv', 'dusd', 'dcost', 'dreb', 'drev', 'dw', 'gcost', 'acny', 'xinv', 'xsum',
+                                 'xrec') + tuple(CK_V)}
         fm.update({'h_cdate': DATE, 'h_cno': None, 'h_sdate': DATE, 'h_sno': None, 'h_sup': None, 'h_cus': None, 'h_post': DATE,
                    'h_rate': FX})
         fm.update({'e_dno': None, 'dkey1': None, 'skey1': None, 'e_box': None, 'batch': None, 'vno': None, 'rate_u': FX, 'mrate': FX,
                    'trate_u': PCT1, 'due': DATE, 'rebate': MONEY, 'e_load': DATE, 'sdate_u': DATE, 'post_u': DATE, 'due_u': DATE,
-                   'aqty_u': QTY0, 'dqty': QTY0})
+                   'aqty_u': QTY0, 'iqty_u': QTY0, 'dqty': QTY0})
         put(ws, r, C, f, CK_HIDDEN, fm)
     finish(ws, C, CK_HIDDEN, C['tip'], CK1, last)
     print_to_last(ws, [C['dno'], C['ord'], C['item'], C['qty']], C['err'], last, CK1)
@@ -228,14 +244,16 @@ def build_ck(ws):
 # ===================================================================== 扣款登记
 def build_kk(ws):
     C = KKc
-    last = list_sheet(ws, KK_SPEC, C, KK_INPUT, KK_HIDDEN, KK1, f'{CO} · 扣款登记（客户扣我们的、我们扣供应商的：质量扣款、退货、折扣、客户机票等费用）',
-                      '一笔扣款一行，填是哪张报关单的（出口合同号），客户扣的（美元）和我们扣供应商的（人民币）可以写在同一行。客户扣款：冲减那张报关单的应收'
-                      '（类型＝客户机票等费用的记销售费用—客户费用，其他的冲减主营业务收入）；客户扣款没填合同号的按先后冲最早没收的报关单。供应商扣款：冲减成本，'
-                      '处理方式空着＝抵货款（冲应付，付款跟踪里那一批少付）；退私账、现金退回＝供应商另外把钱退回来（记其他应收款—供应商扣款，退回来的时候资金台帐记'
-                      '「收回供应商扣款」）。供应商要是那张报关单上有的工厂，付款批次自动带。',
-                      {'date': 12, 'type': 13, 'cno': 10, 'cus': 10, 'cusd': 11, 'rate': 8, 'sup': 10, 'scny': 12, 'mode': 10, 'note': 24,
+    last = list_sheet(ws, KK_SPEC, C, KK_INPUT, KK_HIDDEN, KK1,
+                      f'{CO} · 扣款登记（客户扣我们的；我们扣供应商的、供应商多开票退回私账的：质量扣款、退货、折扣、客户机票等费用、多开票差额）',
+                      '一笔一行，填是哪张报关单的（出口合同号），客户扣的（美元）和供应商那边的（人民币）可以写在同一行。客户扣款：冲减那张报关单的应收'
+                      '（类型＝客户机票等费用的记销售费用—客户费用，其他的冲减主营业务收入）；客户扣款没填合同号的按先后冲最早没收的报关单。供应商这边都冲减成本，'
+                      '处理方式：抵货款（空着就是）＝扣款后开票、少付货款（冲应付，那一批少付；发票和预计退税都按扣款后的金额）；退私账、现金退回＝按原价开票、公账付全额，'
+                      '供应商另外把钱退回来（记其他应收款—供应商退款，退回来的时候资金台帐记「收回供应商退款」；退税按发票不变）。供应商按报关数量多开发票、公账多付、'
+                      '差额退回私账的，类型选「多开票差额」（处理方式空着＝退私账），金额填实际退回来的。供应商要是那张报关单上有的工厂，付款批次自动带。',
+                      {'date': 12, 'type': 13, 'cno': 10, 'cus': 10, 'cusd': 11, 'rate': 8, 'sup': 10, 'scny': 13, 'mode': 10, 'note': 24,
                        'batch': 10, 'vno': 8, 'tip': 44},
-                      'C4', TAB_BLUE, note_h=78, fmts={'date': DATE_CN, 'cusd': MONEY, 'scny': MONEY})
+                      'C4', TAB_BLUE, note_h=104, fmts={'date': DATE_CN, 'cusd': MONEY, 'scny': MONEY})
     for r in range(R0, KK1 + 1):
         c = lambda k: f'{C[k]}{r}'
         top = lambda k: f'${C[k]}${R0}:{C[k]}{r}'
@@ -251,13 +269,14 @@ def build_kk(ws):
             'did': '=' + contract_of(c('cno')),
             'cus_i': '=' + idx(c('cus'), '单位名'),
             'sup_i': '=' + idx(c('sup'), '单位名'),
-            'mode_i': f'=IF({tr(c("mode"))}="",1,{code_of(c("mode"), KK_MODES)})',
+            'mode_i': f'=IF({tr(c("mode"))}="",IF({c("type_i")}={KK_XINV},2,1),{code_of(c("mode"), KK_MODES)})',
             'rate_u': f'=IF(AND(ISNUMBER({c("rate")}),N({c("rate")})>0),{c("rate")},0)',
             'cusd_u': f'=IF(ISNUMBER({c("cusd")}),ROUND({c("cusd")},2),0)',
             'scny_u': f'=IF(ISNUMBER({c("scny")}),ROUND({c("scny")},2),0)',
             'ok': (f'=IF(AND({c("date_u")}>=开账日,{c("type_i")}>0,OR({c("cusd_u")}<>0,{c("scny_u")}<>0),'
                    f'OR({c("cusd_u")}=0,AND({c("cus_i")}>0,{c("rate_u")}>0)),OR({c("scny_u")}=0,{c("sup_i")}>0),{c("mode_i")}>0,'
-                   f'OR({tr(c("cno"))}="",{did}>0),NOT({notnum(c("cusd"))}),NOT({notnum(c("scny"))})),1,0)'),
+                   f'OR({tr(c("cno"))}="",{did}>0),NOT({notnum(c("cusd"))}),NOT({notnum(c("scny"))}),'
+                   f'NOT(AND({c("type_i")}={KK_XINV},{c("cusd_u")}<>0))),1,0)'),
             's1': f'=IF({c("type_i")}={KK_FEE},{S("cusexp")},{S("rev")})',
             's3': f'=IF({c("mode_i")}=1,{S("ap")},{S("supded")})',
             'v1': f'=IF({c("ok")}=1,ROUND({c("cusd_u")}*{c("rate_u")},2),0)',
@@ -266,12 +285,20 @@ def build_kk(ws):
             'v4': f'=-{c("v3")}',
             'bkey': (f'=IF(AND({c("ok")}=1,{c("scny_u")}<>0,{c("mode_i")}=1,{did}>0),IF({in_c},{c("sup_i")}*10000000+'
                      f'_xlfn.MAXIFS({CR("bcode")},{CR("did")},{did},{CR("sup_i")},{c("sup_i")},{CR("pst")},1),0),0)'),
+            # 抵货款＝扣款后开票: the 预计退税 of the declaration goes down by the deduction ÷ (1＋增值税率) × 退税率 (the rate of this
+            # supplier's lines on it, else of the whole declaration); posted (退税收入／应收出口退税) only when 退税估算
+            'rr': (f'=IF(AND({c("ok")}=1,{c("mode_i")}=1,{did}>0,{c("scny_u")}<>0),ROUND({c("scny_u")}*IF({in_c},'
+                   f'IFERROR(SUMIFS({CR("reb_u")},{CR("did")},{did},{CR("sup_i")},{c("sup_i")},{CR("pst")},1)'
+                   f'/SUMIFS({CR("bamt_u")},{CR("did")},{did},{CR("sup_i")},{c("sup_i")},{CR("pst")},1),0),'
+                   f'IFERROR(INDEX(合同退税,{did})/INDEX(合同采购,{did}),0)),2),0)'),
+            'v5': f'=IF(退税估算=1,{c("rr")},0)',
+            'v6': f'=-{c("v5")}',
             'vn': f'=IF({c("ok")}=1,{zcount(["ck"], c("ym"))}+COUNTIFS({top("ym")},{c("ym")},{top("ok")},1),0)',
             'vkey': f'=IF({c("ok")}=1,{c("ym")}*100000+10000+{c("vn")},0)',
         }
-        ranks = cum_rank([c('v1'), c('v2'), c('v3'), c('v4')])
-        f['r1'], f['r2'], f['r3'] = ranks[:3]
-        f['nl'] = f'=IF({c("ok")}=1,{ranks[3][1:]},0)'
+        ranks = cum_rank([c('v1'), c('v2'), c('v3'), c('v4'), c('v5'), c('v6')])
+        f['r1'], f['r2'], f['r3'], f['r4'], f['r5'] = ranks[:5]
+        f['nl'] = f'=IF({c("ok")}=1,{ranks[5][1:]},0)'
         bt = batch_text(f'MOD({c("bkey")},10000000)')
         f['batch'] = f'=IF({c("bkey")}=0,"",{bt})'
         f['vno'] = f'=IF({c("ok")}=1,"转-"&TEXT({c("vn")},"000"),"")'
@@ -280,6 +307,7 @@ def build_kk(ws):
             (f'{c("type_i")}=0', '类型只选 ' + '、'.join(KK_TYPES)),
             (f'OR({notnum(c("cusd"))},{notnum(c("scny"))})', '金额要填数字'),
             (f'AND({c("cusd_u")}=0,{c("scny_u")}=0)', '没填金额（客户扣款美元、供应商扣款人民币，至少填一个）'),
+            (f'AND({c("type_i")}={KK_XINV},{c("cusd_u")}<>0)', '多开票差额只填供应商这一边（人民币）'),
             (f'AND({tr(c("cno"))}<>"",{did}=0)', '出口合同号在【出口明细】找不到（或者那张报关单有错）'),
             (f'AND({c("cusd_u")}<>0,{tr(c("cus"))}="")', '客户扣款要有客户（填出口合同号就自动带）'),
             (f'AND({c("cusd_u")}<>0,{c("cus_i")}=0)', '客户不在【往来单位】'),
@@ -291,9 +319,11 @@ def build_kk(ws):
             (f'AND({c("cusd_u")}<>0,{did}=0)', '注意：客户扣款没填出口合同号（按先后冲最早没收的报关单）'),
             (f'AND({c("scny_u")}<>0,{did}>0,NOT({in_c}))', '注意：那张报关单上没有这家供应商（扣款按先后冲他的货款）'),
             (f'AND({c("type_i")}={KK_FEE},{c("scny_u")}<>0)', '注意：客户机票等费用一般不扣供应商'),
+            (f'AND({c("type_i")}={KK_XINV},{c("mode_i")}=1)', '注意：多开票差额一般是退私账（公账按发票付全额，差额退回私账）'),
+            (f'AND({c("type_i")}={KK_XINV},{c("scny_u")}<>0,{did}=0)', '注意：多开票差额最好填出口合同号（算进那张报关单的成本）'),
         ], empty_if=f'AND({tr(c("date"))}="",{tr(c("type"))}="",{tr(c("cno"))}="",N({c("cusd")})=0,N({c("scny")})=0,{tr(c("sup"))}="")')
         f['err'] = err_flag(c('tip'))
-        fm = {k: MONEY for k in ('cusd_u', 'scny_u', 'v1', 'v2', 'v3', 'v4')}
+        fm = {k: MONEY for k in ('cusd_u', 'scny_u', 'v1', 'v2', 'v3', 'v4', 'rr', 'v5', 'v6')}
         fm.update({'batch': None, 'vno': None, 'rate_u': FX, 'date_u': DATE})
         put(ws, r, C, f, KK_HIDDEN, fm)
     finish(ws, C, KK_HIDDEN, C['tip'], KK1, last)

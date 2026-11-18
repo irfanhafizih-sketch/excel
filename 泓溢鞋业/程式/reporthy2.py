@@ -32,17 +32,19 @@ def build_bgl(ws, r):
             ('F', '报关金额\n（美元）', 12, MONEY, B('da')), ('G', '实际金额\n（美元）', 12, MONEY, B('au')),
             ('H', '报关差异\n（美元）', 10, MONEY, B('dif')), ('I', '汇率', 7, FXF, B('rate')),
             ('J', '收入\n（人民币）', 13, MONEY, B('rev')), ('K', '采购成本', 13, MONEY, B('cost')),
-            ('L', '供应商扣款', 10, MONEY, B('sded')), ('M', '客户扣款\n（人民币）', 10, MONEY, lambda i, x: f'INDEX(bg_kded,{i})+INDEX(bg_kfee,{i})'),
-            ('N', '直接运杂费\n（海运费等）', 11, MONEY, B('fa')), ('O', '分摊的月结\n运杂费', 10, MONEY, B('fm')),
-            ('P', '代垫运费\n收回', 9, MONEY, B('adv')), ('Q', '手工调整', 9, MONEY, B('adj')), ('R', '毛利', 12, MONEY, B('gp')),
-            ('S', '预计退税', 11, MONEY, B('reb')), ('T', '合同利润', 12, MONEY, B('cp')), ('U', '分摊的\n期间费用', 10, MONEY, B('mexp')),
-            ('V', '管理净利', 12, MONEY, B('np')), ('W', '利润率\n（合同利润÷收入）', 9, PCT, B('mg')),
-            ('X', '已收汇\n（美元）', 12, MONEY, B('recv')), ('Y', '未收汇\n（美元）', 12, MONEY, B('left')),
-            ('Z', '应付未付\n（人民币）', 12, MONEY, B('apl'))]
-    last_col = 'Z'
+            ('L', '供应商扣款\n（抵货款）', 10, MONEY, B('sd1')), ('M', '供应商退回\n（多开票、\n退私账）', 10, MONEY, B('sd2')),
+            ('N', '客户扣款\n（人民币）', 10, MONEY, lambda i, x: f'INDEX(bg_kded,{i})+INDEX(bg_kfee,{i})'),
+            ('O', '直接运杂费\n（海运费等）', 11, MONEY, B('fa')), ('P', '分摊的月结\n运杂费', 10, MONEY, B('fm')),
+            ('Q', '代垫运费\n收回', 9, MONEY, B('adv')), ('R', '手工调整', 9, MONEY, B('adj')), ('S', '毛利', 12, MONEY, B('gp')),
+            ('T', '预计退税', 11, MONEY, B('reb')), ('U', '合同利润', 12, MONEY, B('cp')), ('V', '分摊的\n期间费用', 10, MONEY, B('mexp')),
+            ('W', '管理净利', 12, MONEY, B('np')), ('X', '利润率\n（合同利润÷收入）', 9, PCT, B('mg')),
+            ('Y', '已收汇\n（美元）', 12, MONEY, B('recv')), ('Z', '未收汇\n（美元）', 12, MONEY, B('left')),
+            ('AA', '应付未付\n（人民币）', 12, MONEY, B('apl'))]
+    last_col = 'AA'
     title(ws, '报关单利润（一张报关单＝一份出口合同：收入、成本、运杂费、扣款、退税、利润；年份、月份在【首页】改）', last_col)
-    note(ws, '列出这一年到选的月末报关入账的每一张报关单。收入＝实际金额（美元）×汇率；采购成本＝【出口明细】的采购金额（含税）；供应商扣款冲减成本、'
-             '客户扣款冲减收入（机票等费用也算在这张单）；直接运杂费＝填了出口合同号（或按合同分配、同一个柜号、同一天装柜）的海运费等；月结运杂费（国内运费、'
+    note(ws, '列出这一年到选的月末报关入账的每一张报关单。收入＝实际金额（美元）×汇率；采购成本＝【出口明细】的采购金额（含税，开票数量×采购单价）；'
+             '供应商那边的都冲减成本：「供应商扣款（抵货款）」＝扣款后才开票、少付货款的（预计退税也按扣款后的金额算，跟着少），「供应商退回」＝按原价开票、'
+             '公账付全额、差额退回私账的（多开票差额、扣款退私账或现金退回，退税按发票不变）；客户扣款冲减收入（机票等费用也算在这张单）；直接运杂费＝填了出口合同号（或按合同分配、同一个柜号、同一天装柜）的海运费等；月结运杂费（国内运费、'
              '订舱费、报关费…）按归属月份的报关单分摊（分摊依据在【基础资料】，默认按实际货值）；代垫运费收回冲减运杂费。毛利＋预计退税（采购÷(1＋增值税率)'
              '×退税率）＝合同利润；再减按当月出口货值分摊的期间费用（管理、财务、税金及其他销售费用）＝管理净利。运杂费、扣款按登记的全部算（包括以后才付的）；'
              '已收汇、未收汇算到选的月末（指定的先算，没指定的按入账先后冲）；应付未付按付款批次算到月末。', last_col, height=78)
@@ -52,24 +54,24 @@ def build_bgl(ws, r):
                        'TEXT(SUMIFS(bg_rev,bg_yl,1),"#,##0.00")&" 元，合同利润 "&TEXT(SUMIFS(bg_cp,bg_yl,1),"#,##0.00")&" 元；没收汇 "&'
                        'TEXT(SUMIFS(bg_left,bg_yl,1),"#,##0.00")&" 美元"')).font = F_PLAIN
     ws['A4'].border = Border()
-    last = listing(ws, 5, L_BG, 'bg_rc', cols, 'AB', height=58, skip=1)
+    last = listing(ws, 5, L_BG, 'bg_rc', cols, 'AC', height=58, skip=1)
     total(ws, 6, 'A')
     total(ws, 6, 'B', '合计')
     for c_ in 'CDEI':
         total(ws, 6, c_)
-    for c_, k in (('F', 'da'), ('G', 'au'), ('H', 'dif'), ('J', 'rev'), ('K', 'cost'), ('L', 'sded'), ('N', 'fa'), ('O', 'fm'),
-                  ('P', 'adv'), ('Q', 'adj'), ('R', 'gp'), ('S', 'reb'), ('T', 'cp'), ('U', 'mexp'), ('V', 'np'), ('X', 'recv'),
-                  ('Y', 'left'), ('Z', 'apl')):
+    for c_, k in (('F', 'da'), ('G', 'au'), ('H', 'dif'), ('J', 'rev'), ('K', 'cost'), ('L', 'sd1'), ('M', 'sd2'), ('O', 'fa'),
+                  ('P', 'fm'), ('Q', 'adv'), ('R', 'adj'), ('S', 'gp'), ('T', 'reb'), ('U', 'cp'), ('V', 'mexp'), ('W', 'np'),
+                  ('Y', 'recv'), ('Z', 'left'), ('AA', 'apl')):
         total(ws, 6, c_, f'=ROUND(SUMIFS(bg_{k},bg_yl,1),2)', MONEY)
-    total(ws, 6, 'M', '=ROUND(SUMIFS(bg_kded,bg_yl,1)+SUMIFS(bg_kfee,bg_yl,1),2)', MONEY)
-    total(ws, 6, 'W', '=IF(J6=0,"",T6/J6)', PCT)
-    cf_remind(ws, f'Y7:Y{last}', 'N(Y7)>0.005')
-    cf_bad(ws, f'R7:V{last}', 'AND(ISNUMBER(R7),R7<0)')
+    total(ws, 6, 'N', '=ROUND(SUMIFS(bg_kded,bg_yl,1)+SUMIFS(bg_kfee,bg_yl,1),2)', MONEY)
+    total(ws, 6, 'X', '=IF(J6=0,"",U6/J6)', PCT)
+    cf_remind(ws, f'Z7:Z{last}', 'N(Z7)>0.005')
+    cf_bad(ws, f'S7:W{last}', 'AND(ISNUMBER(S7),S7<0)')
     ws.freeze_panes = 'E7'
     ws.auto_filter.ref = f'A5:{last_col}{last}'
     landscape(ws)
     ws.print_title_rows = '5:5'
-    print_rows(ws, 'AC', 6, 'bg_rc', last_col, last)
+    print_rows(ws, 'AD', 6, 'bg_rc', last_col, last)
     ROWS['bgl'] = dict(list0=7, tot=6, last=last)
 
 
@@ -77,17 +79,18 @@ def build_bgl(ws, r):
 def build_dzb(ws, r):
     ck, kk, zj, dd, fp = r.ck, r.kk, r.zj, r.dd, r.fp
     ws.sheet_view.showGridLines = False
-    title(ws, '单张报关单核算（B3 选出口合同号：货物、供应商、运杂费、扣款、收汇、退税、利润）', 'P')
+    title(ws, '单张报关单核算（B3 选出口合同号：货物、供应商、运杂费、扣款、收汇、退税、利润）', 'Q')
     note(ws, 'B3 选出口合同号（下拉，或者直接打；空着＝选的月末以前最后入账的一张）。上面是这张报关单的利润和收汇，下面依次列货物明细、内销合同（每家供应商一份）、'
-             '算进这张单的运杂费（每一笔分到多少）、扣款、收汇、代垫运费。', 'P', height=40)
+             '算进这张单的运杂费（每一笔分到多少）、扣款、收汇、代垫运费。预计退税＝货物明细每一行的退税加起来，再减抵货款的扣款少退的（扣款后才开票，'
+             '少退＝扣款÷(1＋增值税率)×退税率）；多开票差额、退私账的按原发票退税，不减。', 'Q', height=52)
     plain(ws, 3, 'A', '出口合同号').font = F_TOTAL
     inp(ws, 3, 'B', None)
-    widths(ws, {'A': 16, 'B': 16, 'C': 13, 'D': 17, 'E': 13, 'F': 12, 'G': 17, 'H': 14, 'I': 12, 'J': 17, 'K': 14, 'L': 12, 'M': 17,
-                'N': 14, 'O': 12, 'P': 14})
+    widths(ws, {'A': 16, 'B': 16, 'C': 13, 'D': 17, 'E': 13, 'F': 12, 'G': 20, 'H': 14, 'I': 12, 'J': 17, 'K': 14, 'L': 12, 'M': 17,
+                'N': 14, 'O': 12, 'P': 14, 'Q': 22})
     k = 'sel_k'
     bg = lambda key: f'IF({k}=0,"",INDEX(bg_{key},{k}))'
     ws.cell(4, 1, f'=IF({k}=0,"（没有这张报关单）","出口合同号 "&INDEX(bg_cno,{k})&"　报关单号 "&INDEX(bg_dno,{k})&"　客户 "&INDEX(bg_cname,{k}))').font = F_SECTION
-    ws.merge_cells('A4:P4')
+    ws.merge_cells('A4:Q4')
     # ---- ① 基本、利润、收汇 (label / value pairs in A:B, D:E, G:H, J:K)
     pairs = [
         [('装柜日期', bg('load'), DATE), ('入账日期', bg('post'), DATE), ('合同签订日期', f'IF(sel_d=0,"",INDEX({ck("cdate")},sel_d))', DATE),
@@ -95,10 +98,10 @@ def build_dzb(ws, r):
         [('报关数量（双）', bg('dq'), QTY), ('实际数量（双）', bg('aq'), QTY), ('报关金额（美元）', bg('da'), MONEY), ('实际金额（美元）', bg('au'), MONEY),
          ('报关差异（美元）', bg('dif'), MONEY)],
         [('收入（人民币）', bg('rev'), MONEY), ('采购成本', bg('cost'), MONEY), ('客户扣款（元）', f'IF({k}=0,"",INDEX(bg_kded,{k})+INDEX(bg_kfee,{k}))', MONEY),
-         ('供应商扣款', bg('sded'), MONEY), ('直接运杂费', bg('fa'), MONEY), ('月结运杂费', bg('fm'), MONEY),
-         ('代垫运费收回', bg('adv'), MONEY), ('手工调整', bg('adj'), MONEY)],
-        [('毛利', bg('gp'), MONEY), ('预计退税', bg('reb'), MONEY), ('合同利润', bg('cp'), MONEY), ('分摊的期间费用', bg('mexp'), MONEY),
-         ('管理净利', bg('np'), MONEY), ('利润率', bg('mg'), PCT), ('应付未付（元）', bg('apl'), MONEY)],
+         ('供应商扣款（抵货款）', bg('sd1'), MONEY), ('供应商退回（退私账）', bg('sd2'), MONEY), ('直接运杂费', bg('fa'), MONEY),
+         ('月结运杂费', bg('fm'), MONEY), ('代垫运费收回', bg('adv'), MONEY), ('手工调整', bg('adj'), MONEY)],
+        [('毛利', bg('gp'), MONEY), ('预计退税', bg('reb'), MONEY), ('其中抵货款少退的', bg('rbk'), MONEY), ('合同利润', bg('cp'), MONEY),
+         ('分摊的期间费用', bg('mexp'), MONEY), ('管理净利', bg('np'), MONEY), ('利润率', bg('mg'), PCT), ('应付未付（元）', bg('apl'), MONEY)],
         [('应收（美元）', bg('ar'), MONEY), ('指定收汇（美元）', bg('spec'), MONEY), ('先收先抵（美元）', bg('fifo'), MONEY),
          ('已收汇（美元）', bg('recv'), MONEY), ('未收汇（美元）', bg('left'), MONEY), ('入账天数', bg('days'), INT)],
     ]
@@ -113,7 +116,7 @@ def build_dzb(ws, r):
     # ---- ② 货物明细
     section(ws, row, '② 货物明细（出口明细）')
     hd = ['序号', '供应商订单号', '货号', '产品名称', '规格', '报关数量', '报关单价', '报关金额', '实际数量', '实际单价', '实际金额', '供应商',
-          '采购单价', '采购金额', '预计退税', '备注']
+          '开票数量', '采购单价', '采购金额', '预计退税', '备注']
     heads(ws, row + 1, 'A', hd, height=30)
     ROWS['dzb']['lines'] = row + 2
     for x in range(1, DZB_LINES + 1):
@@ -123,12 +126,12 @@ def build_dzb(ws, r):
         e = lambda key: f'INDEX({ck(key)},{p})'
         vals = [str(x), f'{e("ord")}&""', f'{e("item")}&""', f'{e("prod")}&""', f'{e("spec")}&""', f'N({e("qty")})', f'N({e("price")})',
                 f'N({e("amt")})', e('aqty_u'), f'IF(ISNUMBER({e("aprice")}),{e("aprice")},N({e("price")}))', e('aamt_u'), f'{e("sup")}&""',
-                f'N({e("bprice")})', e('bamt_u'), e('reb_u'), f'{e("note")}&""']
-        fms = [INT, None, None, None, None, QTY, '0.00##', MONEY, QTY, '0.00##', MONEY, None, '0.00##', MONEY, MONEY, None]
+                e('iqty_u'), f'N({e("bprice")})', e('bamt_u'), e('reb_u'), f'{e("note")}&""']
+        fms = [INT, None, None, None, None, QTY, '0.00##', MONEY, QTY, '0.00##', MONEY, None, QTY, '0.00##', MONEY, MONEY, None]
         for n, (v, fm) in enumerate(zip(vals, fms)):
             plain(ws, rr, CL(1 + n), f'=IF({p}=0,"",{v})', fm).border = Border()
     end = row + 1 + DZB_LINES
-    lined(ws, f'A{row + 2}:P{end}', f'$R{row + 2}>0')
+    lined(ws, f'A{row + 2}:Q{end}', f'$R{row + 2}>0')
     row = end + 2
     # ---- ③ 内销合同
     section(ws, row, '③ 内销合同（每家供应商一份；付款按批次）')
@@ -172,7 +175,8 @@ def build_dzb(ws, r):
     row = end + 2
     # ---- ⑤ 扣款
     section(ws, row, '⑤ 扣款（扣款登记）')
-    heads(ws, row + 1, 'A', ['序号', '日期', '类型', '客户扣款（美元）', '客户扣款（人民币）', '供应商', '供应商扣款', '处理方式', '备注'], height=30)
+    heads(ws, row + 1, 'A', ['序号', '日期', '类型', '客户扣款（美元）', '客户扣款（人民币）', '供应商', '供应商扣款、多开票', '处理方式', '备注',
+                             '少退的退税（抵货款）'], height=30)
     ROWS['dzb']['kk'] = row + 2
     for x in range(1, DZB_KK + 1):
         rr = row + 1 + x
@@ -181,11 +185,11 @@ def build_dzb(ws, r):
         q_ = lambda key: f'INDEX({kk(key)},{p})'
         vals = [(str(x), INT), (q_('date_u'), DATE), (f'{q_("type")}&""', None), (q_('cusd_u'), MONEY), (q_('v1'), MONEY),
                 (f'{q_("sup")}&""', None), (q_('scny_u'), MONEY), (f'IF({q_("scny_u")}=0,"",CHOOSE({q_("mode_i")},"抵货款","退私账","现金退回"))', None),
-                (f'{q_("note")}&""', None)]
+                (f'{q_("note")}&""', None), (f'IF({q_("rr")}=0,"",{q_("rr")})', MONEY)]
         for n, (v, fm) in enumerate(vals):
             plain(ws, rr, CL(1 + n), f'=IF({p}=0,"",{v})', fm).border = Border()
     end = row + 1 + DZB_KK
-    lined(ws, f'A{row + 2}:I{end}', f'$R{row + 2}>0')
+    lined(ws, f'A{row + 2}:J{end}', f'$R{row + 2}>0')
     row = end + 2
     # ---- ⑥ 收汇
     section(ws, row, '⑥ 收汇（指定这张单的；没指定的按先后冲，见上面「先收先抵分到的」）')
@@ -225,7 +229,7 @@ def build_dzb(ws, r):
               f"=COUNTIF('{BG}'!${L2.BGc['cno']}${D0}:${L2.BGc['cno']}${L2.BG_LAST},\"?*\")")
     ws.freeze_panes = 'A5'
     landscape(ws)
-    ws.print_area = f'A1:P{end}'
+    ws.print_area = f'A1:Q{end}'
 
 
 # ===================================================================================== 应收账款
@@ -243,15 +247,18 @@ def build_ys(ws, r):
     title(ws, '应收账款（美元；按客户、按报关单、收汇记录；年份、月份在【首页】改）', last_col)
     note(ws, '应收按美元记：报关入账那天按实际金额记应收，客户扣款冲减，收汇（到账＋银行手续费）冲减。一笔收汇冲哪几张报关单：资金台帐填了出口合同号的冲那一张，'
              '【按合同分配】分了的按分的，剩下的按入账先后冲最早没收的（先收先抵）。账龄按入账日期到选的月末的天数。折人民币＝月末按月末汇率调过汇的账面数，'
-             '跟资产负债表一致。下面第二块是每张报关单（今年入账的，加上以前还没收清的），第三块是今年的收汇记录。', last_col, height=52)
+             '跟资产负债表一致。下面第二块是每张报关单（今年入账的，加上以前还没收清的），第三块是今年的收汇记录。D4 选客户（空着＝全部客户）：'
+             '四块都只列这个客户的，合计也只算这个客户。每个月的出货和收汇看【应收月表】。', last_col, height=64)
     period_line(ws, 3, last_col, '="截止："&TEXT(月末日,"yyyy年m月d日")&"（"&期间&"）"')
+    from stmthy import pick_row
+    pick_row(ws, '客户（空着＝全部）：', 'ys_c', L_SUP, flag='wd_rc')
     top = 5
-    last = listing(ws, top, L_SUP, 'wd_rc', cols, 'Q', height=44, skip=1)
+    last = listing(ws, top, L_SUP, 'wd_rcf', cols, 'Q', height=44, skip=1)
     total(ws, top + 1, 'A')
-    total(ws, top + 1, 'B', '合计')
+    total(ws, top + 1, 'B', '="合计（"&IF(ys_c=0,"全部客户",IF(ys_c<0,"没有这个客户",INDEX(wd_name,ys_c)))&"）"')
     for c_, k in (('C', 'y0b'), ('D', 'ship'), ('E', 'ded'), ('F', 'rec'), ('G', 'bM'), ('I', 'kM'), ('J', 'a30'), ('K', 'a60'),
                   ('L', 'a90'), ('M', 'a90p'), ('N', 'aoth')):
-        total(ws, top + 1, c_, f'=ROUND(SUMIFS(wd_{k},wd_lc,1),2)', MONEY)
+        total(ws, top + 1, c_, f'=ROUND(SUMIFS(wd_{k},wd_lcf,1),2)', MONEY)
     for c_ in 'HO':
         total(ws, top + 1, c_)
     cf_remind(ws, f'M{top + 2}:M{last}', 'N(M7)>0.005')
@@ -265,13 +272,14 @@ def build_ys(ws, r):
              ('I', '先收先抵', 14, MONEY, Bc('fifo')), ('J', '已收汇', 12, MONEY, Bc('recv')), ('K', '未收汇', 12, MONEY, Bc('left')),
              ('L', '入账天数', 12, INT, Bc('days')),
              ('M', '状态', 12, None, lambda i, x: (f'IF(ABS(INDEX(bg_left,{i}))<0.005,"已收清",IF(INDEX(bg_left,{i})<0,"多收了",'
-                                                   f'IF(INDEX(bg_recv,{i})>0.005,"部分收汇","未收汇")))'))]
-    last2 = listing(ws, b0 + 1, L_BG, 'bg_arc', cols2, 'R', height=36, skip=1)
+                                                   f'IF(INDEX(bg_recv,{i})>0.005,"部分收汇","未收汇")))')),
+             ('N', '最近收汇日', 11, DATE, lambda i, x: nz_date(f'INDEX(bg_lastr,{i})'))]
+    last2 = listing(ws, b0 + 1, L_BG, 'bg_arcf', cols2, 'R', height=36, skip=1)
     total(ws, b0 + 2, 'A')
     total(ws, b0 + 2, 'B', '合计')
     for c_, k in (('G', 'ar'), ('H', 'spec'), ('I', 'fifo'), ('J', 'recv'), ('K', 'left')):
-        total(ws, b0 + 2, c_, f'=ROUND(SUMIFS(bg_{k},bg_al,1),2)', MONEY)
-    for c_ in 'CDEFLM':
+        total(ws, b0 + 2, c_, f'=ROUND(SUMIFS(bg_{k},bg_alf,1),2)', MONEY)
+    for c_ in 'CDEFLMN':
         total(ws, b0 + 2, c_)
     cf_remind(ws, f'K{b0 + 3}:K{last2}', 'N(K' + str(b0 + 3) + ')>0.005')
     # ---- 收汇记录
@@ -287,7 +295,7 @@ def build_ys(ws, r):
              ('J', '按先后冲（美元）', 12, MONEY, lambda i, x: (f'ROUND(INDEX({zj("rusd")},{i})-INDEX({zj("rspec")},{i})'
                                                              f'-SUMIFS({fp("usd")},{fp("zrow")},{i}),2)')),
              ('K', '出口合同号', 12, None, lambda i, x: f'INDEX({zj("cno")},{i})&""'), ('L', '摘要', 24, None, lambda i, x: f'INDEX({zj("memo")},{i})&""')]
-    last3 = listing(ws, c0 + 1, L_FPL, 'dz_zrc', cols3, 'S', height=36, skip=1)
+    last3 = listing(ws, c0 + 1, L_FPL, 'dz_zrfc', cols3, 'S', height=36, skip=1)
     total(ws, c0 + 2, 'A')
     total(ws, c0 + 2, 'B', '合计')
     for c_ in 'FGHIJ':
@@ -299,12 +307,31 @@ def build_ys(ws, r):
     cols4 = [('A', '序号', 5, INT, lambda i, x: str(x)), ('B', '日期', 14, DATE, fr('date_u')), ('C', '单号', 13, None, lambda i, x: f'INDEX({fp("ref")},{i})&""'),
              ('D', '出口合同号', 13, None, lambda i, x: f'INDEX({fp("cno")},{i})&""'), ('E', '分到（美元）', 13, MONEY, fr('usd')),
              ('F', '备注', 13, None, lambda i, x: f'INDEX({fp("note")},{i})&""')]
-    last4 = listing(ws, d0 + 1, L_FPL, 'dz_fprc', cols4, 'T', height=30)
+    last4 = listing(ws, d0 + 1, L_FPL, 'dz_fprfc', cols4, 'T', height=30)
     ws.freeze_panes = 'C7'
     landscape(ws)
     ws.print_title_rows = f'{top}:{top}'
     ROWS['ys'] = dict(top=top, list0=top + 2, b0=b0, c0=c0, d0=d0, last4=last4)
     ws.print_area = f'A1:{last_col}{last4}'
+
+
+# ===================================================================================== 应收月表
+def _st_rec(c):
+    ar, recv, left = c('应收（美元）'), c('已收汇'), c('未收汇')
+    st = f'IF(N({left})<-0.005,"多收了",IF(N({left})<=0.005,"已收清",IF(N({recv})>0.005,"部分收汇","未收汇")))'
+    return f'IF(AND(ABS(N({ar}))<0.005,ABS(N({recv}))<0.005),"",{st})'
+
+
+def build_ysm(ws, r):
+    from stmthy import month_matrix
+    items = [('报关单（张）', 'cnt', None), ('应收（美元）', 'sum', 'bg_ar'), ('已收汇', 'sum', 'bg_recv'), ('未收汇', 'sum', 'bg_left'),
+             ('最近收汇日', 'max', 'bg_lastr'), ('收汇状态', 'st', _st_rec)]
+    ROWS['ysm'] = month_matrix(
+        ws, '应收月表（每个客户每个月入账的报关单：应收、已收汇、未收汇；美元；年份、月份在【首页】改）',
+        '跟【应付月表】一样横着按月：每一栏是那个月报关入账的货，看到选的月末收了多少汇、还有多少没收。应收＝实际金额减客户扣款；已收汇按【应收账款】的算法'
+        '（资金台帐填了出口合同号的、【按合同分配】分了的先算，没指定的按入账先后冲最早没收的）。最近收汇日＝收到这些货的最后一笔。'
+        '以前年度＝去年以前入账、还没收清的。D4 选客户（空着＝全部）。',
+        '客户（空着＝全部）：', 'yr_c', 'wd_rc', 'wd_rcm', items, 'bg_cus', 'bg_ym', 'bg_al', 'bg_yl')
 
 
 # ===================================================================================== 报关差异
@@ -348,9 +375,12 @@ def build_yzf(ws, r):
     ws.sheet_view.showGridLines = False
     last_col = 'M'
     title(ws, '运杂费分摊（海运费、国内运费、订舱费、报关费…怎么算到报关单；年份、月份在【首页】改）', last_col)
-    note(ws, '运杂费按归属月份算进利润表。算到报关单：先按【按合同分配】分（几个柜一起付的），剩下的填了出口合同号的算那一张，填了柜号的算那个柜的报关单，'
-             '填了装柜日期的算那天装柜的报关单，都没填的（月结账单）按归属月份入账的报关单分摊；同一个柜、同一天、同一个月有几张报关单的，按分摊依据'
-             '（【基础资料】，默认实际货值）分。上面是每个月的合计，下面是今年每一笔。', last_col, height=52)
+    note(ws, '运杂费按归属月份算进利润表。每一笔算到报关单的顺序：① 【按合同分配】填了的（一笔付了几个柜：每个柜分给它的出口合同号）；② 剩下的填了'
+             '出口合同号的算那一张（指定合同）；③ 填了柜号的算那个柜的报关单；④ 填了装柜日期的算那天装柜的报关单；⑤ 都没填的（国内运费、订舱费、报关费'
+             '这些月结账单）按归属月份入账的报关单分摊。③～⑤ 有几张报关单的按分摊依据（【基础资料】，默认实际货值）分。上面每个月：付的（按付款日期）、'
+             '按归属月份的（利润表用这个）、代垫运费收回（冲减）、净运杂费；右边是这个月入账的报关单分到的：直接（①～④）、月结分摊（⑤）、没分出去的（那个月'
+             '没有入账的报关单）。下面是今年每一笔和它怎么分。每张报关单分到多少看【报关单利润】的直接运杂费、月结运杂费，或【单张报关单】④。',
+         last_col, height=78)
     period_line(ws, 3, last_col, '="年份："&选年&"年（到"&选月&"月）"')
     heads(ws, 5, 'A', ['月份', '付的运杂费\n（按付款月份）', '运杂费\n（按归属月份）', '代垫运费收回', '净运杂费\n（利润表）', '分到这个月入账的\n报关单（直接）',
                        '分到这个月入账的\n报关单（月结分摊）', '没分出去的', '这个月出口\n（美元）'], height=44)

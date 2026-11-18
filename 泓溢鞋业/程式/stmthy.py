@@ -13,12 +13,16 @@ MONTHS = list(range(1, 13))
 NMAX = max(N_ZJ, N_CK, N_KK, N_FJ, N_DD, N_FP)
 
 DZD_KEYS = ['i', 'zr', 'zrc', 'zf', 'zfc', 'zk', 'ds', 'dsc', 'dr', 'drc', 'cd', 'cdc', 'gdl', 'gdlc', 'kd', 'kdc', 'kg', 'kgc', 'fy',
-            'fyc', 'ddz', 'ddzc', 'ddg', 'ddgc', 'fpr', 'fprc', 'fkl', 'gmz', 'gmc', 'gmk', 'gmf', 'gms']
+            'fyc', 'ddz', 'ddzc', 'ddg', 'ddgc', 'fpr', 'fprc', 'fkl', 'gmz', 'gmc', 'gmk', 'gmf', 'gms',
+            # 付货款 not tied to a 付款批次 (the pool of 批次底稿) and 收货款 not tied to a declaration (先收先抵): running totals by date
+            'pv', 'pp', 'pk', 'pd', 'pcu', 'ru', 'rp', 'rk', 'rd', 'rcu',
+            # 应收账款 lists of the customer picked on it
+            'zrf', 'zrfc', 'fprf', 'fprfc']
 DZDc = cols_of([(k, k) for k in DZD_KEYS])
 
 
 def _sel(r):
-    """the selections of the list sheets (named cells on 对账底稿, rows 2.. in AN:AO)"""
+    """the selections of the list sheets (named cells on 对账底稿, rows 2.. in BA:BB)"""
     gt = lambda sh, ref: f"'{sh}'!${ref[0]}${ref[1:]}"
     bcell = gt(GDZ, 'D3')
     items = [
@@ -43,14 +47,24 @@ def _sel(r):
                   f"选年*1000+选月*10+2,0))"), INT),
         ('gd_d0', f"=IF(gd_b>0,{batch_from('gd_b')},IF(ISNUMBER({gt(GDZ, 'F3')}),INT({gt(GDZ, 'F3')}),期初日))", DATE),
         ('gd_d1', f"=IF(gd_b>0,{batch_to('gd_b')},IF(ISNUMBER({gt(GDZ, 'H3')}),INT({gt(GDZ, 'H3')}),月末日))", DATE),
+        # 应付跟踪 D4, 应付月表 D4 (供应商), 应收账款 D4, 应收月表 D4 (客户): 空＝all, −1＝not in 往来单位
+        ('yg_s', pick(gt(YFG, 'D4')), INT),
+        ('yy_s', pick(gt(YYM, 'D4')), INT),
+        ('ys_c', pick(gt(YS, 'D4')), INT),
+        ('yr_c', pick(gt(YSM, 'D4')), INT),
     ]
     return items
+
+
+def pick(cell):
+    return f'=IF(TRIM({cell}&"")="",0,IFERROR(MATCH({esc(cell)},wd_name,0),-1))'
 
 
 def build_dzd(ws, r):
     C = DZDc
     ws['A1'] = '对账底稿（隐藏）：各个清单表的选择和每一行的标记、排序键'
-    hidden_names(ws, _sel(r), 'AN', 'AO', row0=2)
+    assert len(DZD_KEYS) < CI('BA'), len(DZD_KEYS)
+    hidden_names(ws, _sel(r), 'BA', 'BB', row0=2)
     for k in DZD_KEYS:
         head(ws, 7, C[k], k, helper=True)
     zj, ck, kk, fj, dd, fp = r.zj, r.ck, r.kk, r.fj, r.dd, r.fp
@@ -80,6 +94,28 @@ def build_dzd(ws, r):
                 'drc': f'=IF({c("dr")}=0,0,COUNTIF(${C["dr"]}${D0}:{C["dr"]}{row},"<>0"))',
                 'gmz': (f'=IF(AND({z("pay")}<>0,{z("party_i")}=gm_s,{z("date_u")}>=gm_d0,{z("date_u")}<=gm_d1),'
                         f'({z("date_u")}-40000)*100000+20000+{i},"")'),
+                'pv': f'=IF(AND({z("kind")}=2,{z("ctype")}={CT["付货款"]},{z("bkey")}=0,{z("party_i")}>0),{z("pay")},0)',
+                'pp': f'=IF({c("pv")}=0,0,{z("party_i")})',
+                'pk': f'=IF({c("pp")}=0,0,{z("date_u")}*100000+{i})',
+                'pd': f'=IF({c("pv")}>0,{z("date_u")},0)',
+                # pool reached after this payment = 没指定批次的付款 + 抵货款 without a batch + 手工凭证 (应付账款) to this day − 期初应付
+                'pcu': (f'=IF({c("pp")}=0,0,ROUND(SUMIFS(${C["pv"]}${D0}:${C["pv"]}${D0 + N_ZJ - 1},${C["pp"]}${D0}:${C["pp"]}${D0 + N_ZJ - 1},'
+                        f'{c("pp")},${C["pk"]}${D0}:${C["pk"]}${D0 + N_ZJ - 1},"<="&{c("pk")})'
+                        f'+SUMIFS({kk("v3")},{kk("sup_i")},{c("pp")},{kk("mode_i")},1,{kk("bkey")},0,{kk("ok")},1,{kk("date_u")},"<="&{z("date_u")})'
+                        f'+SUMIFS({r.sg("v")},{r.sg("s1")},{SYS["ap"]},{r.sg("aux")},{c("pp")},{r.sg("ok")},1,{r.sg("date_u")},"<="&{z("date_u")})'
+                        f'-INDEX(wd_oap,{c("pp")}),2))'),
+                'ru': (f'=IF(AND({z("kind")}=2,{z("ctype")}={CT["收货款"]},{z("party_i")}>0),ROUND({z("rusd")}-{z("rspec")}'
+                       f'-SUMIFS({fp("usd")},{fp("zrow")},{i}),2),0)'),
+                'rp': f'=IF({c("ru")}=0,0,{z("party_i")})',
+                'rk': f'=IF({c("rp")}=0,0,{z("date_u")}*100000+{i})',
+                'rd': f'=IF({c("ru")}>0,{z("date_u")},0)',
+                # 先收先抵 pool reached after this receipt = receipts not tied to a declaration + 客户扣款 without one − 期初应收
+                'rcu': (f'=IF({c("rp")}=0,0,ROUND(SUMIFS(${C["ru"]}${D0}:${C["ru"]}${D0 + N_ZJ - 1},${C["rp"]}${D0}:${C["rp"]}${D0 + N_ZJ - 1},'
+                        f'{c("rp")},${C["rk"]}${D0}:${C["rk"]}${D0 + N_ZJ - 1},"<="&{c("rk")})'
+                        f'+SUMIFS({kk("cusd_u")},{kk("cus_i")},{c("rp")},{kk("did")},0,{kk("ok")},1,{kk("date_u")},"<="&{z("date_u")})'
+                        f'-INDEX(wd_oar,{c("rp")}),2))'),
+                'zrf': f'=IF(AND({c("zr")}=1,OR(ys_c=0,ys_c={z("party_i")})),1,0)',
+                'zrfc': run('zrf'),
             })
         if i <= N_CK:
             k_ = lambda k: f'INDEX({ck(k)},{i})'
@@ -129,13 +165,16 @@ def build_dzd(ws, r):
             f.update({
                 'fpr': f'=IF(AND({p_("ok")}=1,{p_("usd")}<>0,{yr(p_("date_u"))}),1,0)',
                 'fprc': run('fpr'),
+                'fprf': f'=IF(AND({c("fpr")}=1,OR(ys_c=0,ys_c={p_("cus")})),1,0)',
+                'fprfc': run('fprf'),
             })
         if i <= N_SG:
             g_ = lambda k: f'INDEX({r.sg(k)},{i})'
             f['gms'] = (f'=IF(AND({g_("ok")}=1,{g_("s1")}={SYS["ap"]},{g_("aux")}=gm_s,gm_s>0,{g_("v")}<>0,{g_("date_u")}>=gm_d0,'
                         f'{g_("date_u")}<=gm_d1),({g_("date_u")}-40000)*100000+50000+{i},"")')
-        fm = {k: '0' for k in ('zk', 'gmz', 'gmc', 'gmk', 'gmf', 'fkl', 'gms')}
-        fm.update({k: MONEY for k in ('ds', 'dr', 'ddz')})
+        fm = {k: '0' for k in ('zk', 'gmz', 'gmc', 'gmk', 'gmf', 'fkl', 'gms', 'pk', 'rk')}
+        fm.update({k: MONEY for k in ('ds', 'dr', 'ddz', 'pv', 'pcu', 'ru', 'rcu')})
+        fm.update({'pd': DATE, 'rd': DATE})
         for k, v in f.items():
             helper(ws, row, C[k], v, fm.get(k, INT))
     for k in DZD_KEYS:
@@ -194,6 +233,124 @@ def build_yfh(ws, r):
     landscape(ws)
     ROWS['yfh'] = dict(top=top, list0=top + 2, last=last, b=starts['b'], p=starts['p'])
     ws.print_area = f'A1:{last_col}{row}'
+
+
+# ===================================================================================== 应付月表、应收月表
+def month_matrix(ws, title_text, note_text, pick_label, sel, pick_flag, list_flag, items, by, ym, old, key):
+    """one block of rows per supplier (customer), one row per item, the months of 选年 across (like 利润表):
+    D 以前年度 (older ones still open), E..P 1～12 月 (the month of the goods), Q 本年合计; a 合计 block on top.
+    items = (label, kind, x): kind 'sum' / 'cnt' / 'max' (x = the 底稿 column name), 'st' (x = fn(cell of label) -> status formula)"""
+    ws.sheet_view.showGridLines = False
+    last_col = 'Q'
+    title(ws, title_text, last_col)
+    note(ws, note_text, last_col, height=78)
+    period_line(ws, 3, last_col, '="截止："&TEXT(月末日,"yyyy年m月d日")&"（"&期间&"）；每一栏是那个月的货，付款、开票、收汇都算到选的月末"')
+    pick_row(ws, pick_label, sel, L_SUP, flag=pick_flag)
+    heads(ws, 5, 'A', ['序号', '名称', '项目', '以前年度\n（还没清的）'] + [f'{m}月' for m in MONTHS] + ['本年合计'], height=36)
+    widths(ws, {'A': 5, 'B': 14, 'C': 13, 'D': 13, 'Q': 14})
+    for m in MONTHS:
+        ws.column_dimensions[CL(4 + m)].width = 12
+    ws.freeze_panes = 'D6'
+    NI = len(items)
+    t0 = 6
+    b0 = t0 + NI
+    b1 = b0 + L_SUP * NI - 1
+    cols = ['D'] + [CL(4 + m) for m in MONTHS] + ['Q']
+    fmt = {'sum': MONEY, 'cnt': INT, 'max': DATE, 'st': None}
+    yrm = lambda m: f'选年*100+{m}'
+
+    def cell_fn(kind, x, col_, i, rowmap, row):
+        if kind == 'st':
+            return x(lambda lab: f'{col_}{rowmap[lab]}')
+        if col_ == 'Q':
+            if kind == 'max':
+                return f'IF(MAX(E{row}:P{row})=0,"",MAX(E{row}:P{row}))'
+            return f'ROUND(SUM(E{row}:P{row}),2)' if kind == 'sum' else f'SUM(E{row}:P{row})'
+        if col_ == 'D':
+            crit = f'{by},{i},{ym},"<"&({yrm(1)}),{old},1'
+        else:
+            crit = f'{by},{i},{ym},{yrm(cols.index(col_))},{key},1'
+        if kind == 'sum':
+            return f'ROUND(SUMIFS({x},{crit}),2)'
+        if kind == 'cnt':
+            return f'COUNTIFS({crit})'
+        return f'IF(_xlfn.MAXIFS({x},{crit})=0,"",_xlfn.MAXIFS({x},{crit}))'
+
+    # ---- 合计 (the blocks below, by the item label in C)
+    rowmap = {lab: t0 + n for n, (lab, _k, _x) in enumerate(items)}
+    for n, (lab, kind, x) in enumerate(items):
+        row = t0 + n
+        total(ws, row, 'A')
+        total(ws, row, 'B', '="合计（"&IF(' + sel + '=0,"全部",IF(' + sel + '<0,"没有这个名字",INDEX(wd_name,' + sel + ')))&"）"' if n == 0 else None)
+        total(ws, row, 'C', lab)
+        for col_ in cols:
+            if kind == 'st':
+                f = x(lambda l_: f'{col_}{rowmap[l_]}')
+            elif kind == 'max':
+                f = f'IF(_xlfn.MAXIFS({col_}${b0}:{col_}${b1},$C${b0}:$C${b1},"{lab}")=0,"",_xlfn.MAXIFS({col_}${b0}:{col_}${b1},$C${b0}:$C${b1},"{lab}"))'
+            else:
+                f = f'ROUND(SUMIF($C${b0}:$C${b1},"{lab}",{col_}${b0}:{col_}${b1}),2)'
+            if col_ not in ('D', 'Q') and kind != 'st':
+                f = f'IF({cols.index(col_)}>选月,"",{f})'
+            total(ws, row, col_, f'={f}', fmt[kind])
+    # ---- one block per supplier (customer)
+    for xs in range(1, L_SUP + 1):
+        first = b0 + (xs - 1) * NI
+        rowmap = {lab: first + n for n, (lab, _k, _x) in enumerate(items)}
+        for n, (lab, kind, x) in enumerate(items):
+            row = first + n
+            helper(ws, row, 'S', f'=IFERROR(MATCH({xs},{list_flag},0),0)' if n == 0 else f'=$S${first}', INT)
+            i = f'$S{row}'
+            plain(ws, row, 'A', f'=IF({i}=0,"",{xs})' if n == 0 else None, INT).border = Border()
+            c_ = plain(ws, row, 'B', f'=IF({i}=0,"",INDEX(wd_name,{i}))' if n == 0 else None)
+            c_.border = Border()
+            c_.font = F_TOTAL
+            plain(ws, row, 'C', f'=IF({i}=0,"","{lab}")').border = Border()
+            for col_ in cols:
+                body = cell_fn(kind, x, col_, i, rowmap, row)
+                if col_ not in ('D', 'Q') and kind != 'st':
+                    body = f'IF({cols.index(col_)}>选月,"",{body})'
+                plain(ws, row, col_, f'=IF({i}=0,"",{body})', fmt[kind]).border = Border()
+    ws.column_dimensions['S'].hidden = True
+    lined(ws, f'A{b0}:Q{b1}', f'$S{b0}>0')
+    landscape(ws)
+    ws.print_title_rows = '5:5'
+    helper(ws, 2, 'T', f'={b0 - 1}+{NI}*MAX(1,MAX({list_flag}))', INT)
+    ws.column_dimensions['T'].hidden = True
+    t = ws.title
+    PRINT[t] = f"'{t}'!$A$1:INDEX('{t}'!$Q$1:$Q${b1},'{t}'!$T$2)"
+    return dict(t0=t0, b0=b0, b1=b1, ni=NI, items=[lab for lab, _k, _x in items])
+
+
+def _none(c):
+    ap, paid, inv = (c(x) for x in ('应付货款', '已付', '已开票'))
+    return f'AND(ABS(N({ap}))<0.005,ABS(N({paid}))<0.005,ABS(N({inv}))<0.005)'
+
+
+def _st_pay(c):
+    paid, left = c('已付'), c('尚欠')
+    return (f'IF({_none(c)},"",IF(N({left})<-0.005,"多付",IF(N({left})<=0.005,"已付清",IF(N({paid})>0.005,"部分付",'
+            f'"未付"))))')
+
+
+def _st_inv(c):
+    inv, owe = c('已开票'), c('未开票')
+    return (f'IF({_none(c)},"",IF(N({owe})<-0.005,"多开票",IF(N({owe})<=0.005,"已开票",IF(N({inv})>0.005,"部分开票",'
+            f'"未开票"))))')
+
+
+def build_yym(ws, r):
+    items = [('应付货款', 'sum', 'pc_ap1'), ('已付', 'sum', 'pc_paid1'), ('尚欠', 'sum', 'pc_left1'), ('已开票', 'sum', 'pc_inv1'),
+             ('未开票', 'sum', 'pc_owe1'), ('已付没收票', 'sum', 'pc_pni1'), ('最近付款日', 'max', 'pc_lastp'), ('付款状态', 'st', _st_pay),
+             ('开票状态', 'st', _st_inv)]
+    ROWS['yym'] = month_matrix(
+        ws, '应付月表（每家供应商每个月的货：应付、已付、尚欠、开票；年份、月份在【首页】改）',
+        '跟利润表一样横着按月：每一栏是那个月装柜（入账）的货（两批：1～15 日、16 日～月底），看这些货到选的月末付了多少、还欠多少、收了多少发票。'
+        '例如 3 月的货 5 月才付清：3 月那一栏的已付就是 5 月付的钱，付款状态「已付清」（只付了一部分＝「部分付」），开票状态「已开票」（还没收发票＝「未开票」）。'
+        '应付货款＝那些批次的采购金额减抵货款的扣款；已付、已开票按付款批次算（填了批次的算那一批，没填的按到期先后冲，跟【应付跟踪】一样）。'
+        '已付没收票＝每一批付的比收到的发票多的部分；最近付款日＝付到这些货的最后一笔。以前年度＝去年以前的货还没付清、没收齐票的。'
+        'D4 选供应商（空着＝全部）。',
+        '供应商（空着＝全部）：', 'yy_s', 'wd_rs', 'wd_rsm', items, 'pc_sup', 'pc_bym', 'pc_l1', 'pc_l1')
 
 
 # ===================================================================================== 供应商明细
@@ -260,7 +417,7 @@ def build_gym(ws, r):
             'H': (f'=IF(OR({h("key")}="",NOT({isck})),"",{e("item")}&"")', None),
             'I': (f'=IF(OR({h("key")}="",NOT({isck})),"",{e("prod")}&"")', None),
             'J': (f'=IF(OR({h("key")}="",NOT({isck})),"",{e("spec")}&"")', None),
-            'K': (f'=IF(OR({h("key")}="",NOT({isck})),"",{e("aqty_u")})', QTY),
+            'K': (f'=IF(OR({h("key")}="",NOT({isck})),"",{e("iqty_u")})', QTY),
             'L': (f'=IF(OR({h("key")}="",NOT({isck})),"",N({e("bprice")}))', '0.00##'),
             'M': (f'=IF(OR({h("key")}="",NOT({isck})),"",{e("bamt_u")})', MONEY),
             'N': (f'=IF(OR({h("key")}="",{src_}<>2),"",{z("pay")})', MONEY),
@@ -308,6 +465,29 @@ def _sup_dropdown(ws, cell):
     dvv.add(cell)
 
 
+def pick_row(ws, label, sel, n, flag='wd_rs', col_='AA'):
+    """row 4: label in A:C, the pick in D4 (merged D4:F4) with a dropdown of the names listed on 应付汇总 (wd_rs) or 应收账款 (wd_rc);
+    a warning in G4 when the name is not in 往来单位"""
+    ws.merge_cells('A4:C4')
+    c = plain(ws, 4, 'A', label)
+    c.font = F_TOTAL
+    c.alignment = Alignment(horizontal='right', vertical='center')
+    c.border = Border()
+    inp(ws, 4, 'D', None)
+    ws.merge_cells('D4:F4')
+    warn(ws, 4, 'G', f'=IF({sel}<0,"✘ 往来单位里没有这个名字（空着＝全部）","")')
+    helper(ws, 1, col_, f'=MAX({flag})', INT)
+    for x in range(1, n + 1):
+        helper(ws, 1 + x, col_, f'=IFERROR(INDEX(wd_name,MATCH({x},{flag},0))&"","")', None)
+    ws.column_dimensions[col_].hidden = True
+    name = f'L_选_{ws.title}'
+    nm(name, f"OFFSET('{ws.title}'!${col_}$2,0,0,MAX(1,'{ws.title}'!${col_}$1),1)")
+    dvv = DataValidation(type='list', formula1=name, allow_blank=True)
+    dvv.showErrorMessage = False
+    ws.add_data_validation(dvv)
+    dvv.add('D4')
+
+
 # ===================================================================================== 应付跟踪
 def build_yfg(ws, r):
     P = lambda key: (lambda i, x: f'INDEX(pc_{key},{i})')
@@ -317,32 +497,35 @@ def build_yfg(ws, r):
             ('J', '已付', 14, MONEY, P('paid1')), ('K', '未付', 14, MONEY, P('left1')), ('L', '欠票', 13, MONEY, P('owe1')),
             ('M', '状态', 8, None, P('st')), ('N', '逾期天数', 8, INT, lambda i, x: f'IF(INDEX(pc_od,{i})=0,"",INDEX(pc_od,{i}))'),
             ('O', '开票状态', 8, None, P('ist')),
-            ('P', '可付\n（未付，最多到已收票）', 13, MONEY, lambda i, x: f'ROUND(MAX(0,MIN(INDEX(pc_left1,{i}),INDEX(pc_inv1,{i})-INDEX(pc_paid1,{i}))),2)')]
-    last_col = 'P'
+            ('P', '可付\n（未付，最多到已收票）', 13, MONEY, lambda i, x: f'ROUND(MAX(0,MIN(INDEX(pc_left1,{i}),INDEX(pc_inv1,{i})-INDEX(pc_paid1,{i}))),2)'),
+            ('Q', '最近付款日', 11, DATE, lambda i, x: nz_date(f'INDEX(pc_lastp,{i})'))]
+    last_col = 'Q'
     title(ws, '应付跟踪（按供应商 × 付款批次：应付、已付、未付、发票；年份、月份在【首页】改）', last_col)
     note(ws, '每家供应商每半个月的货一批：1～15 日装柜＝「上」，次月月底付；16 日～月底装柜＝「下」，次次月 15 日付（付款前要先收到发票）。应付＝那一批入账的采购'
              '减抵货款的扣款；已付＝资金台帐付货款填了这一批的，加上没填批次的按到期先后冲的；发票同样（发票登记填了批次或内销合同号的算那一批，没填的按先后冲）。'
-             '都算到选的月末。状态：已付清、多付、逾期（到期日过了还没付清）、待付（到期日在月末以后 15 天以内）、未到期。列出今年的批次和以前还没付清、没收齐票的。',
-         last_col, height=64)
+             '都算到选的月末。状态：已付清、多付、逾期（到期日过了还没付清）、待付（到期日在月末以后 15 天以内）、未到期。列出今年的批次和以前还没付清、没收齐票的。'
+             'D4 选供应商（空着＝全部供应商）：下面只列这家的批次，合计也只算这家。最近付款日＝付到这一批的最后一笔（没填批次的按到期先后冲到这一批的那一笔）。',
+         last_col, height=78)
     period_line(ws, 3, last_col, '="截止："&TEXT(月末日,"yyyy年m月d日")&"（"&期间&"）"')
+    pick_row(ws, '供应商（空着＝全部）：', 'yg_s', L_SUP)
     top = 5
-    last = listing(ws, top, L_PC, 'pc_r1', cols, 'R', height=44, skip=1)
+    last = listing(ws, top, L_PC, 'pc_r1f', cols, 'R', height=44, skip=1)
     total(ws, top + 1, 'A')
-    total(ws, top + 1, 'B', '合计')
+    total(ws, top + 1, 'B', '="合计（"&IF(yg_s=0,"全部供应商",IF(yg_s<0,"没有这家",INDEX(wd_name,yg_s)))&"）"')
     for c_, k in (('H', 'ap1'), ('I', 'inv1'), ('J', 'paid1'), ('K', 'left1'), ('L', 'owe1')):
-        total(ws, top + 1, c_, f'=ROUND(SUMIFS(pc_{k},pc_l1,1),2)', MONEY)
-    total(ws, top + 1, 'G', '=SUMIFS(pc_qty,pc_l1,1)', QTY)
+        total(ws, top + 1, c_, f'=ROUND(SUMIFS(pc_{k},pc_l1f,1),2)', MONEY)
+    total(ws, top + 1, 'G', '=SUMIFS(pc_qty,pc_l1f,1)', QTY)
     total(ws, top + 1, 'P', f'=ROUND(SUM(P{top + 2}:P{last}),2)', MONEY)
+    total(ws, top + 1, 'Q', f'=IF(MAX(Q{top + 2}:Q{last})=0,"",MAX(Q{top + 2}:Q{last}))', DATE)
     for c_ in 'CDEFMNO':
         total(ws, top + 1, c_)
     cf_bad(ws, f'M{top + 2}:N{last}', f'$M{top + 2}="逾期"')
     cf_remind(ws, f'M{top + 2}:M{last}', f'$M{top + 2}="待付"')
     cf_remind(ws, f'O{top + 2}:O{last}', f'AND($O{top + 2}<>"",$O{top + 2}<>"已收齐")')
     ws.freeze_panes = 'D7'
-    ws.auto_filter.ref = f'A{top}:{last_col}{last}'
     landscape(ws)
     ws.print_title_rows = f'{top}:{top}'
-    print_rows(ws, 'S', top + 1, 'pc_r1', last_col, last)
+    print_rows(ws, 'S', top + 1, 'pc_r1f', last_col, last)
     ROWS['yfg'] = dict(top=top, list0=top + 2, last=last)
 
 
@@ -435,7 +618,7 @@ def build_fkj(ws, r):
         i = f'${hk}{row}'
         e = lambda key: f'INDEX({ck(key)},{i})'
         vals = [(f'{e("sup")}&""', None), (e('e_load'), DATE), (e('due_u'), DATE), (f'{e("ord")}&""', None), (f'{e("item")}&""', None),
-                (f'{e("prod")}&""', None), (f'{e("spec")}&""', None), (e('aqty_u'), QTY), (f'N({e("bprice")})', '0.00##'), (e('bamt_u'), MONEY),
+                (f'{e("prod")}&""', None), (f'{e("spec")}&""', None), (e('iqty_u'), QTY), (f'N({e("bprice")})', '0.00##'), (e('bamt_u'), MONEY),
                 (f'INDEX({ck("cno")},MAX(1,{e("did")}))&""', None), (f'{e("batch")}&""', None), (f'{e("note")}&""', None)]
         for k, (v, fm) in enumerate(vals):
             plain(ws, row, CL(1 + k), f'=IF({i}=0,"",{v})', fm).border = Border()
@@ -498,7 +681,7 @@ def build_gdz(ws, r):
         dv_ = lambda key: f'INDEX({dd(key)},{d_})'
         kv = lambda key: f'INDEX({kk(key)},{q_})'
         # hidden numbers: P quantity, Q amount, R 抵货款 deduction (the totals add these, not the shown cells)
-        helper(ws, row, 'P', f'=IF({k_}=1,N({e("aqty_u")}),0)', QTY)
+        helper(ws, row, 'P', f'=IF({k_}=1,N({e("iqty_u")}),0)', QTY)
         helper(ws, row, 'Q', f'=IF({k_}=1,N({e("bamt_u")}),IF({k_}=6,IF({d_}>0,N({dv_("amt_u")}),IF({q_}>0,N({kv("scny_u")}),0)),0))', MONEY)
         helper(ws, row, 'R', f'=IF(AND({k_}=6,{q_}>0),IF({kv("mode_i")}=1,N({kv("scny_u")}),0),0)', MONEY)
         prev_did = f'INDEX({ck("did")},MAX(1,$M{row - 1}))' if n > 1 else '0'
@@ -516,7 +699,7 @@ def build_gdz(ws, r):
             'D': (f'{e("item")}&""', '""', '""', '""', '""', '""', '""', '""', None),
             'E': (f'{e("prod")}&""', '""', '""', '"数量"', f'IF({d_}>0,N({dv_("cbm")}),"")', '""', '""', '""', '0.00##'),
             'F': (f'{e("spec")}&""', '""', '""', '""', '""', '""', '""', '""', None),
-            'G': (f'N({e("aqty_u")})', f'SUMIFS($P${top + 1}:$P${top + N},$L${top + 1}:$L${top + N},1)', '""', '"单位"',
+            'G': (f'N({e("iqty_u")})', f'SUMIFS($P${top + 1}:$P${top + N},$L${top + 1}:$L${top + N},1)', '""', '"单位"',
                   f'IF({d_}>0,"方","")', '""', '""', '""', QTY),
             'H': (f'N({e("bprice")})', '""', '""', '"单价"', f'IF({d_}>0,N({dv_("price")}),"")', '""', '""', '""', '0.00##'),
             'I': (f'N({e("bamt_u")})', f'ROUND(SUMIFS($Q${top + 1}:$Q${top + N},$L${top + 1}:$L${top + N},1),2)', '""', '"金额"',

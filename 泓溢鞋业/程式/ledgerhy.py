@@ -15,10 +15,10 @@ VAR = [('zj', 'v1', 's1', 'acct_i', 'ym', ''), ('zj', 'v2', 's2', 'a2', 'ym', ''
        ('zj', 'a2v', 'as2', 'party_i', 'aym', ''), ('kk', 'v1', 's1', None, 'ym', ''), ('kk', 'v3', 's3', 'sup_i', 'ym', ''),
        ('sg', 'v', 's1', 'aux', 'ym', 'ok')]
 FIXED = {'fee': [('zj', 'v3', 'ym')], 'fx': [('zj', 'v4', 'ym')], 'ar': [('ck', 'v1', 'ym'), ('kk', 'v2', 'ym')],
-         'rev': [('ck', 'v2', 'ym')], 'cogs': [('ck', 'v3', 'ym'), ('kk', 'v4', 'ym')], 'refund': [('ck', 'v4', 'ym')],
+         'rev': [('ck', 'v2', 'ym')], 'cogs': [('ck', 'v3', 'ym'), ('kk', 'v4', 'ym')], 'refund': [('ck', 'v4', 'ym'), ('kk', 'v6', 'ym')],
          'ap': [('ck', 'v6', 'ym')], 'adv': [('dd', 'v1', 'ym')], 'advrec': [('dd', 'v2', 'ym')], 'salary': [('gz', 'v1', 'ym')],
          'wage': [('gz', 'v2', 'ym')], 'wh': [('gz', 'v3', 'ym')]}
-DYN = [('ck', 'v5', 'ym')]                 # subject = 退税科目 (其他收益 or 营业外收入, a setting)
+DYN = [('ck', 'v5', 'ym'), ('kk', 'v5', 'ym')]   # subject = 退税科目 (其他收益 or 营业外收入, a setting); kk v5 = 抵货款 cuts the 退税
 
 
 def src(r, s):
@@ -165,7 +165,9 @@ YD_LAST = YD_D0 + N_WL - 1
 PERIODS = ['pre'] + [f'm{m}' for m in MONTHS] + ['mdr', 'mcr', 'ydr', 'ycr']
 YD_KEYS = (['typ', 'i', 'name', 'code', 'glc', 'item', 'cls', 's', 'skey', 'frt', 'open'] + PERIODS +
            ['y0', 'mq'] + [f'e{m}' for m in MONTHS] + ['bm', 'be', 'mnet', 'ynet', 'nz', 'det', 'dname', 'show', 'g1', 'glnz', 'gln',
-                                                         'dirn', 'ok', 'aux', 'kg', 'kd', 'rg', 'rd'])
+                                                         'dirn', 'ok', 'aux', 'kg', 'kd', 'rg', 'rd', 'plk'])
+# 利润表 detail rows: the subjects of these 报表项目 are listed under their line (财务费用 without 汇兑损益, which has its own line)
+PL_DET = ['税金及附加', '销售费用', '管理费用', '财务费用']
 YDc = cols_of([(k, k) for k in YD_KEYS])
 
 
@@ -258,6 +260,10 @@ def build_yd(ws, r):
             f['g1'] = f'=IF(OR({ok}=0,{c("glc")}=0),0,IF(COUNTIFS(${C["glc"]}${YD_A0}:{C["glc"]}{row},{c("glc")},${C["ok"]}${YD_A0}:{C["ok"]}{row},1)=1,1,0))'
             f['glnz'] = f'=IF({c("g1")}=0,0,IF(COUNTIFS({A("glc")},{c("glc")},{A("nz")},1)>0,1,0))'
             f['kg'] = f'=IF({c("glnz")}=1,{c("glc")}*10000000,"")'
+            # 利润表 detail key: 报表项目 × 1000 + the subject's number among the ones of that 报表项目 (in 科目表 order)
+            its = 'OR(' + ','.join(f'{c("item")}={ITEM_I[n]}' for n in PL_DET) + ')'
+            f['plk'] = (f'=IF(AND({ok}=1,{its},{i}<>{SYS["fx"]}),{c("item")}*1000+COUNTIFS(${C["item"]}${YD_A0}:{C["item"]}{row},'
+                        f'{c("item")},${C["ok"]}${YD_A0}:{C["ok"]}{row},1,${C["s"]}${YD_A0}:{C["s"]}{row},"<>{SYS["fx"]}"),0)')
         else:
             if row < YD_C0:                                      # ---- fund account j
                 j, typ = row - YD_B0 + 1, 2
@@ -304,6 +310,7 @@ def build_yd(ws, r):
             f['g1'] = 0
             f['glnz'] = 0
             f['kg'] = ''
+            f['plk'] = 0
         allk = lambda k: f'${C[k]}${YD_A0}:${C[k]}${YD_LAST}'
         mm = f'${C["m1"]}{row}:${C["m12"]}{row}'
         f['rg'] = f'=IF({c("kg")}="","",COUNTIF({allk("kg")},"<"&{c("kg")})+COUNTIF({allk("kd")},"<"&{c("kg")})+1)'

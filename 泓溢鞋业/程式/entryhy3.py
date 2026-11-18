@@ -22,8 +22,8 @@ def build_zj(ws):
                       '收汇时银行扣的手续费填「手续费」（收入填实际到账的，客户按到账＋手续费冲）。美元账户的汇率（淡绿）＝【月度汇率】这个月的记账汇率。'
                       '收支类别（淡绿）按往来单位自动带（客户＝收货款、工厂＝付货款、货代＝运杂费…），可以改。收货款：几张报关单一起收的，到【按合同分配】按单号分，'
                       '只收一张的填出口合同号，都没填的按先后冲最早没收的报关单。付货款：填付款批次（例如 2026-05上），空着＝按到期先后冲。'
-                      '运杂费：每次出柜付的填出口合同号或装柜日期（几个柜一起付的到【按合同分配】分），月结的填所属月份（3 月运费），归属月份（淡绿）就是费用算在哪个月，'
-                      '跟付款月份不一样的自动记预提、预付。结汇：美元账户记支出，对方账户选人民币账户，对方金额填收到的人民币，差额记汇兑损益。不要在中间插行。',
+                      '运杂费：每次出柜付的填出口合同号或装柜日期（几个柜一起付的到【按合同分配】分），月结的填所属月份（3 月运费）。运杂费、费用、税费的归属月份（淡绿）'
+                      '就是算在哪个月（利润表按它），跟付款月份不一样的自动记预提、预付。结汇：美元账户记支出，对方账户选人民币账户，对方金额填收到的人民币，差额记汇兑损益。不要在中间插行。',
                       {'date': 12, 'acct': 10, 'memo': 24, 'inc': 12, 'out': 12, 'fee': 9, 'bal': 14, 'rate': 8, 'cat': 11, 'party': 10,
                        'cno': 9, 'ref': 9, 'batch': 10, 'box': 12, 'load': 11, 'bm': 10, 'am': 10, 'peer': 10, 'xamt': 12, 'note': 18,
                        'cny': 13, 'vno': 14, 'tip': 44},
@@ -48,7 +48,7 @@ def build_zj(ws):
         am0 = (f'IF({c("did")}>0,DATE(YEAR(INDEX(合同入账日,{c("did")})),MONTH(INDEX(合同入账日,{c("did")})),1),'
                f'IF({c("load_u")}>0,DATE(YEAR({c("load_u")}),MONTH({c("load_u")}),1),IF({bmv}>0,{bmv},'
                f'DATE(YEAR({c("date_u")}),MONTH({c("date_u")}),1))))')
-        calc_cell(ws, r, C['am'], f'=IF(OR({c("ok")}=0,AND({ct}<>{CT["运杂费"]},{ct}<>{CT["费用"]})),"",{am0})', MONTH_CN)
+        calc_cell(ws, r, C['am'], f'=IF(OR({c("ok")}=0,NOT({_in(ct, CT_EXP)})),"",{am0})', MONTH_CN)
         pi = f'IF({P_}="",0,IFERROR(MATCH({esc(P_)},账户名,0),0))'
         subj_ok = f'AND({c("csub")}>0,INDEX(科目用途,MAX(1,{c("csub")}))={USE_NORMAL})'
         f = {
@@ -84,11 +84,11 @@ def build_zj(ws):
                      f'IF(AND({_in(ct, CT_PARTY)},{c("party_i")}=0),9,'
                      f'IF(AND({ct}={CT["收货款"]},{c("pkind")}<>{PK["客户"]}),9,'
                      f'IF(AND({_in(ct, CT_SUBJ)},NOT({subj_ok})),9,2))))))'),
-            'acr': (f'=IF(AND({c("kind")}=2,OR({ct}={CT["运杂费"]},{ct}={CT["费用"]})),IF({c("aym")}<{c("ym")},1,'
+            'acr': (f'=IF(AND({c("kind")}=2,{_in(ct, CT_EXP)}),IF({c("aym")}<{c("ym")},1,'
                     f'IF({c("aym")}>{c("ym")},2,0)),0)'),
         }
         x = f'IF({c("acr")}=1,{S("accrued")},IF({c("acr")}=2,{S("prepaid")},{c("csub")}))'
-        chooser = ','.join([str(S('ar')), str(S('ap')), x, x, c('csub'), c('csub'), str(S('wage')), c('csub'), c('csub'), c('csub'),
+        chooser = ','.join([str(S('ar')), str(S('ap')), x, x, c('csub'), x, str(S('wage')), c('csub'), c('csub'), c('csub'),
                             str(S('adv')), str(S('supded')), f'IF(退税估算=1,{S("refund")},退税记入)', '退税记入', '0', c('csub')])
         f.update({
             's2': (f'=IF({c("kind")}=0,0,IF({c("kind")}=9,{S("pending")},IF({c("kind")}=1,INDEX(账户科目序,{c("peer_i")}),'

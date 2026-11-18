@@ -31,7 +31,7 @@ WD_KEYS = (['i', 'name', 'kind', 'oar', 'oarc', 'oap', 'oni', 'oadv',
             'y0', 'buy', 'sded', 'pay', 'oth', 'be', 'noinv', 'pni', 'lastp'] +
            [f'b{m}' for m in MONTHS] + [f'p{m}' for m in MONTHS] +
            ['av0', 'avy', 'rvy', 'avb'] + [f'av{m}' for m in MONTHS] + [f'rv{m}' for m in MONTHS] +
-           ['ls', 'rs', 'la', 'ra', 'lf', 'rf'])
+           ['ls', 'rs', 'la', 'ra', 'lf', 'rf', 'lcf', 'rcf', 'lsm', 'rsm', 'lcm', 'rcm'])
 WDc = cols_of([(k, k) for k in WD_KEYS])
 WD_LAST = D0 + N_WL - 1
 
@@ -129,8 +129,16 @@ def build_wd(ws, r):
             'ra': f'=IF({c("la")}=0,0,SUM(${C["la"]}${D0}:{C["la"]}{row}))',
             'lf': f'=IF(AND({sup},OR(ABS({c("itot1")})>=0.005,ABS({c("noinv")})>=0.005,ABS({c("ptot1")})>=0.005)),1,0)',
             'rf': f'=IF({c("lf")}=0,0,SUM(${C["lf"]}${D0}:{C["lf"]}{row}))',
+            # 应收账款 (the customer picked on it, 空＝all), 应付月表 and 应收月表 (suppliers with batches, customers with declarations)
+            'lcf': f'=IF(AND({c("lc")}=1,OR(ys_c=0,ys_c={j})),1,0)',
+            'rcf': f'=IF({c("lcf")}=0,0,SUM(${C["lcf"]}${D0}:{C["lcf"]}{row}))',
+            'lsm': f'=IF(AND({sup},OR(yy_s=0,yy_s={j}),COUNTIFS(pc_sup,{j},pc_l1,1)>0),1,0)',
+            'rsm': f'=IF({c("lsm")}=0,0,SUM(${C["lsm"]}${D0}:{C["lsm"]}{row}))',
+            'lcm': f'=IF(AND({cus},OR(yr_c=0,yr_c={j}),COUNTIFS(bg_cus,{j},bg_al,1)>0),1,0)',
+            'rcm': f'=IF({c("lcm")}=0,0,SUM(${C["lcm"]}${D0}:{C["lcm"]}{row}))',
         })
-        fm = {k: MONEY for k in WD_KEYS if k not in ('i', 'name', 'kind', 'lastr', 'lastp', 'lc', 'rc', 'ls', 'rs', 'la', 'ra', 'lf', 'rf')}
+        fm = {k: MONEY for k in WD_KEYS if k not in ('i', 'name', 'kind', 'lastr', 'lastp', 'lc', 'rc', 'ls', 'rs', 'la', 'ra', 'lf', 'rf',
+                                                      'lcf', 'rcf', 'lsm', 'rsm', 'lcm', 'rcm')}
         fm.update({'name': None, 'rM': FXF, 'lastr': DATE, 'lastp': DATE})
         put_row(ws, row, C, f, fm)
     for k in WD_KEYS:
@@ -140,8 +148,9 @@ def build_wd(ws, r):
 
 # ===================================================================================== 报关单底稿
 BG_KEYS = (['k', 'p', 'cno', 'dno', 'load', 'post', 'ym', 'cus', 'cname', 'rate', 'dq', 'da', 'aq', 'au', 'rev', 'cost', 'reb', 'dw',
-            'boxid', 'fdir', 'fbox', 'fday', 'fmon', 'fa', 'fm', 'adv', 'kded', 'kfee', 'kusd', 'sded', 'adj', 'gp', 'cp', 'mexp', 'np',
-            'mg', 'ar', 'spec', 'need', 'sk', 'cumb', 'fifo', 'recv', 'left', 'days', 'apl', 'dif', 'ok', 'yl', 'rc', 'al', 'arc'])
+            'boxid', 'fdir', 'fbox', 'fday', 'fmon', 'fa', 'fm', 'adv', 'kded', 'kfee', 'kusd', 'sd1', 'sd2', 'sded', 'rbk', 'adj', 'gp',
+            'cp', 'mexp', 'np', 'mg', 'ar', 'spec', 'need', 'sk', 'cumb', 'fifo', 'recv', 'left', 'days', 'lastr', 'apl', 'dif', 'ok', 'yl',
+            'rc', 'al', 'arc', 'alf', 'arcf'])
 BGc = cols_of([(k, k) for k in BG_KEYS])
 BG_LAST = D0 + N_BG - 1
 
@@ -182,7 +191,9 @@ def build_bg(ws, r):
             'dq': f'=IF({p}=0,0,SUMIFS({ck("qty")},{ck("did")},{p},{ck("ok")},1))',
             'da': f'=IF({p}=0,0,ROUND(SUMIFS({ck("amt")},{ck("did")},{p},{ck("ok")},1),2))',
             'aq': f'=IF({p}=0,0,N({e("dqty")}))', 'au': f'=IF({p}=0,0,N({e("dusd")}))', 'rev': f'=IF({ok}=0,0,N({e("drev")}))',
-            'cost': f'=IF({ok}=0,0,N({e("dcost")}))', 'reb': f'=IF({p}=0,0,N({e("dreb")}))', 'dw': f'=IF({ok}=0,0,N({e("dw")}))',
+            # 预计退税: 抵货款 deductions (扣款后才开票) lower it (kk rr)
+            'cost': f'=IF({ok}=0,0,N({e("dcost")}))', 'reb': f'=IF({p}=0,0,ROUND(N({e("dreb")})-{c("rbk")},2))',
+            'rbk': f'=IF({p}=0,0,ROUND(SUMIFS({kk("rr")},{kk("did")},{p}),2))', 'dw': f'=IF({ok}=0,0,N({e("dw")}))',
             'boxid': f'=IF({p}=0,0,N({e("boxid")}))',
             # 运杂费: 指定合同（含按合同分配）、同一个柜号、同一天装柜（按分摊依据），月结的按归属月份分
             'fdir': (f'=IF({ok}=0,0,ROUND(SUMIFS({zj("frt")},{zj("fmode")},1,{zj("did")},{p})+SUMIFS({fp("cny")},{fp("did")},{p}),2))'),
@@ -195,7 +206,10 @@ def build_bg(ws, r):
             'kded': f'=IF({ok}=0,0,ROUND(SUMIFS({kk("v1")},{kk("did")},{p},{kk("s1")},{SYS["rev"]}),2))',
             'kfee': f'=IF({ok}=0,0,ROUND(SUMIFS({kk("v1")},{kk("did")},{p},{kk("s1")},{SYS["cusexp"]}),2))',
             'kusd': f'=IF({ok}=0,0,ROUND(SUMIFS({kk("cusd_u")},{kk("did")},{p},{kk("ok")},1),2))',
-            'sded': f'=IF({ok}=0,0,ROUND(SUMIFS({kk("v3")},{kk("did")},{p}),2))',
+            # 供应商扣款 抵货款 (扣款后开票、少付) / 退私账、现金退回 (多开票差额 and deductions paid back in cash)
+            'sd1': f'=IF({ok}=0,0,ROUND(SUMIFS({kk("v3")},{kk("did")},{p},{kk("mode_i")},1),2))',
+            'sd2': f'=IF({ok}=0,0,ROUND(SUMIFS({kk("v3")},{kk("did")},{p},{kk("mode_i")},">1"),2))',
+            'sded': f'=ROUND({c("sd1")}+{c("sd2")},2)',
             'adj': f'=IF({ok}=0,0,ROUND(SUMIFS({sg("pl")},{sg("did")},{p}),2))',
             'gp': (f'=IF({ok}=0,0,ROUND({c("rev")}-{c("kded")}-{c("kfee")}-{c("cost")}+{c("sded")}-{c("fa")}-{c("fm")}+{c("adv")}'
                    f'+{c("adj")},2))'),
@@ -217,6 +231,11 @@ def build_bg(ws, r):
             'recv': f'=ROUND({c("spec")}+{c("fifo")},2)',
             'left': f'=ROUND({c("ar")}-{c("recv")},2)',
             'days': f'=IF(OR({ok}=0,{c("post")}>月末日),0,月末日-{c("post")})',
+            # 最近收汇日: the latest receipt that went to it — 指定的, or the 先收先抵 one that reached its share of the pool
+            'lastr': (f'=IF(OR({ok}=0,{c("post")}>月末日),0,MAX(_xlfn.MAXIFS({zj("date_u")},{zj("did")},{p},{zj("rspec")},">0",'
+                      f'{zj("date_u")},"<="&月末日),_xlfn.MAXIFS({fp("date_u")},{fp("did")},{p},{fp("usd")},">0",{fp("date_u")},"<="&月末日),'
+                      f'IF({c("fifo")}>0,_xlfn.MINIFS(dz_rd,dz_rp,{c("cus")},dz_rcu,">="&({c("cumb")}+{c("fifo")}-0.005),dz_ru,">0",'
+                      f'dz_rd,"<="&月末日),0)))'),
             'apl': f'=IF({ok}=0,0,ROUND(SUMIFS(nx_left,nx_did,{p}),2))',
             'dif': f'=ROUND({c("da")}-{c("au")},2)',
             'yl': f'=IF(AND({ok}=1,YEAR({c("post")})=选年,{c("post")}<=月末日),1,0)',
@@ -224,11 +243,13 @@ def build_bg(ws, r):
             # 应收账款 list: this year's, and older ones not received yet
             'al': f'=IF(AND({ok}=1,{c("post")}<=月末日,OR(YEAR({c("post")})=选年,ABS({c("left")})>=0.005)),1,0)',
             'arc': f'=IF({c("al")}=0,0,SUM(${C["al"]}${D0}:{C["al"]}{row}))',
+            'alf': f'=IF(AND({c("al")}=1,OR(ys_c=0,ys_c={c("cus")})),1,0)',
+            'arcf': f'=IF({c("alf")}=0,0,SUM(${C["alf"]}${D0}:{C["alf"]}{row}))',
         }
         fm = {kk_: MONEY for kk_ in ('da', 'au', 'rev', 'cost', 'reb', 'dw', 'fdir', 'fbox', 'fday', 'fmon', 'fa', 'fm', 'adv', 'kded',
-                                     'kfee', 'kusd', 'sded', 'adj', 'gp', 'cp', 'mexp', 'np', 'ar', 'spec', 'need', 'cumb', 'fifo',
-                                     'recv', 'left', 'apl', 'dif')}
-        fm.update({'cno': None, 'dno': None, 'cname': None, 'load': DATE, 'post': DATE, 'rate': FXF, 'mg': PCT, 'sk': '0',
+                                     'kfee', 'kusd', 'sd1', 'sd2', 'sded', 'rbk', 'adj', 'gp', 'cp', 'mexp', 'np', 'ar', 'spec', 'need',
+                                     'cumb', 'fifo', 'recv', 'left', 'apl', 'dif')}
+        fm.update({'cno': None, 'dno': None, 'cname': None, 'load': DATE, 'post': DATE, 'rate': FXF, 'mg': PCT, 'sk': '0', 'lastr': DATE,
                    'dq': QTY, 'aq': QTY})
         put_row(ws, row, C, f, fm)
     for k in BG_KEYS:
@@ -240,7 +261,7 @@ def build_bg(ws, r):
 PC_KEYS = (['k', 'p', 'bkey', 'sup', 'sname', 'bcode', 'label', 'from', 'to', 'due'] +
            [f'{x}{t}' for t in (1, 2) for x in ('ap', 'sp', 'need', 'cumb', 'fifo', 'paid', 'left', 'iap', 'isp', 'ineed', 'icumb', 'ififo',
                                                 'inv', 'owe')] +
-           ['payd', 'can', 'st', 'od', 'ist', 'l1', 'r1', 'l2', 'k2', 'qty'])
+           ['payd', 'can', 'st', 'od', 'ist', 'l1', 'r1', 'l2', 'k2', 'qty', 'bym', 'pni1', 'lastp', 'l1f', 'r1f'])
 PCc = cols_of([(k, k) for k in PC_KEYS])
 PC_LAST = D0 + N_PC - 1
 
@@ -265,7 +286,8 @@ def build_pc(ws, r):
             'sname': f'=IF({bk}=0,"",INDEX({r.wl("name")},{c("sup")})&"")',
             'label': f'=IF({bk}=0,"",{batch_txt(c("bcode"))})',
             'from': f'={batch_from(c("bcode"))}', 'to': f'={batch_to(c("bcode"))}', 'due': f'={batch_due(c("bcode"))}',
-            'qty': f'=IF({bk}=0,0,SUMIFS({ck("aqty_u")},{ck("bkey")},{bk}))',
+            'qty': f'=IF({bk}=0,0,SUMIFS({ck("iqty_u")},{ck("bkey")},{bk}))',
+            'bym': f'=IF({bk}=0,0,INT({c("bcode")}/10))',
         }
         for t, T in ((1, '月末日'), (2, '付款前日')):
             g = lambda x: c(f'{x}{t}')
@@ -295,16 +317,24 @@ def build_pc(ws, r):
                    f'IF({c("due")}<=月末日+报_待付天数,"待付","未到期")))))'),
             'od': f'=IF(AND({bk}<>0,{c("left1")}>0.005,{c("due")}<月末日),月末日-{c("due")},0)',
             'ist': f'=IF({bk}=0,"",IF({c("owe1")}<=0.005,"已收齐",IF({c("inv1")}<=0.005,"没收票","欠票")))',
-            'l1': (f'=IF(AND({bk}<>0,OR(INT({c("bcode")}/10000)=选年,ABS({c("left1")})>=0.005,ABS({c("owe1")})>=0.005),'
+            'l1': (f'=IF(AND({bk}<>0,OR(INT({c("bcode")}/1000)=选年,ABS({c("left1")})>=0.005,ABS({c("owe1")})>=0.005),'
                    f'{c("from")}<=月末日),1,0)'),
             'r1': f'=IF({c("l1")}=0,0,SUM(${C["l1"]}${D0}:{C["l1"]}{row}))',
             'l2': f'=IF(AND({bk}<>0,{c("due")}<=付款日,OR({c("left2")}>0.005,{c("payd")}>0.005)),1,0)',
             'k2': f'=IF({c("l2")}=0,"",{c("sup")}*10000000+{c("bcode")})',
+            'pni1': f'=ROUND(MAX(0,{c("paid1")}-{c("inv1")}),2)',
+            # 最近付款日: the latest payment that went to this batch — 指定的, or the one (没指定批次的) that reached its share of the pool
+            'lastp': (f'=IF({bk}=0,0,MAX(_xlfn.MAXIFS({zj("date_u")},{zj("bkey")},{bk},{zj("pay")},">0",{zj("date_u")},"<="&月末日),'
+                      f'IF({c("fifo1")}>0,_xlfn.MINIFS(dz_pd,dz_pp,{c("sup")},dz_pcu,">="&({c("cumb1")}+{c("fifo1")}-0.005),dz_pv,">0",'
+                      f'dz_pd,"<="&月末日),0)))'),
+            # 应付跟踪 shows the supplier picked on it (空＝all)
+            'l1f': f'=IF(AND({c("l1")}=1,OR(yg_s=0,yg_s={c("sup")})),1,0)',
+            'r1f': f'=IF({c("l1f")}=0,0,SUM(${C["l1f"]}${D0}:{C["l1f"]}{row}))',
         })
         fm = {kk_: MONEY for kk_ in PC_KEYS if kk_[:-1] in ('ap', 'sp', 'need', 'cumb', 'fifo', 'paid', 'left', 'iap', 'isp', 'ineed',
                                                            'icumb', 'ififo', 'inv', 'owe')}
         fm.update({'payd': MONEY, 'can': MONEY, 'sname': None, 'label': None, 'st': None, 'ist': None, 'from': DATE, 'to': DATE,
-                   'due': DATE, 'k2': '0', 'bkey': '0', 'qty': QTY})
+                   'due': DATE, 'k2': '0', 'bkey': '0', 'qty': QTY, 'pni1': MONEY, 'lastp': DATE})
         put_row(ws, row, C, f, fm)
     for k in PC_KEYS:
         nm(f'pc_{k}', loc(PC, C[k], D0, PC_LAST))
@@ -335,7 +365,7 @@ def build_nx(ws, r):
             'gid': f'=IF({p}=0,0,N({e("gid")}))', 'did': f'=IF({p}=0,0,N({e("did")}))', 'sup': f'=IF({p}=0,0,N({e("sup_i")}))',
             'sname': f'=IF({p}=0,"",{e("sup")}&"")', 'sno': f'=IF({p}=0,"",{e("sno")}&"")', 'sdate': f'=IF({p}=0,0,N({e("sdate_u")}))',
             'cno': f'=IF({c("did")}=0,"",INDEX({ck("cno")},{c("did")})&"")', 'post': f'=IF({c("did")}=0,0,N(INDEX({ck("post_u")},{c("did")})))',
-            'qty': f'=IF({p}=0,0,SUMIFS({ck("aqty_u")},{ck("gid")},{c("gid")}))',
+            'qty': f'=IF({p}=0,0,SUMIFS({ck("iqty_u")},{ck("gid")},{c("gid")}))',
             'cost': f'=IF({p}=0,0,N({e("gcost")}))',
             # 抵货款 deductions of this supplier on this declaration (they lower the batch payable): this contract's share
             'ded': (f'=IF({p}=0,0,SUMIFS({r.kk("v3")},{r.kk("did")},{c("did")},{r.kk("sup_i")},{c("sup")},{r.kk("mode_i")},1,'

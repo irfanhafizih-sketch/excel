@@ -84,7 +84,7 @@ def build_entry():
         '单位名': WR('name'), '单位类型码': WR('kind_i'), '单位默认类别': WR('cat_i'), '单位代垫单价': WR('cbm'),
         '员工名': YR('name'), '员工基本工资': YR('base'),
         '合同首行键': CR('dkey1'), '合同有效': CR('dok'), '合同客户序': CR('cus_i'), '合同入账日': CR('post_u'), '合同装柜日': CR('e_load'),
-        '合同批次码': CR('bcode'), '合同采购': CR('dcost'), '内销合同键': CR('skey1'),
+        '合同批次码': CR('bcode'), '合同采购': CR('dcost'), '合同退税': CR('dreb'), '内销合同键': CR('skey1'),
     })
 
     def dyn(sh, c, r0, r1):

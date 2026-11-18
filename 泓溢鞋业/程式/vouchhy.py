@@ -127,14 +127,14 @@ def build_pz(ws, r):
             'n5': f'=IF({t}<>1,0,{ix(ck("nl"))}-{ix(ck("ngrp"))})',
             # which voucher column of the source row holds this line
             'slot': (f'=IF(OR({t}=0,{p}=0),0,CHOOSE({t},IF({jj}<={h("n5")},1+{rank(ck, ["r1", "r2", "r3", "r4"])},6),'
-                     f'1+{rank(kk, ["r1", "r2", "r3"])},{jj},'
+                     f'1+{rank(kk, ["r1", "r2", "r3", "r4", "r5"])},{jj},'
                      f'IF({jj}<=IF(ABS({ix(gz("v1"))})>=0.005,1,0),1,IF({jj}<=IF(ABS({ix(gz("v1"))})>=0.005,1,0)+IF(ABS({ix(gz("v2"))})>=0.005,1,0),2,3)),'
                      f'{jj},1,IF({jj}<=hx_nfx,1,2),1+{rank(zj, ["r1", "r2", "r3"])}))'),
             'row': (f'=IF(OR({t}=0,{p}=0),0,IF(AND({t}=1,{slot}=6),IFERROR(MATCH({p}*100+{jj}-{h("n5")},{ck("gkey")},0),0),'
                     f'IF({t}=6,IFERROR(MATCH({pd("key", q)}*100+{jj},{sg("lk")},0),0),IF({t}=7,IF({slot}=1,IFERROR(MATCH({jj},hx_rc,0),0),0),{p}))))'),
         }
         v_ck = ','.join(ix(ck(f'v{k}'), rw) for k in range(1, 7))
-        v_kk = ','.join(ix(kk(f'v{k}'), rw) for k in range(1, 5))
+        v_kk = ','.join(ix(kk(f'v{k}'), rw) for k in range(1, 7))
         v_gz = ','.join(ix(gz(f'v{k}'), rw) for k in range(1, 4))
         v_zj = ','.join(ix(zj(f'v{k}'), rw) for k in range(1, 5))
         g['v'] = (f'=IF(OR({t}=0,{rw}=0,AND({t}=7,{slot}=1,{rw}=0)),IF(AND({t}=7,{slot}=2),hxf_adjM,0),'
@@ -143,7 +143,7 @@ def build_pz(ws, r):
                   f'IF({slot}=1,INDEX(hx_adjM,{rw}),hxf_adjM),CHOOSE({slot},{v_zj})))')
         g['s'] = (f'=IF({t}=0,0,IF(AND({t}=7,{slot}=2),{S_["fx"]},IF({rw}=0,0,'
                   f'CHOOSE({t},CHOOSE({slot},{S_["ar"]},{S_["rev"]},{S_["cogs"]},{S_["refund"]},退税科目,{S_["ap"]}),'
-                  f'CHOOSE({slot},{ix(kk("s1"), rw)},{S_["ar"]},{ix(kk("s3"), rw)},{S_["cogs"]}),'
+                  f'CHOOSE({slot},{ix(kk("s1"), rw)},{S_["ar"]},{ix(kk("s3"), rw)},{S_["cogs"]},退税科目,{S_["refund"]}),'
                   f'CHOOSE({slot},{S_["adv"]},{S_["advrec"]}),CHOOSE({slot},{S_["salary"]},{S_["wage"]},{S_["wh"]}),'
                   f'CHOOSE({slot},{ix(zj("as1"), rw)},{ix(zj("as2"), rw)}),{ix(sg("s1"), rw)},INDEX(hx_s,{rw}),'
                   f'CHOOSE({slot},{ix(zj("s1"), rw)},{ix(zj("s2"), rw)},{S_["fee"]},{S_["fx"]})))))')
@@ -197,7 +197,7 @@ MX_SLOTS = [
     ('ck', 1, 'v1', '#ar', 1, 'cus_i', 'post'), ('ck', 2, 'v2', '#rev', None, None, 'post'), ('ck', 3, 'v3', '#cogs', None, None, 'post'),
     ('ck', 4, 'v4', '#refund', None, None, 'post'), ('ck', 5, 'v5', '@reb', None, None, 'post'), ('ck', 6, 'v6', '#ap', 1, 'sup_i', 'post'),
     ('kk', 1, 'v1', 's1', None, None, 'd'), ('kk', 2, 'v2', '#ar', 1, 'cus_i', 'd'), ('kk', 3, 'v3', 's3', 1, 'sup_i', 'd'),
-    ('kk', 4, 'v4', '#cogs', None, None, 'd'),
+    ('kk', 4, 'v4', '#cogs', None, None, 'd'), ('kk', 5, 'v5', '@reb', None, None, 'd'), ('kk', 6, 'v6', '#refund', None, None, 'd'),
     ('dd', 1, 'v1', '#adv', 1, 'sup_i', 'd'), ('dd', 2, 'v2', '#advrec', None, None, 'd'),
     ('gz', 1, 'v1', '#salary', None, None, 'me'), ('gz', 2, 'v2', '#wage', None, None, 'me'), ('gz', 3, 'v3', '#wh', None, None, 'me'),
     ('sg', 1, 'v', 's1', 1, 'aux', 'd'),

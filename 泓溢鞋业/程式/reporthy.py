@@ -14,7 +14,7 @@ import vouchhy as V
 import guidehy
 
 TABS = {HOME: TAB_NAVY, PL: TAB_GREEN, BS: TAB_GREEN, FYM: TAB_GREEN, BGL: TAB_ORANGE, DZB: TAB_ORANGE, YS: TAB_PURPLE, BGC: TAB_ORANGE,
-        YFH: TAB_PURPLE, GYM: TAB_PURPLE, YFG: TAB_PURPLE, FPG: TAB_PURPLE, FKJ: TAB_PURPLE, GDZ: TAB_PURPLE, YZF: TAB_ORANGE,
+        YSM: TAB_PURPLE, YYM: TAB_PURPLE, YFH: TAB_PURPLE, GYM: TAB_PURPLE, YFG: TAB_PURPLE, FPG: TAB_PURPLE, FKJ: TAB_PURPLE, GDZ: TAB_PURPLE, YZF: TAB_ORANGE,
         DDH: TAB_PURPLE, GZH: TAB_BLUE, ZB: TAB_BLUE, FKM: TAB_BLUE, HTQ: TAB_ORANGE, KB: TAB_GREEN, MXZ: TAB_GREEN, PZ: TAB_GREEN,
         SM: TAB_GRAY}
 ITEM = ITEM_I
@@ -50,11 +50,13 @@ def build_report(wb, ext=True):
     R2.build_bgl(s[BGL], r)
     R2.build_dzb(s[DZB], r)
     R2.build_ys(s[YS], r)
+    R2.build_ysm(s[YSM], r)
     R2.build_bgc(s[BGC], r)
     R2.build_yzf(s[YZF], r)
     R2.build_htq(s[HTQ], r)
     ST.build_dzd(s[DZD], r)
     ST.build_yfh(s[YFH], r)
+    ST.build_yym(s[YYM], r)
     ST.build_gym(s[GYM], r)
     ST.build_yfg(s[YFG], r)
     ST.build_fpg(s[FPG], r)
@@ -138,13 +140,22 @@ def ydsum(col, item, extra=''):
 
 # ===================================================================================== 利润表
 PL_LINES = [('一、营业收入', 1, ('rev', ['营业收入'])), ('减：营业成本', 2, ('exp', ['营业成本'])), ('税金及附加', 3, ('exp', ['税金及附加'])),
-            ('销售费用', 4, ('exp', ['销售费用'])), ('其中：出口运杂费（含代垫运费收回）', 5, ('frt', None)),
+            ('销售费用', 4, ('exp', ['销售费用'])), ('　　出口运杂费小计（运杂费＝是的科目）', 5, ('frt', None)),
             ('管理费用', 6, ('exp', ['管理费用'])), ('财务费用', 7, ('exp', ['财务费用'])),
-            ('其中：汇兑损益（收益以“－”号填列）', 8, ('fx', None)), ('加：其他收益（出口退税）', 9, ('rev', ['其他收益'])),
+            ('　其中：汇兑损益（收益以“－”号填列）', 8, ('fx', None)), ('加：其他收益（出口退税）', 9, ('rev', ['其他收益'])),
             ('二、营业利润（亏损以“－”号填列）', 10, '1-2-3-4-6-7+9'),
             ('加：营业外收入', 11, ('rev', ['营业外收入'])), ('减：营业外支出', 12, ('exp', ['营业外支出'])),
             ('三、利润总额（亏损总额以“－”号填列）', 13, '10+11-12'), ('减：所得税费用', 14, ('exp', ['所得税费用'])),
             ('四、净利润（净亏损以“－”号填列）', 15, '13-14')]
+
+
+# detail rows (one per subject of the 报表项目, in 科目表 order) after these lines; the number of rows = the preset subjects
+PL_DET_AFTER = {3: '税金及附加', 4: '销售费用', 6: '管理费用', 8: '财务费用'}
+
+
+def _n_det(item):
+    from presetshy import SUBJECTS
+    return sum(1 for t in SUBJECTS if t[3] == item and not (item == '财务费用' and t[6] == 'fx'))
 
 
 def _expr(spec, c_, rows):
@@ -165,22 +176,53 @@ def build_pl(ws, r):
     ws.sheet_view.showGridLines = False
     title(ws, '利润表（内账；年份、月份在【首页】改）', 'P')
     note(ws, '本月＝首页选的月份，本年累计＝那一年 1 月到选的月份；右边是这一年 1～12 月。数来自记账凭证：报关入账（收入、成本、估算的出口退税）、扣款、'
-             '代垫运费、资金台帐（费用按归属月份）、工资计提、手工凭证和月末调汇。出口运杂费＝【科目表】「运杂费」＝是的科目（海运费、国内运费、订舱费、'
-             '报关费、港杂费、其他运杂费，减代垫运费收回）。汇兑损益：美元账户、美元应收月末按月末汇率调整的差额和结汇的差额（收益是负数）。', 'P', height=48)
+             '代垫运费、资金台帐（运杂费、费用、税费按归属月份）、工资计提、手工凭证和月末调汇。税金及附加、销售费用、管理费用、财务费用下面按【科目表】的'
+             '明细科目一行一行列（跟【费用明细】一样；科目表后来加的科目超过这里的行数，最后一行合成「其他」）。出口运杂费小计＝【科目表】「运杂费」＝是的科目'
+             '（海运费、国内运费、订舱费、报关费、港杂费、其他运杂费，减代垫运费收回）。汇兑损益：美元账户、美元应收月末按月末汇率调整的差额和结汇的差额'
+             '（收益是负数）。', 'P', height=62)
     c = ws.cell(3, 1, '="编制单位："&公司名&"　　"&期间&"　　单位：元"')
     c.font = F_PLAIN
     heads(ws, 4, 'A', ['项目', '行次', '本月金额', '本年累计金额'])
     for m in MONTHS:
         h = head(ws, 4, 3 + m + 1, m)
         h.number_format = MONTH_HDR
-    widths(ws, {'A': 40, 'B': 5, 'C': 15, 'D': 15})
+    widths(ws, {'A': 44, 'B': 5, 'C': 15, 'D': 15})
     for m in MONTHS:
         ws.column_dimensions[CL(4 + m)].width = 12
     ws.freeze_panes = 'C5'
     cols = [('C', 'mnet'), ('D', 'ynet')] + [(CL(4 + m), f'm{m}') for m in MONTHS]
     rows = {}
+    det = []
     row = 5
     fx_row = L.yd_row('fx')
+
+    def details(row, item, grp_row, l8_row):
+        n = _n_det(item)
+        g = ITEM[item] * 1000
+        first = row
+        for k in range(1, n + 1):
+            last_ = k == n
+            helper(ws, row, 'R', f'=IFERROR(MATCH({g + k},yd_plk,0),0)', INT)
+            i = f'$R{row}'
+            nm_ = f'IF(INDEX(yd_dname,{i})<>"",INDEX(yd_dname,{i}),INDEX(yd_name,{i}))'
+            pre = '　其中：' if k == 1 and l8_row is None else '　　　　'
+            lab = f'IF({i}=0,"","{pre}"&{nm_})'
+            if last_:
+                helper(ws, row, 'S', f'=COUNTIFS(yd_plk,">"&{g},yd_plk,"<"&{g + 1000})', INT)
+                lab = f'IF($S{row}>{n},"{pre}其他（"&($S{row}-{n - 1})&"个科目）",{lab})'
+            plain(ws, row, 'A', f'={lab}').alignment = Alignment(vertical='center')
+            for c_, k_ in cols:
+                v = f'ROUND(INDEX(yd_{k_},{i}),2)'
+                if c_ not in ('C', 'D'):
+                    v = f'IF(c_y0+{int(k_[1:]) - 1}>最后ym,0,{v})'
+                f = f'IF({i}=0,"",{v})'
+                if last_:
+                    rest = f'{c_}{grp_row}' + (f'-SUM({c_}{first}:{c_}{row - 1})' if k > 1 else '') + (f'-{c_}{l8_row}' if l8_row else '')
+                    f = f'IF($S{row}>{n},ROUND({rest},2),{f})'
+                plain(ws, row, c_, f'={f}', MONEY)
+            det.append(dict(item=item, k=k, row=row, n=n, last=last_))
+            row += 1
+        return row
     for lab, no, spec in PL_LINES:
         is_total = isinstance(spec, str)
         (total if is_total else plain)(ws, row, 'A', lab)
@@ -205,7 +247,14 @@ def build_pl(ws, r):
                 f = f'IF(c_y0+{m - 1}>最后ym,0,{f})'
             put(ws, row, c_, f'=ROUND({f},2)', MONEY)
         row += 1
+        if no in PL_DET_AFTER:
+            item = PL_DET_AFTER[no]
+            grp = {3: 3, 4: 4, 6: 6, 8: 7}[no]
+            row = details(row, item, rows[grp], rows[8] if no == 8 else None)
     ROWS['pl'] = rows
+    ROWS['pl_det'] = det
+    for c_ in ('R', 'S'):
+        ws.column_dimensions[c_].hidden = True
     landscape(ws)
     ws.print_area = f'A1:P{row - 1}'
 

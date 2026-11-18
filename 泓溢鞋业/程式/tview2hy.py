@@ -24,6 +24,8 @@ def check_lists(ck, wb, V, R):
     b = V.b
     _bgl(ck, wb, V, R)
     _ys(ck, wb, V, R)
+    _ysm(ck, wb, V, R)
+    _yym(ck, wb, V, R)
     _bgc(ck, wb, V, R)
     _yzf(ck, wb, V, R)
     _htq(ck, wb, V, R)
@@ -48,21 +50,26 @@ def _bgl(ck, wb, V, R):
     items = [g for g in V.bg if g['yl']]
     G = lambda k: (lambda g, x: g[k])
     cols = [('A', lambda g, x: x), ('B', G('load')), ('C', G('dno')), ('D', G('cno')), ('E', G('cname')), ('F', G('da')), ('G', G('au')),
-            ('H', G('dif')), ('I', G('rate')), ('J', G('rev')), ('K', G('cost')), ('L', G('sded')), ('M', lambda g, x: g['kded'] + g['kfee']),
-            ('N', G('fa')), ('O', G('fm')), ('P', G('adv')), ('Q', G('adj')), ('R', G('gp')), ('S', G('reb')), ('T', G('cp')),
-            ('U', G('mexp')), ('V', G('np')), ('W', G('mg')), ('X', G('recv')), ('Y', G('left')), ('Z', G('apl'))]
+            ('H', G('dif')), ('I', G('rate')), ('J', G('rev')), ('K', G('cost')), ('L', G('sd1')), ('M', G('sd2')),
+            ('N', lambda g, x: g['kded'] + g['kfee']), ('O', G('fa')), ('P', G('fm')), ('Q', G('adv')), ('R', G('adj')), ('S', G('gp')),
+            ('T', G('reb')), ('U', G('cp')), ('V', G('mexp')), ('W', G('np')), ('X', G('mg')), ('Y', G('recv')), ('Z', G('left')),
+            ('AA', G('apl'))]
     rows_check(ck, ws, '报关单利润', 7, items, cols)
-    for c_, k in (('F', 'da'), ('G', 'au'), ('H', 'dif'), ('J', 'rev'), ('K', 'cost'), ('L', 'sded'), ('N', 'fa'), ('O', 'fm'), ('P', 'adv'),
-                  ('Q', 'adj'), ('R', 'gp'), ('S', 'reb'), ('T', 'cp'), ('U', 'mexp'), ('V', 'np'), ('X', 'recv'), ('Y', 'left'), ('Z', 'apl')):
+    for c_, k in (('F', 'da'), ('G', 'au'), ('H', 'dif'), ('J', 'rev'), ('K', 'cost'), ('L', 'sd1'), ('M', 'sd2'), ('O', 'fa'), ('P', 'fm'),
+                  ('Q', 'adv'), ('R', 'adj'), ('S', 'gp'), ('T', 'reb'), ('U', 'cp'), ('V', 'mexp'), ('W', 'np'), ('Y', 'recv'), ('Z', 'left'),
+                  ('AA', 'apl')):
         ck.eq(f'报关单利润!{c_}6 合计', cv(ws, f'{c_}6'), xr(sum(g[k] for g in items)))
-    ck.eq('报关单利润!M6 合计', cv(ws, 'M6'), xr(sum(g['kded'] + g['kfee'] for g in items)))
+    ck.eq('报关单利润!N6 合计', cv(ws, 'N6'), xr(sum(g['kded'] + g['kfee'] for g in items)))
 
 
 def _ys(ck, wb, V, R):
     b = V.b
     ws = wb['应收账款']
     Y = R['ys']
-    cus = [w for j, w in sorted(V.wd.items()) if w['lc']]
+    cus = [w for j, w in sorted(V.wd.items()) if w['lcf']]
+    nm_ = '全部客户' if V.ys_c == 0 else ('没有这个客户' if V.ys_c < 0 else V.b.party(V.ys_c)['name'])
+    ck.eq(f'应收账款!B{Y["top"] + 1} 合计名', cv(ws, f'B{Y["top"] + 1}'), f'合计（{nm_}）')
+    ck.eq('应收账款!G4 提示', cv(ws, 'G4'), '✘ 往来单位里没有这个名字（空着＝全部）' if V.ys_c < 0 else '')
     W = lambda k: (lambda w, x: w[k])
     cols = [('A', lambda w, x: x), ('B', W('name')), ('C', W('y0b')), ('D', W('ship')), ('E', W('ded')), ('F', W('rec')), ('G', W('bM')),
             ('H', W('rM')), ('I', W('kM')), ('J', W('a30')), ('K', W('a60')), ('L', W('a90')), ('M', W('a90p')), ('N', W('aoth')),
@@ -71,15 +78,16 @@ def _ys(ck, wb, V, R):
     for c_, k in (('C', 'y0b'), ('D', 'ship'), ('E', 'ded'), ('F', 'rec'), ('G', 'bM'), ('I', 'kM'), ('J', 'a30'), ('K', 'a60'),
                   ('L', 'a90'), ('M', 'a90p'), ('N', 'aoth')):
         ck.eq(f'应收账款!{c_}{Y["top"] + 1} 合计', cv(ws, f'{c_}{Y["top"] + 1}'), xr(sum(w[k] for w in cus)))
-    al = [g for g in V.bg if g['al']]
+    al = [g for g in V.bg if g['alf']]
     st = lambda g: ('已收清' if abs(g['left']) < 0.005 else '多收了' if g['left'] < 0 else '部分收汇' if g['recv'] > 0.005 else '未收汇')
     G = lambda k: (lambda g, x: g[k])
     cols2 = [('A', lambda g, x: x), ('B', G('cno')), ('C', G('dno')), ('D', G('load')), ('E', G('post')), ('F', G('cname')), ('G', G('ar')),
-             ('H', G('spec')), ('I', G('fifo')), ('J', G('recv')), ('K', G('left')), ('L', G('days')), ('M', lambda g, x: st(g))]
+             ('H', G('spec')), ('I', G('fifo')), ('J', G('recv')), ('K', G('left')), ('L', G('days')), ('M', lambda g, x: st(g)),
+             ('N', lambda g, x: nzd(g['lastr']))]
     rows_check(ck, ws, '应收账款', Y['b0'] + 3, al, cols2, tag='报关单')
     for c_, k in (('G', 'ar'), ('H', 'spec'), ('I', 'fifo'), ('J', 'recv'), ('K', 'left')):
         ck.eq(f'应收账款!{c_}{Y["b0"] + 2} 报关单合计', cv(ws, f'{c_}{Y["b0"] + 2}'), xr(sum(g[k] for g in al)))
-    zr = [z for z in b.zj if z['kind'] == 2 and z['ctype'] == CT['收货款'] and V.y0d <= z['date_u'] <= V.me]
+    zr = [z for z in b.zj if z['kind'] == 2 and z['ctype'] == CT['收货款'] and V.y0d <= z['date_u'] <= V.me and V.ys_c in (0, z['party_i'])]
     fpu = lambda z: sum(x['usd'] for x in b.fp if x['zrow'] == z.i)
     cols3 = [('A', lambda z, x: x), ('B', lambda z, x: z['date_u']), ('C', lambda z, x: tr(z.t.get('ref'))),
              ('D', lambda z, x: b.acc[z['acct_i'] - 1]['name']), ('E', lambda z, x: tr(z.t.get('party'))), ('F', lambda z, x: z['net']),
@@ -87,10 +95,157 @@ def _ys(ck, wb, V, R):
              ('J', lambda z, x: xr(z['rusd'] - z['rspec'] - fpu(z))), ('K', lambda z, x: tr(z.t.get('cno'))),
              ('L', lambda z, x: tr(z.t.get('memo')))]
     rows_check(ck, ws, '应收账款', Y['c0'] + 3, zr, cols3, tag='收汇')
-    fr = [p for p in b.fp if p['ok'] and p['usd'] != 0 and V.y0d <= p['date_u'] <= V.me]
+    fr = [p for p in b.fp if p['ok'] and p['usd'] != 0 and V.y0d <= p['date_u'] <= V.me and V.ys_c in (0, p['cus'])]
     cols4 = [('A', lambda p, x: x), ('B', lambda p, x: p['date_u']), ('C', lambda p, x: tr(p.t.get('ref'))),
              ('D', lambda p, x: tr(p.t.get('cno'))), ('E', lambda p, x: p['usd']), ('F', lambda p, x: tr(p.t.get('note')))]
     rows_check(ck, ws, '应收账款', Y['d0'] + 2, fr, cols4, tag='按合同分配')
+
+
+def _matrix(ck, wb, V, R, sheet, key, listed, items, sel):
+    """应付月表 / 应收月表: listed = [(j, fn(item, col) -> value)] in order; items = labels; the 合计 block adds the blocks"""
+    ws = wb[sheet]
+    M_ = R[key]
+    t0, b0, ni = M_['t0'], M_['b0'], M_['ni']
+    cols = ['D'] + [chr(ord('E') + m - 1) for m in MONTHS] + ['Q']
+    nm_ = '全部' if sel == 0 else ('没有这个名字' if sel < 0 else V.b.party(sel)['name'])
+    ck.eq(f'{sheet}!B{t0} 合计名', cv(ws, f'B{t0}'), f'合计（{nm_}）')
+    ck.eq(f'{sheet}!G4 提示', cv(ws, 'G4'), '✘ 往来单位里没有这个名字（空着＝全部）' if sel < 0 else '')
+    tot = {}
+    for x, (j, fn) in enumerate(listed, 1):
+        first = b0 + (x - 1) * ni
+        ck.eq(f'{sheet}!A{first}', cv(ws, f'A{first}'), x)
+        ck.eq(f'{sheet}!B{first}', cv(ws, f'B{first}'), V.b.party(j)['name'])
+        for n, lab in enumerate(items):
+            row = first + n
+            ck.eq(f'{sheet}!C{row}', cv(ws, f'C{row}'), lab)
+            for c_ in cols:
+                v = fn(lab, c_)
+                ck.eq(f'{sheet}!{c_}{row} {lab}', cv(ws, f'{c_}{row}'), v)
+                tot.setdefault((lab, c_), []).append(v)
+    end = b0 + len(listed) * ni
+    ck.eq(f'{sheet}!C{end} (清单下一块要空)', cv(ws, f'C{end}'), '')
+    return ws, tot, t0
+
+
+def _mcol(V, c_):
+    """the column of a month sheet: ('old',) for D, ('m', m) for E..P, ('y',) for Q"""
+    if c_ == 'D':
+        return ('old', 0)
+    if c_ == 'Q':
+        return ('y', 0)
+    return ('m', ord(c_) - ord('E') + 1)
+
+
+def _st_pay(ap, paid, left, inv, owe):
+    if abs(ap) < 0.005 and abs(paid) < 0.005 and abs(inv) < 0.005:
+        return ''
+    return '多付' if left < -0.005 else '已付清' if left <= 0.005 else '部分付' if paid > 0.005 else '未付'
+
+
+def _st_inv(ap, paid, left, inv, owe):
+    if abs(ap) < 0.005 and abs(paid) < 0.005 and abs(inv) < 0.005:
+        return ''
+    return '多开票' if owe < -0.005 else '已开票' if owe <= 0.005 else '部分开票' if inv > 0.005 else '未开票'
+
+
+def _yym(ck, wb, V, R):
+    items = ['应付货款', '已付', '尚欠', '已开票', '未开票', '已付没收票', '最近付款日', '付款状态', '开票状态']
+    keys = {'应付货款': 'ap1', '已付': 'paid1', '尚欠': 'left1', '已开票': 'inv1', '未开票': 'owe1', '已付没收票': 'pni1'}
+    Y = V.Y
+
+    def cells(js):
+        def batches(c_):
+            kind, m = _mcol(V, c_)
+            out = []
+            for c in V.pc:
+                if c['sup'] not in js:
+                    continue
+                if kind == 'old' and c['bym'] < Y * 100 + 1 and c['l1']:
+                    out.append(c)
+                elif kind == 'm' and m <= V.Mo and c['bym'] == Y * 100 + m and c['l1']:
+                    out.append(c)
+            return out
+
+        def val(lab, c_):
+            kind, m = _mcol(V, c_)
+            if kind == 'y':
+                vs = [val(lab, chr(ord('E') + k - 1)) for k in MONTHS]
+                if lab == '最近付款日':
+                    mx = max([v for v in vs if v != ''] + [0])
+                    return nzd(mx)
+                if lab in ('付款状态', '开票状态'):
+                    a = [val(x, 'Q') for x in ('应付货款', '已付', '尚欠', '已开票', '未开票')]
+                    return (_st_pay if lab == '付款状态' else _st_inv)(*a)
+                return xr(sum(v for v in vs if v != ''))
+            if kind == 'm' and m > V.Mo:
+                return ''
+            if lab in ('付款状态', '开票状态'):
+                a = [val(x, c_) for x in ('应付货款', '已付', '尚欠', '已开票', '未开票')]
+                return (_st_pay if lab == '付款状态' else _st_inv)(*[N(v) for v in a])
+            bs = batches(c_)
+            if lab == '最近付款日':
+                return nzd(max([c['lastp'] for c in bs] + [0]))
+            return xr(sum(c[keys[lab]] for c in bs))
+        return val
+    listed = [(j, cells({j})) for j, w in sorted(V.wd.items()) if w['lsm']]
+    ws, tot, t0 = _matrix(ck, wb, V, R, '应付月表', 'yym', listed, items, V.yy_s)
+    allv = cells({j for j, _f in listed})
+    for n, lab in enumerate(items):
+        for c_ in ['D'] + [chr(ord('E') + m - 1) for m in MONTHS] + ['Q']:
+            ck.eq(f'应付月表!{c_}{t0 + n} 合计 {lab}', cv(ws, f'{c_}{t0 + n}'), allv(lab, c_))
+    if V.yy_s == 0:
+        # independent of the list flag: this year's batches are all there, paid and invoiced or not
+        yr = [c for c in V.pc if c['bcode'] // 1000 == Y and c['bym'] <= Y * 100 + V.Mo]
+        for lab, k_ in (('应付货款', 'ap1'), ('已付', 'paid1'), ('已开票', 'inv1')):
+            ck.eq(f'应付月表 本年合计{lab}＝今年每一批的（不管付清、收齐票没有）', cv(ws, f'Q{t0 + items.index(lab)}'),
+                  xr(sum(c[k_] for c in yr)))
+
+
+def _st_rec(ar, recv, left):
+    if abs(ar) < 0.005 and abs(recv) < 0.005:
+        return ''
+    return '多收了' if left < -0.005 else '已收清' if left <= 0.005 else '部分收汇' if recv > 0.005 else '未收汇'
+
+
+def _ysm(ck, wb, V, R):
+    items = ['报关单（张）', '应收（美元）', '已收汇', '未收汇', '最近收汇日', '收汇状态']
+    keys = {'应收（美元）': 'ar', '已收汇': 'recv', '未收汇': 'left'}
+    Y = V.Y
+
+    def cells(js):
+        def decls(c_):
+            kind, m = _mcol(V, c_)
+            if kind == 'old':
+                return [g for g in V.bg if g['cus'] in js and g['ym'] < Y * 100 + 1 and g['al']]
+            return [g for g in V.bg if g['cus'] in js and g['ym'] == Y * 100 + m and g['yl']]
+
+        def val(lab, c_):
+            kind, m = _mcol(V, c_)
+            if kind == 'y':
+                vs = [val(lab, chr(ord('E') + k - 1)) for k in MONTHS]
+                if lab == '最近收汇日':
+                    return nzd(max([v for v in vs if v != ''] + [0]))
+                if lab == '收汇状态':
+                    return _st_rec(*[val(x, 'Q') for x in ('应收（美元）', '已收汇', '未收汇')])
+                s_ = sum(v for v in vs if v != '')
+                return s_ if lab == '报关单（张）' else xr(s_)
+            if kind == 'm' and m > V.Mo:
+                return ''
+            if lab == '收汇状态':
+                return _st_rec(*[N(val(x, c_)) for x in ('应收（美元）', '已收汇', '未收汇')])
+            gs = decls(c_)
+            if lab == '报关单（张）':
+                return len(gs)
+            if lab == '最近收汇日':
+                return nzd(max([g['lastr'] for g in gs] + [0]))
+            return xr(sum(g[keys[lab]] for g in gs))
+        return val
+    listed = [(j, cells({j})) for j, w in sorted(V.wd.items()) if w['lcm']]
+    ws, tot, t0 = _matrix(ck, wb, V, R, '应收月表', 'ysm', listed, items, V.yr_c)
+    allv = cells({j for j, _f in listed})
+    for n, lab in enumerate(items):
+        for c_ in ['D'] + [chr(ord('E') + m - 1) for m in MONTHS] + ['Q']:
+            ck.eq(f'应收月表!{c_}{t0 + n} 合计 {lab}', cv(ws, f'{c_}{t0 + n}'), allv(lab, c_))
 
 
 def _bgc(ck, wb, V, R):
@@ -177,8 +332,9 @@ def _dzb(ck, wb, V, R):
     ck.eq('单张报关单!A4', cv(ws, 'A4'), f'出口合同号 {g["cno"]}　报关单号 {g["dno"]}　客户 {g["cname"]}')
     vals = {'B6': g['load'], 'B7': g['post'], 'B8': h['cdate'], 'B9': g['rate'], 'B10': tr(h.t.get('box')),
             'E6': g['dq'], 'E7': g['aq'], 'E8': g['da'], 'E9': g['au'], 'E10': g['dif'],
-            'H6': g['rev'], 'H7': g['cost'], 'H8': g['kded'] + g['kfee'], 'H9': g['sded'], 'H10': g['fa'], 'H11': g['fm'], 'H12': g['adv'],
-            'H13': g['adj'], 'K6': g['gp'], 'K7': g['reb'], 'K8': g['cp'], 'K9': g['mexp'], 'K10': g['np'], 'K11': g['mg'], 'K12': g['apl'],
+            'H6': g['rev'], 'H7': g['cost'], 'H8': g['kded'] + g['kfee'], 'H9': g['sd1'], 'H10': g['sd2'], 'H11': g['fa'], 'H12': g['fm'],
+            'H13': g['adv'], 'H14': g['adj'], 'K6': g['gp'], 'K7': g['reb'], 'K8': g['rbk'], 'K9': g['cp'], 'K10': g['mexp'], 'K11': g['np'],
+            'K12': g['mg'], 'K13': g['apl'],
             'N6': g['ar'], 'N7': g['spec'], 'N8': g['fifo'], 'N9': g['recv'], 'N10': g['left'], 'N11': g['days']}
     for ref, v in vals.items():
         ck.eq(f'单张报关单!{ref}', cv(ws, ref), v)
@@ -186,8 +342,8 @@ def _dzb(ck, wb, V, R):
     t = lambda k: (lambda x, n: tr(x.t.get(k)))
     cols = [('A', lambda x, n: n), ('B', t('ord')), ('C', t('item')), ('D', t('prod')), ('E', t('spec')), ('F', lambda x, n: N(x.t.get('qty'))),
             ('G', lambda x, n: N(x.t.get('price'))), ('H', lambda x, n: N(x['amt'])), ('I', lambda x, n: x['aqty_u']), ('J', lambda x, n: x['ap']),
-            ('K', lambda x, n: x['aamt_u']), ('L', lambda x, n: tr(x['sup'])), ('M', lambda x, n: N(x.t.get('bprice'))),
-            ('N', lambda x, n: x['bamt_u']), ('O', lambda x, n: x['reb_u']), ('P', t('note'))]
+            ('K', lambda x, n: x['aamt_u']), ('L', lambda x, n: tr(x['sup'])), ('M', lambda x, n: x['iqty_u']),
+            ('N', lambda x, n: N(x.t.get('bprice'))), ('O', lambda x, n: x['bamt_u']), ('P', lambda x, n: x['reb_u']), ('Q', t('note'))]
     rows_check(ck, ws, '单张报关单', D['lines'], lines, cols, tag='货物')
     grp = sorted([x for x in b.ck if x['did'] == p and x['gnz']], key=lambda x: x['gr'])
     nxg = {n['gid']: n for n in V.nx}
@@ -223,7 +379,8 @@ def _dzb(ck, wb, V, R):
     kd = [q for q in b.kk if q['ok'] and q['did'] == p]
     cols = [('A', lambda q, n: n), ('B', lambda q, n: q['date_u']), ('C', lambda q, n: tr(q.t.get('type'))), ('D', lambda q, n: q['cusd_u']),
             ('E', lambda q, n: q['v1']), ('F', lambda q, n: tr(q.t.get('sup'))), ('G', lambda q, n: q['scny_u']),
-            ('H', lambda q, n: '' if q['scny_u'] == 0 else KK_MODES[q['mode_i'] - 1]), ('I', lambda q, n: tr(q.t.get('note')))]
+            ('H', lambda q, n: '' if q['scny_u'] == 0 else KK_MODES[q['mode_i'] - 1]), ('I', lambda q, n: tr(q.t.get('note'))),
+            ('J', lambda q, n: '' if q['rr'] == 0 else q['rr'])]
     rows_check(ck, ws, '单张报关单', D['kk'], kd, cols, tag='扣款')
 
     def dr(z):
@@ -326,7 +483,7 @@ def _gym(ck, wb, V, R):
             Bt = x['e_dno']
             C_, D_, E_, F_ = h['cdate'], tr(h['cno']), x['sdate_u'], tr(x['sno'])
             G_, H_, I_, J_ = tr(x.t.get('ord')), tr(x.t.get('item')), tr(x.t.get('prod')), tr(x.t.get('spec'))
-            K_, L_ = x['aqty_u'], N(x.t.get('bprice'))
+            K_, L_ = x['iqty_u'], N(x.t.get('bprice'))
             S_ = tr(x.t.get('note'))
         else:
             C_ = E_ = G_ = H_ = I_ = J_ = K_ = L_ = ''
@@ -354,15 +511,20 @@ def _gym(ck, wb, V, R):
 
 def _yfg(ck, wb, V, R):
     ws = wb['应付跟踪']
-    items = [c for c in V.pc if c['l1']]
+    items = [c for c in V.pc if c['l1f']]
     C = lambda k: (lambda c, x: c[k])
     cols = [('A', lambda c, x: x), ('B', C('sname')), ('C', C('label')), ('D', C('from')), ('E', C('to')), ('F', C('due')), ('G', C('qty')),
             ('H', C('ap1')), ('I', C('inv1')), ('J', C('paid1')), ('K', C('left1')), ('L', C('owe1')), ('M', C('st')),
             ('N', lambda c, x: '' if c['od'] == 0 else c['od']), ('O', C('ist')),
-            ('P', lambda c, x: xr(max(0.0, min(c['left1'], c['inv1'] - c['paid1']))))]
+            ('P', lambda c, x: xr(max(0.0, min(c['left1'], c['inv1'] - c['paid1'])))), ('Q', lambda c, x: nzd(c['lastp']))]
     rows_check(ck, ws, '应付跟踪', R['yfg']['list0'], items, cols)
-    for c_, k in (('H', 'ap1'), ('I', 'inv1'), ('J', 'paid1'), ('K', 'left1'), ('L', 'owe1')):
+    for c_, k in (('H', 'ap1'), ('I', 'inv1'), ('J', 'paid1'), ('K', 'left1'), ('L', 'owe1'), ('G', 'qty')):
         ck.eq(f'应付跟踪!{c_}6 合计', cv(ws, f'{c_}6'), xr(sum(c[k] for c in items)))
+    ck.eq('应付跟踪!P6 合计', cv(ws, 'P6'), xr(sum(max(0.0, min(c['left1'], c['inv1'] - c['paid1'])) for c in items)))
+    ck.eq('应付跟踪!Q6 最近付款日', cv(ws, 'Q6'), nzd(max([c['lastp'] for c in items] + [0])))
+    nm_ = '全部供应商' if V.yg_s == 0 else ('没有这家' if V.yg_s < 0 else V.b.party(V.yg_s)['name'])
+    ck.eq('应付跟踪!B6 合计名', cv(ws, 'B6'), f'合计（{nm_}）')
+    ck.eq('应付跟踪!G4 提示', cv(ws, 'G4'), '✘ 往来单位里没有这个名字（空着＝全部）' if V.yg_s < 0 else '')
 
 
 def _fpg(ck, wb, V, R):
@@ -405,7 +567,7 @@ def _fkj(ck, wb, V, R):
     lines = sorted([x for x in b.ck if x['bkey'] in keys], key=lambda x: x['bkey'] * 10000 + x.i)
     t = lambda k: (lambda x, n: tr(x.t.get(k)))
     cols = [('A', lambda x, n: tr(x['sup'])), ('B', lambda x, n: x['e_load']), ('C', lambda x, n: x['due_u']), ('D', t('ord')), ('E', t('item')),
-            ('F', t('prod')), ('G', t('spec')), ('H', lambda x, n: x['aqty_u']), ('I', lambda x, n: N(x.t.get('bprice'))),
+            ('F', t('prod')), ('G', t('spec')), ('H', lambda x, n: x['iqty_u']), ('I', lambda x, n: N(x.t.get('bprice'))),
             ('J', lambda x, n: x['bamt_u']), ('K', lambda x, n: tr(b.ck[x['did'] - 1]['cno'])), ('L', lambda x, n: tr(x['batch'])),
             ('M', t('note'))]
     rows_check(ck, ws, '付款计划', F['l0'] + 2, lines, cols, tag='货')
@@ -436,9 +598,9 @@ def _gdz(ck, wb, V, R):
     for n, x in enumerate(goods, 1):
         first = prev is None or prev['did'] != x['did']
         rows.append(['line', n, x['e_load'] if first else '', tr(x.t.get('ord')), tr(x.t.get('item')), tr(x.t.get('prod')),
-                     tr(x.t.get('spec')), x['aqty_u'], N(x.t.get('bprice')), x['bamt_u'], tr(x.t.get('note'))])
+                     tr(x.t.get('spec')), x['iqty_u'], N(x.t.get('bprice')), x['bamt_u'], tr(x.t.get('note'))])
         prev = x
-    gq, ga = xr(sum(x['aqty_u'] for x in goods)), xr(sum(x['bamt_u'] for x in goods))
+    gq, ga = xr(sum(x['iqty_u'] for x in goods)), xr(sum(x['bamt_u'] for x in goods))
     rows.append(['tot', '合计', '', '', '', '', '', gq, '', ga, ''])
     if ded:
         rows.append(['blank'] + [''] * 10)

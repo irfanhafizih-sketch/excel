@@ -8,9 +8,10 @@ HOME, PL, BS, FYM, BGL, DZB, YS, BGC, YFH, GYM, YFG, FPG, FKJ, GDZ, YZF, DDH, GZ
     '首页', '利润表', '资产负债表', '费用明细', '报关单利润', '单张报关单', '应收账款', '报关差异', '应付汇总', '供应商明细', '应付跟踪',
     '发票跟踪', '付款计划', '供应商对账单', '运杂费分摊', '代垫运费汇总', '工资汇总', '资金报表', '费用付款明细', '合同清单', '科目余额表',
     '明细账', '记账凭证', '报表说明')
+YSM, YYM = '应收月表', '应付月表'
 HX, YD, BG, PC, NX, WD, PZD, MXD, DZD = ('汇兑底稿', '余额底稿', '报关单底稿', '批次底稿', '内销底稿', '往来底稿', '凭证底稿', '明细底稿',
                                        '对账底稿')
-VISIBLE = [HOME, PL, BS, FYM, BGL, DZB, YS, BGC, YFH, GYM, YFG, FPG, FKJ, GDZ, YZF, DDH, GZH, ZB, FKM, HTQ, KB, MXZ, PZ, SM]
+VISIBLE = [HOME, PL, BS, FYM, BGL, DZB, YS, YSM, BGC, YFH, YYM, GYM, YFG, FPG, FKJ, GDZ, YZF, DDH, GZH, ZB, FKM, HTQ, KB, MXZ, PZ, SM]
 HIDDEN = [HX, YD, BG, PC, NX, WD, PZD, MXD, DZD]
 REPORT_SHEETS = VISIBLE + HIDDEN
 N_KMR = KM1 - KM0 + 1

@@ -73,7 +73,8 @@ def base_data():
            dict(sup='欣楷', ord='MIKE-25-202欣楷', item='TUESDAY-1', prod='女装凉鞋', spec='PU面', qty=5148, price=4.95, bprice=31.2)]
     # D2 HY2503: 报关和实际不一样 (数量、单价、不是我们的货)
     ck += [dict(load=D(2025, 10, 20), dno='531620250000003', sup='展辉', ord='SP-25-136展辉', item='ELSA 61', prod='女装凉鞋', spec='布面',
-                qty=6000, price=6.1, aqty=5900, bprice=36, note='实际少装 100 双', tip='（报关和实际不一样：应收、收入按实际算，看【报关差异】）'),
+                qty=6000, price=6.1, aqty=5900, iqty=6000, bprice=36, note='实际少装 100 双，工厂按 6000 双开票、多开的退私账',
+                tip='（报关和实际不一样：应收、收入按实际算，看【报关差异】）'),
            dict(ord='SP-25-136展辉', item='ELSA 61', prod='女装凉鞋', spec='PU面', qty=2000, price=6.1, aprice=6.0, bprice=36, tip='（报关和实际不一样：应收、收入按实际算，看【报关差异】）'),
            dict(ord='SP-25-137展辉', item='ELSA 62', prod='女装凉鞋', spec='PU面', qty=500, price=6.1, aqty=0, bprice=36,
                 note='报关了不是我们的货', tip='（实际数量 0：报关了但不是我们的货，不算应收、应付）')]
@@ -104,7 +105,8 @@ def base_data():
     # D8 HY2602: 入账日期 typed later (next month)
     ck += [dict(load=D(2026, 2, 18), dno='531620260000002', post=D(2026, 3, 2), sup='展辉', ord='SP-26-10展辉', item='ELSA 70',
                 prod='女装凉鞋', spec='PU面', qty=5000, price=6.2, bprice=36.5),
-           dict(sup='欣楷', ord='SP-26-11欣楷', item='TUESDAY-3', prod='女装凉鞋', spec='PU面', qty=2600, price=5.1, bprice=30.8)]
+           dict(sup='欣楷', ord='SP-26-11欣楷', item='TUESDAY-3', prod='女装凉鞋', spec='PU面', qty=2600, price=5.1, aqty=2500, iqty=2600,
+                bprice=30.8, tip='注意：开票数量跟实际数量不一样，这家这张报关单多开（少开）票的差额还没在【扣款登记】记「多开票差额」')]
     # D9 HY2603 (+ a text 数量)
     ck += [dict(load=D(2026, 3, 16), dno='531620260000003', sup='丰足', ord='MIKE-26-350丰足', item='MUSE-1', prod='女装凉鞋',
                 spec='PU面', qty=4000, price=5.5, bprice=31.25),
@@ -153,6 +155,7 @@ def base_data():
         dict(date=D(2025, 12, 20), acct='中行美元', memo='ABC 收汇 HY2502', inc=30000, party='ABC Shoes', cno='HY2502'),
         dict(date=D(2025, 12, 20), memo='海运费 MSKU 柜', out=4000, party='顺航货代', box='MSKU7654321'),
         dict(date=D(2025, 12, 22), acct='中行美元', memo='结汇', out=30000, peer='公账-8159', xamt=213000),
+        dict(date=D(2025, 12, 20), acct='私账', memo='展辉退回多开票差额 HY2503', inc=3600, party='展辉', cat='收回供应商退款'),
         dict(date=D(2025, 12, 28), memo='印花税', out=1234, party='税务局', cat='印花税'),
         dict(date=D(2025, 12, 31), memo='交个税', out=2000, cat='个人所得税'),
         dict(date=D(2025, 12, 31), acct='私账', memo='请客户吃饭', out=500, cat='业务招待费'),
@@ -169,9 +172,11 @@ def base_data():
         dict(date=D(2026, 2, 5), memo='出口退税到账', inc=15000, party='税务局', cat='收出口退税'),
         dict(date=D(2026, 2, 8), memo='发 1 月工资', out=14000, cat='发工资'),
         dict(date=D(2026, 2, 10), memo='付展辉', out=100000, party='展辉'),
+        dict(date=D(2026, 2, 12), memo='1 月印花税（2 月才交）', out=320, party='税务局', cat='印花税', am=D(2026, 1, 1),
+             tip='（归属月份在前：那个月预提，付款冲预提费用）'),
         dict(date=D(2026, 2, 14), memo='物业水电', out=1200, cat='物业水电费'),
         dict(date=D(2026, 2, 15), memo='付欣楷 11 月下', out=144000, party='欣楷', batch='2025-11下'),
-        dict(date=D(2026, 2, 20), acct='私账', memo='展辉退回扣款', inc=1200, party='展辉', cat='收回供应商扣款'),
+        dict(date=D(2026, 2, 20), acct='私账', memo='展辉退回扣款', inc=1200, party='展辉', cat='收回供应商退款'),
         dict(date=D(2026, 2, 25), acct='现金', memo='公账取现', inc=1000, peer='公账-8159'),
         dict(date=D(2026, 2, 27), memo='填错的', inc=100, out=100, bad=True, tip='一行只填收入或支出一边'),
         dict(date=D(2026, 2, 28), acct='美元账户', memo='ABC 收汇', inc=30000, party='ABC Shoes', ref='SH-02'),
@@ -189,6 +194,7 @@ def base_data():
         dict(date=D(2026, 3, 25), memo='4 月国内运费（先付）', out=1800, party='顺航货代', cat='国内运费', bm='2026-04',
              tip='注意：运杂费分不到报关单（合同号、柜号、装柜日期、归属月份都对不上报关单）'),
         dict(date=D(2026, 3, 26), acct='美元账户', memo='美元手续费', out=200, cat='银行手续费'),
+        dict(date=D(2026, 3, 28), memo='付盛裕发 3 月下（付清，当月收齐票）', out=6900, party='盛裕发', batch='2026-03下'),
         dict(date=D(2026, 3, 29), acct='中行美元', memo='转公账没填对方金额', out=1000, peer='公账-8159', bad=True,
              tip='转到别的币种的账户（结汇），要填对方金额（实际收到多少）'),
         dict(date=D(2026, 3, 30), memo='法人借支', out=2000, party='杨琦琦', cat='往来款'),
@@ -201,11 +207,17 @@ def base_data():
                dict(ref='XX-99', cno='HY2502', amt=100, bad=True, tip='单号在【资金台帐】找不到')]
     d['kk'] = [dict(date=D(2025, 11, 15), type='质量扣款', cno='HY2502', cusd=500, sup='丰足', scny=3000, note='客户扣、我们扣工厂'),
                dict(date=D(2025, 12, 5), type='退货', cno='HY2503', sup='展辉', scny=1200, mode='退私账'),
+               dict(date=D(2025, 12, 6), type='多开票差额', cno='HY2503', sup='展辉', scny=3600, note='按 6000 双开票，实际 5900 双'),
                dict(date=D(2026, 1, 20), type='客户机票等费用', cus='ABC Shoes', cusd=300, note='客户来看厂的机票',
                     tip='注意：客户扣款没填出口合同号（按先后冲最早没收的报关单）'),
                dict(date=D(2026, 2, 10), type='补柜费用', sup='盛裕发', scny=400, mode='退私账'),
                dict(date=D(2026, 3, 5), type='折扣', cno='HY2601', cusd=200),
                dict(date=D(2026, 3, 6), type='质量扣款', cno='HY2601', sup='丰足', scny=1500),
+               dict(date=D(2026, 3, 8), type='多开票差额', sup='欣楷', scny=500, tip='注意：多开票差额最好填出口合同号（算进那张报关单的成本）'),
+               dict(date=D(2026, 3, 9), type='多开票差额', cno='HY2601', cusd=50, sup='丰足', scny=300, bad=True,
+                    tip='多开票差额只填供应商这一边（人民币）'),
+               dict(date=D(2026, 3, 10), type='多开票差额', cno='HY2601', sup='丰足', scny=200, mode='抵货款',
+                    tip='注意：多开票差额一般是退私账（公账按发票付全额，差额退回私账）'),
                dict(date=D(2026, 3, 7), type='罚款', sup='丰足', scny=100, bad=True,
                     tip='类型只选 ' + '、'.join(KK_TYPES))]
     d['fj'] = [dict(date=D(2025, 10, 30), sup='丰足', ino='0001', amt=50000, note='期初没开的'),
@@ -221,6 +233,7 @@ def base_data():
                     tip_clean=''),
                dict(date=D(2026, 3, 5), sup='盛裕发', ino='0302', amt=50000),
                dict(date=D(2026, 3, 8), sup='丰足', batch='2026-05上', ino='0005', amt=1000, tip='注意：这一批没有这家的货（按先后冲）'),
+               dict(date=D(2026, 3, 28), sup='盛裕发', batch='2026-03下', ino='0303', amt=6900, note='3 月的货当月付清、收齐票'),
                dict(date=D(2026, 3, 9), sup='丰足', ino='0004', amt=1000, bad=True, tip='注意：发票号重复（同一家供应商）'),
                dict(date=D(2026, 3, 10), sup='丰足', batch='abc', amt=500, bad=True,
                     tip='付款批次要写成 2026-05上（1～15 日装柜）或 2026-05下（16 日～月底）')]
@@ -320,10 +333,12 @@ def fill_report_view(wb, view):
 VIEWS = [
     dict(name='2025-12', cells={'首页': {'B4': 2025, 'D4': 12}, '供应商对账单': {'B3': '丰足', 'D3': '2025-10上'},
                                  '供应商明细': {'B3': '展辉'}, '付款计划': {'B3': D(2025, 12, 31)}, '单张报关单': {'B3': 'HY2503'},
-                                 '明细账': {'B3': '应付账款', 'D3': '丰足'}}),
+                                 '明细账': {'B3': '应付账款', 'D3': '丰足'}, '应付跟踪': {'D4': '丰足'}, '应收月表': {'D4': 'ABC Shoes'}}),
     dict(name='2026-03', cells={'首页': {'B4': 2026, 'D4': 3}, '供应商对账单': {'B3': '欣楷', 'F3': D(2026, 2, 1), 'H3': D(2026, 2, 28)},
                                  '供应商明细': {'B3': '丰足', 'D3': D(2026, 1, 1), 'F3': D(2026, 3, 31)}, '付款计划': {'B3': D(2026, 3, 15)},
-                                 '单张报关单': {'B3': 'HY2602'}, '明细账': {'B3': '销售费用—海运费', 'H3': D(2026, 1, 1)}}),
+                                 '单张报关单': {'B3': 'HY2602'}, '明细账': {'B3': '销售费用—海运费', 'H3': D(2026, 1, 1)},
+                                 '应收账款': {'D4': 'ABC Shoes'}, '应付月表': {'D4': '欣楷'}, '应收月表': {'D4': '没有这个客户'},
+                                 '应付跟踪': {'D4': '没有这家'}}),
     dict(name='空着（实收、营业外收入、按数量）', settings={'rmode': '实收', 'rto': '营业外收入', 'basis': '数量'}, cells={}),
 ]
 

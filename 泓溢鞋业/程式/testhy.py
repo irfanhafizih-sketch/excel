@@ -68,11 +68,11 @@ ENTRY_COLS = {
     'ck': ['cdate', 'cno', 'sdate', 'sno', 'amt', 'sup', 'cus', 'post', 'rate', 'aamt', 'bamt', 'trate', 'batch', 'due', 'rebate', 'vno',
            'ok', 'pst', 'dok', 'dp', 'did', 'dline', 'gs', 'cg', 'gid', 'bcode', 'bkey', 'bseq', 'adv', 'dqty', 'dusd', 'dcost', 'dreb',
            'drev', 'dw', 'gcost', 'gnz', 'gkey', 'gseq', 'ngrp', 'dseq', 'v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'nl', 'vn', 'vkey', 'lno',
-           'diff', 'reb_u'],
+           'diff', 'reb_u', 'acny', 'iqty_u', 'xinv', 'xsum', 'xrec'],
     'zj': ['bal', 'rate', 'cat', 'am', 'cny', 'vno', 'ok', 'kind', 'ctype', 's2', 'a2', 'v1', 'v2', 'v3', 'v4', 'acr', 'aym', 'alloc',
            'rem', 'rusd', 'rspec', 'frt', 'fmode', 'frate', 'bkey', 'pay', 'vn', 'avn', 'nl', 'oa', 'ob', 'a1v', 'a2v', 'as1', 'as2'],
     'fp': ['date', 'acct', 'party', 'ok', 'zrow', 'did', 'usd', 'cny'],
-    'kk': ['cus', 'rate', 'batch', 'vno', 'ok', 'did', 'v1', 'v2', 'v3', 'v4', 'bkey', 'vn', 'nl', 's1', 's3'],
+    'kk': ['cus', 'rate', 'batch', 'vno', 'ok', 'did', 'v1', 'v2', 'v3', 'v4', 'bkey', 'vn', 'nl', 's1', 's3', 'mode_i', 'rr', 'v5', 'v6'],
     'fj': ['to', 'ok', 'bkey', 'gb', 'date_e', 'amt_u'],
     'dd': ['price', 'amt', 'vno', 'ok', 'mode', 'base', 'rate', 'v1', 'vn', 'did'],
     'gz': ['base', 'gross', 'net', 'vno', 'ok', 'mfirst', 'v1', 'v2', 'v3', 'vn'],
@@ -108,7 +108,7 @@ def check_entry(ck, wb, book, clean):
         if rows is not None:
             r = R0 + len(data_rows)
             for k in ENTRY_COLS[key]:
-                if k in cmap and k in ('cdate', 'cno', 'sdate', 'sno', 'amt', 'sup', 'cus', 'post', 'rate', 'aamt', 'bamt', 'trate', 'batch',
+                if k in cmap and k in ('cdate', 'cno', 'sdate', 'sno', 'amt', 'sup', 'cus', 'post', 'rate', 'aamt', 'acny', 'bamt', 'trate', 'batch',
                                        'due', 'rebate', 'vno', 'bal', 'cat', 'am', 'cny', 'to', 'price', 'base', 'gross', 'net', 'date',
                                        'acct', 'party'):
                     ck.eq(f'{sheet}!{cmap[k]}{r} (空行) {k}', ws[f'{cmap[k]}{r}'].value or '', '')
