@@ -233,6 +233,16 @@ def base_data():
         dict(date=D(2026, 3, 13), memo='文字金额', inc='abc', cat='现款销售', bad=True, tip='金额要填数字'),
     ]
     d['cash'] = z
+    # 2026-11-19 (项目 300、收支类别 100、往来单位 500): the three lists filled up to their last row and the last one of each used in
+    # 资金台帐, so every formula has to reach the last row; bad=True keeps the filler out of 示范 (--clean)
+    from presetsmc import CATS as _PRE_CATS
+    d['projects'] += [dict(name=f'补位项目{i:03d}', bad=True) for i in range(1, N_XM - len(d['projects']) + 1)]
+    d['cats_extra'] += [dict(name=f'补位类别{i:03d}', type='费用', item='其他管理费用', bad=True)
+                        for i in range(1, N_CAT - len(_PRE_CATS) - len(d['cats_extra']) + 1)]
+    d['parties'] += [dict(name=f'补位单位{i:03d}', type='客户', bad=True) for i in range(1, N_WL - len(d['parties']) + 1)]
+    lp, lc, lw = d['projects'][-1]['name'], d['cats_extra'][-1]['name'], d['parties'][-1]['name']
+    z += [dict(date=D(2026, 3, 20), acct=G, memo='收最后一个往来单位', inc=321, cat='收客户款', party=lw, proj=lp, bad=True),
+          dict(date=D(2026, 3, 21), acct=G, memo='最后一个收支类别', out=12, cat=lc, proj=lp, bad=True)]
     return d
 
 

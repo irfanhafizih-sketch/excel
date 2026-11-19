@@ -129,7 +129,7 @@ def build_tz(ws):
     ws.page_setup.fitToHeight = 0
     ws.sheet_properties.pageSetUpPr.fitToPage = True
     filled = '&'.join(f'${C[k]}${TZ0}:${C[k]}${TZ1}' for k in ('no', 'inv', 'doc', 'paid'))
-    helper(ws, 2, INV_X['first'], f'=MAX({TZ_H},SUMPRODUCT(MAX((LEN({filled})>0)*ROW(${C["no"]}${TZ0}:${C["no"]}${TZ1}))))', INT)
+    helper(ws, 2, INV_X['first'], f'=MAX({TZ_H},IFERROR(LOOKUP(2,1/(LEN({filled})>0),ROW(${C["no"]}${TZ0}:${C["no"]}${TZ1})),0))', INT)
     ENTRY_PRINT[TZ] = f"'{TZ}'!$A$1:INDEX('{TZ}'!${C['tip']}$1:${C['tip']}${TZ1},'{TZ}'!${INV_X['first']}$2)"
 
 

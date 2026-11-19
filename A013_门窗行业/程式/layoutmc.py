@@ -87,7 +87,7 @@ def hidden_from(spec, first):
 
 
 # ---------------------------------------------------------------- 基础资料
-# A:B 设置 rows 5..;  D:J 资金账户 rows 5..24;  L:Q 收支类别 rows 5..64;  S:W 人员 rows 5..34;  Y:AA 项目 rows 5..54;
+# A:B 设置 rows 5..;  D:J 资金账户 rows 5..24;  L:Q 收支类别 rows 5..104;  S:W 人员 rows 5..34;  Y:AA 项目 rows 5..304;
 # hidden helpers from AC
 SET_KEYS = ['name', 'open', 'asof', 'dep_m', 'dep_r', 'stock0', 'follow', 'cmp_fa', 'cmp_oi']
 SET = {k: 5 + i for i, k in enumerate(SET_KEYS)}
@@ -112,21 +112,21 @@ N_ACC = 8 if SMALL else 20
 ACC0, ACC1 = 5, 5 + N_ACC - 1
 ACCc = dict(name='D', type='E', holder='F', open='G', note='H', bal='I', tip='J')
 ACC_H = dict(type_i='AF', first='AG', open_u='AH', err='AI')
-N_CAT = 50 if SMALL else 60
+N_CAT = 50 if SMALL else 100                  # 2026-11-19: 60 → 100
 CAT0, CAT1 = 5, 5 + N_CAT - 1
 CATc = dict(name='L', type='M', item='N', db='O', note='P', tip='Q')
 CAT_H = dict(type_i='AK', item_i='AL', db_i='AM', first='AN', err='AO')
 N_RY = 15 if SMALL else 30
 RY0, RY1 = 5, 5 + N_RY - 1
 RYc = dict(name='S', role='T', phone='U', note='V', tip='W')
-N_XM = 15 if SMALL else 50
+N_XM = 15 if SMALL else 300                   # 2026-11-19: 50 → 300
 XM0, XM1 = 5, 5 + N_XM - 1
 XMc = dict(name='Y', note='Z', tip='AA')
 RY_H = dict(first='AQ', err='AR')
 XM_H = dict(first='AT', seq='AU', err='AV')
 
 # ---------------------------------------------------------------- 往来单位
-N_WL = 30 if SMALL else 300
+N_WL = 30 if SMALL else 500                   # 2026-11-19: 300 → 500
 WL1 = R0 + N_WL - 1
 WL_SPEC = [('name', '名称（简称）★'), ('type', '类型★\n（客户、供应商…）'), ('proj', '项目／地址\n（销售登记的项目空着用这个）'),
            ('contact', '联系人／电话'), ('o_ar', '期初应收\n（开账时他欠我们的货款）'), ('o_ap', '期初应付\n（开账时我们欠他的货款）'),

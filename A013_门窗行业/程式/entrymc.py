@@ -24,7 +24,7 @@ class CheckedDict(dict):
 def dyn(sh, c, r0, r1):
     """drop-down list: the column from r0 down to its last filled cell"""
     a = f'{q(sh)}${c}${r0}:${c}${r1}'
-    return f'OFFSET({q(sh)}${c}${r0},0,0,MAX(1,SUMPRODUCT(MAX((LEN({a})>0)*ROW({a})))-{r0 - 1}),1)'
+    return f'OFFSET({q(sh)}${c}${r0},0,0,MAX(1,IFERROR(LOOKUP(2,1/(LEN({a})>0),ROW({a})),0)-{r0 - 1}),1)'
 
 
 def compact(sh, c, r0, count):
@@ -133,13 +133,13 @@ def _jc(ws):
              '下拉清单用的：项目填小区名（麒龙、瀚林…），销售登记、资金台帐的项目只要写到小区名就能归到项目。', XMc['tip'], height=80)
     ws.freeze_panes = 'A5'
     widths(ws, {'A': 40, 'B': 18, 'C': 2, 'D': 20, 'E': 11, 'F': 11, 'G': 14, 'H': 26, 'I': 14, 'J': 34, 'K': 2, 'L': 12, 'M': 11,
-                'N': 13, 'O': 10, 'P': 40, 'Q': 34, 'R': 2, 'S': 10, 'T': 11, 'U': 13, 'V': 18, 'W': 22, 'X': 2, 'Y': 14, 'Z': 22,
+                'N': 13, 'O': 10, 'P': 40, 'Q': 34, 'R': 2, 'S': 13, 'T': 11, 'U': 13, 'V': 18, 'W': 22, 'X': 2, 'Y': 14, 'Z': 22,
                 'AA': 24})
     section(ws, 3, '① 设置', 'A')
-    section(ws, 3, '② 资金账户（最多 20 个）', 'D')
-    section(ws, 3, '③ 收支类别（资金台帐分类用）', 'L')
-    section(ws, 3, '④ 人员', 'S')
-    section(ws, 3, '⑤ 项目（小区）', 'Y')
+    section(ws, 3, f'② 资金账户（最多 {N_ACC} 个）', 'D')
+    section(ws, 3, f'③ 收支类别（资金台帐分类用，最多 {N_CAT} 个）', 'L')
+    section(ws, 3, f'④ 人员（最多 {N_RY} 个）', 'S')
+    section(ws, 3, f'⑤ 项目（小区，最多 {N_XM} 个）', 'Y')
     heads(ws, 4, 'A', ['项目', '内容'])
     for k, row in SET.items():
         plain(ws, row, 'A', SET_LABELS[k], wrap=True)
@@ -362,7 +362,7 @@ def _jc(ws):
 # ===================================================================== 往来单位
 def _wl(ws):
     C = WLc
-    last = list_sheet(ws, WL_SPEC, C, WL_INPUT, WL_HIDDEN, WL1, f'{CO} · 往来单位（客户、供应商、个人）',
+    last = list_sheet(ws, WL_SPEC, C, WL_INPUT, WL_HIDDEN, WL1, f'{CO} · 往来单位（客户、供应商、个人；最多 {N_WL} 个）',
                       '每个客户、供应商、借钱的人一行，名称用平常记账的叫法（销售登记、进货登记、资金台帐都按这个名称找）。类型：客户、供应商、个人、员工、其他。'
                       '项目／地址：销售登记的项目空着就用这里的。期初＝开账那天的数：期初应收（他欠我们的货款）、期初应付（我们欠他的货款）、期初预收订金（收了他的订金'
                       '还没交货）、期初预付（预付给他、还没到货）。借款、押金等别的期初填在【期初余额】。右边灰格到截止日期：货款余额正数＝他欠我们（客户＝应收，'

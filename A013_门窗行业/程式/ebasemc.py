@@ -127,7 +127,9 @@ def print_to_last(ws, used, hc, last, r1):
     """print the header and the rows filled in so far; used = columns that mark a row in use; the last row goes in hc2"""
     t = ws.title
     filled = '&'.join(f'${c}${R0}:${c}${r1}' for c in used)
-    helper(ws, 2, hc, f'=MAX({R0},SUMPRODUCT(MAX((LEN({filled})>0)*ROW(${used[0]}${R0}:${used[0]}${r1}))))', INT)
+    # LOOKUP(2,1/(…),ROW(…)) = the last filled row; WPS gets SUMPRODUCT(MAX(LEN(range)…)) wrong (#VALUE!: the range is
+    # cut to the cell in the same row), LOOKUP takes the whole range in WPS, Excel and LibreOffice
+    helper(ws, 2, hc, f'=MAX({R0},IFERROR(LOOKUP(2,1/(LEN({filled})>0),ROW(${used[0]}${R0}:${used[0]}${r1})),0))', INT)
     ENTRY_PRINT[t] = f"'{t}'!$A$3:INDEX('{t}'!${last}$1:${last}${r1},'{t}'!${hc}$2)"
     ws.print_title_rows = '3:3'
     ws.page_setup.orientation = 'landscape'
