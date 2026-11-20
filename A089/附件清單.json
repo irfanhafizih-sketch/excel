@@ -1,0 +1,98 @@
+{
+  "projectCode": "A089",
+  "date": "2026-11-20",
+  "fileCount": 12,
+  "requirementsAndReferenceFiles": 1,
+  "separateReferenceFiles": 11,
+  "requirementSource": {
+    "filename": "财务模板表格设置需求和原在用的表格情况说明及日常使用表格资料截图-2026.11.20.xlsx",
+    "sheet": "设置财务模板需求",
+    "range": "A1:A4"
+  },
+  "files": [
+    {
+      "filename": "客户表格.xlsx",
+      "role": "日常參考資料",
+      "path": "原版/2026-11-20/客户表格.xlsx",
+      "bytes": 128885,
+      "sha256": "2ed23af056005f4602d5fb644e0840656723ea0f8ea34cc848e22abf19b4cd2c"
+    },
+    {
+      "filename": "财务模板表格设置需求和原在用的表格情况说明及日常使用表格资料截图-2026.11.20.xlsx",
+      "role": "範本需求、舊表說明及日常使用表格截圖",
+      "path": "原版/2026-11-20/财务模板表格设置需求和原在用的表格情况说明及日常使用表格资料截图-2026.11.20.xlsx",
+      "bytes": 829786,
+      "sha256": "afb39b33277f14b90d502d349c6db84c186c929a0bea9f75c30630b8c98e4301"
+    },
+    {
+      "filename": "价格表11.20.xlsx",
+      "role": "日常參考資料",
+      "path": "原版/2026-11-20/价格表11.20.xlsx",
+      "bytes": 17506,
+      "sha256": "db2290ad4d0c5bd07da377ced8cf4ffbc20557441a92678a89fd714d331529d6"
+    },
+    {
+      "filename": "采购往来明细11.20.xlsx",
+      "role": "日常參考資料",
+      "path": "原版/2026-11-20/采购往来明细11.20.xlsx",
+      "bytes": 110550,
+      "sha256": "36d6902abcf4eaf4d0a069e3c39069a84bc0d4a2cb0b2684458b030446ef4051"
+    },
+    {
+      "filename": "上下游保证金11.20.xlsx",
+      "role": "日常參考資料",
+      "path": "原版/2026-11-20/上下游保证金11.20.xlsx",
+      "bytes": 11588,
+      "sha256": "fb5b701299183197a74eed622d6c071ed31259dff22a8d3d7619a6ed8011dd87"
+    },
+    {
+      "filename": "直营连锁返利红包11.20.xlsx",
+      "role": "日常參考資料",
+      "path": "原版/2026-11-20/直营连锁返利红包11.20.xlsx",
+      "bytes": 49632,
+      "sha256": "0623a1fe7f189e8e28967a3915f0e44788671fea2c7fe200044e0eaa4fdbc14f"
+    },
+    {
+      "filename": "26年年度进度情况11.20.xlsx",
+      "role": "日常參考資料",
+      "path": "原版/2026-11-20/26年年度进度情况11.20.xlsx",
+      "bytes": 41675,
+      "sha256": "9e296508d27db83a3fe5441fc4ab65e53cc1a4fb1a9a23974d0ce096665e0182"
+    },
+    {
+      "filename": "11月商业销售流向11.20.xlsx",
+      "role": "日常參考資料",
+      "path": "原版/2026-11-20/11月商业销售流向11.20.xlsx",
+      "bytes": 1438551,
+      "sha256": "81380033517e8980ec11d85b593927cbea1134111949960735715d9dac21ea33"
+    },
+    {
+      "filename": "现金日记账—江明生物2026.xlsx",
+      "role": "日常參考資料",
+      "path": "原版/2026-11-20/现金日记账—江明生物2026.xlsx",
+      "bytes": 132227,
+      "sha256": "a4dc80ef398bc4f71c22dbcf07a9b6c9dc49fa774e5e45adf1e98819db948328"
+    },
+    {
+      "filename": "未回款-发.xlsx",
+      "role": "日常參考資料",
+      "path": "原版/2026-11-20/未回款-发.xlsx",
+      "bytes": 28439,
+      "sha256": "47a0e4f5dd55faf741a945bc28f0ddbb6df9da4f286e2cfefce1002f27e7471c"
+    },
+    {
+      "filename": "沧县进销项发票明细表9.20.xls",
+      "role": "日常參考資料",
+      "path": "原版/2026-11-20/沧县进销项发票明细表9.20.xls",
+      "bytes": 121856,
+      "sha256": "6aa8e3c2fe660f2605fac838b775eb81de606de330cdca2c71bbce0a363ef8ec"
+    },
+    {
+      "filename": "冀德进销项发票明细表9.20.xls",
+      "role": "日常參考資料",
+      "path": "原版/2026-11-20/冀德进销项发票明细表9.20.xls",
+      "bytes": 29696,
+      "sha256": "4d8fe65d8408b8778677edd1096786aaeb4b5d5ae953124d3b63b9aeb59f1264"
+    }
+  ]
+}
