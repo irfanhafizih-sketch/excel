@@ -47,6 +47,7 @@ def build_report(wb, ext=True):
     entry_names = set(wb.defined_names.keys()) if not ext else set()
     for name, ref in NAMES.items():
         assert name not in entry_names, ('report name clashes with an entry name', name)
+        check_name(name)
         wb.defined_names[name] = DefinedName(name, attr_text=ref)
     for ws in wb.worksheets:
         if ws.title in VISIBLE:

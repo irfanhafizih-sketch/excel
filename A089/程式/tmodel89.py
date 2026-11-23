@@ -295,8 +295,8 @@ class Model:
         best = None
         for j in self.jg:
             if j['p'] == p and j['d'] and isnum(j[field]) and j['d'] <= d:
-                if best is None or j['d'] >= best['d']:
-                    best = j if (best is None or j['d'] > best['d']) else best
+                if best is None or j['d'] >= best['d']:      # the same day twice: the lower row
+                    best = j
         return best[field] if best else self.sp[p - 1][field]
 
     # ------------------------------------------------------------------------------------------------- 购进

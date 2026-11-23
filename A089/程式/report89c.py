@@ -558,7 +558,7 @@ def build_sjj(ws, cd, home):
     mc0 = CD_NEXT[0]
     for s, (label, n, code, row, content, em, wm, pm) in enumerate(srcs, 1):
         col_ = CL(mc0 + s - 1)
-        cd.cell(D0 - 1, mc0 + s - 1, f'msg{s}')
+        cd.cell(D0 - 1, mc0 + s - 1, f'msg_{s}')
         msgs = {}
         for j, t in enumerate(em):
             msgs[j] = t
@@ -570,7 +570,7 @@ def build_sjj(ws, cd, home):
                 msgs[100 + j] = t
         for code_, t in msgs.items():
             cd.cell(D0 + code_, mc0 + s - 1, t)
-        nm(f'msg{s}', f"'{CD}'!${col_}${D0}:${col_}${D0 + 140}")
+        nm(f'msg_{s}', f"'{CD}'!${col_}${D0}:${col_}${D0 + 140}")   # msg1 reads as cell MSG1: WPS renames it, keep the _
     CD_NEXT[0] += len(srcs) + 1
     labels = ','.join(f'"{s[0]}"' for s in srcs)
     heads_at(ws, 4, [('A', '表'), ('B', '行'), ('C', '内容'), ('D', '问题')])
@@ -593,7 +593,7 @@ def build_sjj(ws, cd, home):
         auto(ws, rr, 'B', e('CHOOSE({s},{v})'.format(s=s_, v=','.join(row_(cl(n_)) for (_l, n_, _c, row_, *_r) in srcs))), '0')
         auto(ws, rr, 'C', e('CHOOSE({s},{v})'.format(s=s_, v=','.join(content_(cl(n_)) for (_l, n_, _c, _r, content_, *_m) in srcs))))
         codev = 'CHOOSE({s},{v})'.format(s=s_, v=','.join(f'INDEX(pk{j}_c,{cl(srcs[j - 1][1])})' for j in range(1, len(srcs) + 1)))
-        auto(ws, rr, 'D', e(f'INDEX(CHOOSE({s_},{",".join(f"msg{j}" for j in range(1, len(srcs) + 1))}),{codev}+1)&""'))
+        auto(ws, rr, 'D', e(f'INDEX(CHOOSE({s_},{",".join(f"msg_{j}" for j in range(1, len(srcs) + 1))}),{codev}+1)&""'))
     from openpyxl.formatting.rule import FormulaRule
     r1 = r0 + L_SJ - 1
     ws.conditional_formatting.add(f'D{r0}:D{r1}', FormulaRule(formula=[f'LEFT($D{r0},2)="注意"'], font=Font(color='FFC55A11')))

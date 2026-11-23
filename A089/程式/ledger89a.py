@@ -184,11 +184,12 @@ def build_lb(ws, r):
 
 
 def price_at(field, p, d):
-    """price (cost / dj / gh) of product p on day d: the latest 价格调整 row with that price filled and 起用日期 ≤ d, else 商品"""
+    """price (cost / dj / gh) of product p on day d: the latest 价格调整 row with that price filled and 起用日期 ≤ d (two on the same
+    day: the lower one, like the 金额 formulas of the entry book), else 商品"""
     k = f'jg_k{field}'
     lo = f'{p}*{SKM}'
     mx = f'_xlfn.MAXIFS({k},{k},">"&{lo},{k},"<="&{lo}+{d})'
-    return f'IF({p}<=0,0,IF({mx}>0,INDEX(jg_{field},MATCH({mx},{k},0)),INDEX(sp_{field},{p})))'
+    return f'IF({p}<=0,0,IF({mx}>0,LOOKUP(2,1/({k}={mx}),jg_{field}),INDEX(sp_{field},{p})))'
 
 
 def build_jgd(ws, r):

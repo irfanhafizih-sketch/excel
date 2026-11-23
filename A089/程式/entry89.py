@@ -1,5 +1,7 @@
-"""Build the A089 entry book (录入本): plain input tables, drop-down lists and the presets. No formulas at all — everything is worked
-out in the report book (报表本), so typing never waits for a recalculation."""
+"""Build the A089 entry book (录入本): input tables, drop-down lists and the presets. Only a few formulas (2026-11-23, she asked for
+them): 销售／购进 金额 (light green default = 数量 × 单价, 单价 blank = the price list, same rule as the report book) and the 资金台帐
+余额 (each account's balance after the row; the last earlier row of the account is looked for in the ZJ_WIN rows above first, so
+typing a row costs a few hundred comparisons). Everything else is worked out in the report book (报表本)."""
 from openpyxl import Workbook
 from ebase89 import *
 import presets89 as P
@@ -263,7 +265,8 @@ def _sale_dv(ws, cm, r1, cus_key):
 
 def _gj(ws):
     list_sheet(ws, GJ_SPEC, GJc, GJ1, '购进（厂家发到商业的货）',
-               '一个商品一行：日期＝到货入库那天，入库商业＝货进了哪个商业的仓库（自己公司的填自营）。进货价、金额空着按价格表算。'
+               '一个商品一行：日期＝到货入库那天，入库商业＝货进了哪个商业的仓库（自己公司的填自营）。进货价空着按价格表（那天的进货价）；'
+               '金额（淡绿）自动＝数量×进货价，跟实际不一样可以直接改。'
                '厂家直接发客户的（厂家直发）记在【销售】（商业选“张恒春直发”这种），这里不用记。开账以前的只算供应商进货统计。',
                {'date': W_DATE, 'doc': 10, 'sup': 12, 'prod': 24, 'qty': 9, 'price': 9, 'amt': 12, 'biz': 10, 'region': 8,
                 'terms': 9, 'inv': 7, 'note': 34}, TAB_ORANGE,
@@ -274,30 +277,92 @@ def _gj(ws):
     dv(ws, '=L_区域', f'{GJc["region"]}{R0}:{GJc["region"]}{GJ1}', warn=True)
     dv(ws, '预付款,账期,现款,压批', f'{GJc["terms"]}{R0}:{GJc["terms"]}{GJ1}', warn=True)
     dv(ws, '已开,未开', f'{GJc["inv"]}{R0}:{GJc["inv"]}{GJ1}')
+    for r in range(R0, GJ1 + 1):
+        c = lambda k: f'{GJc[k]}{r}'
+        dflt(ws, r, GJc['amt'], f'=IF(OR({c("qty")}&""="",{c("prod")}&""=""),"",IFERROR(ROUND({c("qty")}*IF(ISNUMBER({c("price")}),'
+                                f'{c("price")},{price_expr("cost", c("prod"), c("date"))}),2),""))', MONEY0)
 
 
 def _xs(ws):
     list_sheet(ws, XS_SPEC, XSc, XS1, '销售（随货同行单，一个商品一行）',
-               '照随货同行单填：商业、客户、商品、数量、单价（空着按供货价）。业务员空着用客户的；开票空着＝开票；结算空着：底价结算的业务员＝业务员结算，'
-               '否则按客户的默认结算。快递费填在单据的任一行（按单据底价金额分担）。退货数量填负数；赠送、样品金额算 0；调拨填调入商业。',
+               '照随货同行单填：商业、客户、商品、数量、单价（空着按供货价）；金额（淡绿）自动＝数量×单价，跟单据不一样可以直接改。'
+               '业务员空着用客户的；开票空着＝开票；结算空着：底价结算的业务员＝业务员结算，'
+               '否则按客户的默认结算。快递费填在单据的任一行（按单据底价金额分担）。退货数量填负数；赠送、样品、调拨金额算 0；调拨填调入商业。',
                {'date': W_DATE, 'doc': 12, 'biz': 10, 'cus': 30, 'sp': 9, 'prod': 24, 'qty': 8, 'price': 9, 'amt': 11, 'inv': 6,
                 'settle': 10, 'exp': 8, 'dj': 8, 'xtype': 7, 'tobiz': 10, 'note': 30}, TAB_ORANGE,
                dict(date=DATE, qty=QTY0, price=PRICE, amt=MONEY0, exp=MONEY0, dj=PRICE), note_h=64)
     _sale_dv(ws, XSc, XS1, cus_key='cus')
     dv(ws, ','.join(XS_TYPES), f'{XSc["xtype"]}{R0}:{XSc["xtype"]}{XS1}')
     dv(ws, '=L_商业', f'{XSc["tobiz"]}{R0}:{XSc["tobiz"]}{XS1}', warn=True)
+    for r in range(R0, XS1 + 1):
+        c = lambda k: f'{XSc[k]}{r}'
+        free = ','.join(f'TRIM({c("xtype")})="{t}"' for t in ('赠送', '样品', '调拨'))
+        dflt(ws, r, XSc['amt'], f'=IF(OR({c("qty")}&""="",{c("prod")}&""=""),"",IF(OR({free}),0,IFERROR(ROUND({c("qty")}*'
+                                f'IF(ISNUMBER({c("price")}),{c("price")},{price_expr("gh", c("prod"), c("date"))}),2),"")))', MONEY0)
 
 
 def _zj(ws):
     list_sheet(ws, ZJ_SPEC, ZJc, ZJ1, '资金台帐（所有账户收支混合登记，一笔一行）',
                '收入、支出填一边（退款记在同一个类别的另一边）。收支类别的类型决定记到哪里（基础资料右边有说明）：收货款、付货款、付商业费用、'
-               '发高开提成、发工资、付返利红包、保证金、借款、往来款要填对象；内部转账填对方账户。每个账户的余额在报表本【资金日记账】。',
+               '发高开提成、发工资、付返利红包、保证金、借款、往来款要填对象；内部转账填对方账户。K 列余额＝这个账户记到这一行的余额'
+               '（期初＋到这一行为止的收入－支出，内部转账两边都算；开账以前的、有红字的行不算，空着）；按日期排的在报表本【资金日记账】。',
                {'date': W_DATE, 'acct': 11, 'memo': 40, 'inc': 12, 'out': 12, 'cat': 12, 'obj': 26, 'dept': 8, 'peer': 11, 'note': 24},
                TAB_ORANGE, dict(date=DATE, inc=MONEY0, out=MONEY0))
     dv(ws, '=L_账户', f'{ZJc["acct"]}{R0}:{ZJc["acct"]}{ZJ1}', warn=True)
     dv(ws, '=L_类别', f'{ZJc["cat"]}{R0}:{ZJc["cat"]}{ZJ1}', warn=True)
     dv(ws, '=L_事业部', f'{ZJc["dept"]}{R0}:{ZJc["dept"]}{ZJ1}', warn=True)
     dv(ws, '=L_账户', f'{ZJc["peer"]}{R0}:{ZJc["peer"]}{ZJ1}', warn=True)
+    _zj_balance(ws)
+
+
+def _zj_balance(ws):
+    """K 余额 and the hidden helpers L..P (layout89.ZJB): every row only looks up the last earlier row of its account"""
+    B = ZJB
+    acc_names, acc_open = rng(JC, ACCc['name'], JR0, ACC1), rng(JC, ACCc['open'], JR0, ACC1)
+    cat_names, cat_types = rng(JC, CATc['name'], JR0, CAT1), rng(JC, CATc['type'], JR0, CAT1)
+    op = f"'{JC}'!$B${SET['open']}"
+    openv = f'IF(ISNUMBER({op}),INT({op}),DATE(2026,1,1))'
+    head(ws, 3, B['bal'], '余额\n（这个账户记到这一行）')
+    for k, t in (('key', '账户键'), ('pkey', '对方键'), ('prow', '上一笔·本账户'), ('pprow', '上一笔·对方'), ('pbal', '对方余额')):
+        head(ws, 3, B[k], t, helper=True)
+        ws.column_dimensions[B[k]].hidden = True
+    ws.column_dimensions[B['bal']].width = 14
+    tx = lambda x: f'TRIM({x}&"")'
+    isacc = lambda x: f'ISNUMBER(MATCH({esc(tx(x))},{acc_names},0))'
+    L_, M_, K_, P_ = B['key'], B['pkey'], B['bal'], B['pbal']
+
+    def prev_row(key, r):
+        if r == R0:
+            return '0'
+        a = max(R0, r - ZJ_WIN)
+        if a == R0:
+            return f'IFERROR(LOOKUP(2,1/((${L_}${R0}:{L_}{r - 1}={key})+(${M_}${R0}:{M_}{r - 1}={key})),ROW(${L_}${R0}:{L_}{r - 1})),0)'
+        win = f'LOOKUP(2,1/(({L_}{a}:{L_}{r - 1}={key})+({M_}{a}:{M_}{r - 1}={key})),ROW({L_}{a}:{L_}{r - 1}))'
+        full = f'LOOKUP(2,1/((${L_}${R0}:{L_}{a - 1}={key})+(${M_}${R0}:{M_}{a - 1}={key})),ROW(${L_}${R0}:{L_}{a - 1}))'
+        return f'IFERROR({win},IFERROR({full},0))'
+
+    def prev_bal(key, prow, r):
+        opening = f'N(IFERROR(INDEX({acc_open},MATCH({esc(key)},{acc_names},0)),0))'
+        if r == R0:
+            return opening
+        i = f'{prow}-{R0 - 1}'
+        return (f'IF({prow}=0,{opening},IF(INDEX(${L_}${R0}:{L_}{r - 1},{i})={key},INDEX(${K_}${R0}:{K_}{r - 1},{i}),'
+                f'INDEX(${P_}${R0}:{P_}{r - 1},{i})))')
+
+    for r in range(R0, ZJ1 + 1):
+        z = lambda k: f'{ZJc[k]}{r}'
+        d, a, inc, out, cat, peer = z('date'), z('acct'), z('inc'), z('out'), z('cat'), z('peer')
+        key, pkey, prow, pprow = f'{L_}{r}', f'{M_}{r}', f'{B["prow"]}{r}', f'{B["pprow"]}{r}'
+        ok = (f'AND(ISNUMBER({d}),INT(N({d}))>={openv},{isacc(a)},OR({inc}&""<>"",{out}&""<>""),OR({inc}&""="",{out}&""=""),'
+              f'OR({inc}&""="",ISNUMBER({inc})),OR({out}&""="",ISNUMBER({out})))')
+        helper(ws, r, L_, f'=IF({ok},{tx(a)},"")')
+        ctype = f'IFERROR(TRIM(INDEX({cat_types},MATCH({esc(tx(cat))},{cat_names},0))&""),"")'
+        helper(ws, r, M_, f'=IF({key}="","",IF(AND({ctype}="内部转账",{isacc(peer)},{tx(peer)}<>{key}),{tx(peer)},""))')
+        helper(ws, r, B['prow'], f'=IF({key}="",0,{prev_row(key, r)})', '0')
+        helper(ws, r, B['pprow'], f'=IF({pkey}="",0,{prev_row(pkey, r)})', '0')
+        auto(ws, r, K_, f'=IF({key}="","",{prev_bal(key, prow, r)}+N({inc})-N({out}))', MONEY0)
+        helper(ws, r, P_, f'=IF({pkey}="","",{prev_bal(pkey, pprow, r)}-N({inc})+N({out}))', MONEY0)
+    ws.auto_filter.ref = f'A3:{K_}{ZJ1}'
 
 
 def _inv(ws, spec, cm, r1, ttl, nt):

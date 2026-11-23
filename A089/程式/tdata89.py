@@ -256,6 +256,8 @@ T_LSM = [('2025-07', 50000, 9000, 6000, 3000), ('2025-08', 52000, 9500, 6100, 34
 T_LSP = {'sales': 150000, 'mat': 120000, 'dist': 5000, 'rpt': 9000, 'e1': 12000, 'e4': 6000, 'e6': 800}
 T_LSK = [('乙连锁', '2025-07', 12000), ('乙连锁', '2025-09', 9000), ('己连锁', '2025-08', 5000), ('甲药房', '2025-09', 800)]
 T_JG = [(D(2026, 1, 1), '六味地黄丸', 13, 15, None), (D(2026, 2, 15), '逍遥丸', None, None, 20)]
+# clean=False only: the same product twice on one day (the lower row counts, in the 金额 formulas of the entry book and in the report)
+EXTRA_JG = [(D(2026, 2, 15), '逍遥丸', None, None, 21)]
 
 # rows with mistakes (clean=False): (sheet, row dict)
 BAD = {
@@ -275,7 +277,10 @@ BAD = {
          dict(date=D(2025, 12, 9), sup='力健能', prod='六味地黄丸', qty=10, biz='沧县药材', region='火星')],
     ZJ: [dict(date=D(2025, 12, 9), acct='招商银行卡', memo='收支都填了', inc=10, out=10, cat='手续费'),
          dict(date=D(2025, 12, 9), acct='不存在的账户', memo='账户不对', out=10, cat='手续费'),
-         dict(date=D(2025, 12, 9), acct='微信', memo='费用没选项目', out=33, cat='新加的费用')],
+         dict(date=D(2025, 12, 9), acct='微信', memo='费用没选项目', out=33, cat='新加的费用'),
+         dict(date=D(2025, 12, 10), acct='现金', memo='转给自己', out=50, cat='内部转账', peer='现金'),
+         dict(date=D(2025, 12, 10), acct='现金', memo='对方账户不对', out=60, cat='内部转账', peer='不存在的账户'),
+         dict(date=D(2025, 12, 10), acct='现金', memo='转农行', inc=None, out=70, cat='内部转账', peer=' 农行公户 ')],
     GZ: [dict(month='2025-10', name='后勤甲'), dict(month='2025-09', name='后勤乙')],
     TZ: [dict(date=D(2025, 12, 9), obj='甲药房', atype='业务员扣款', amt=10)],
 }
@@ -319,13 +324,13 @@ def fill(wb, clean=False):
         r += 1
     _rows(wb[WL], WLc, [dict(name=n, wtype=t, full=f, note=nt) for n, t, f, nt in PARTIES], r)
     _rows(wb[KH], KHc, CUSTOMERS)
-    _rows(wb[JG], JGc, [dict(date=d, prod=p, cost=c, dj=dj, gh=gh) for d, p, c, dj, gh in T_JG])
+    _rows(wb[JG], JGc, [dict(date=d, prod=p, cost=c, dj=dj, gh=gh) for d, p, c, dj, gh in T_JG + ([] if clean else EXTRA_JG)])
     _rows(wb[QA], QAc, T_QA)
     _rows(wb[QK], QKc, T_QK)
     _rows(wb[QY], QYc, [dict(item=i, obj=o, amt=a) for i, o, a in T_QY])
     gj = purchases() + ([] if clean else BAD[GJ])
     _rows(wb[GJ], GJc, gj)
-    xs = sales() + ([] if clean else BAD[XS])
+    xs = sales() + ([] if clean else BAD[XS] + [_sale(D(2026, 2, 20), '沧县药材', '甲药房', '逍遥丸', 3, note='同一天两个价，按下面那行')])
     _rows(wb[XS], XSc, xs)
     zj = cash() + ([] if clean else BAD[ZJ])
     _rows(wb[ZJ], ZJc, zj)

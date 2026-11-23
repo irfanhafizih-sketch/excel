@@ -258,7 +258,7 @@ QYc = cols_of(QY_SPEC)
 N_GJ = cap(3000, 80)
 GJ1 = R0 + N_GJ - 1
 GJ_SPEC = [('date', '日期★\n（到货入库那天）'), ('doc', '单号'), ('sup', '供应商★\n（厂家）'), ('prod', '商品★'),
-           ('qty', '数量★\n（退货填负数）'), ('price', '进货价\n（空＝价格表）'), ('amt', '金额\n（空＝数量×进货价）'),
+           ('qty', '数量★\n（退货填负数）'), ('price', '进货价\n（空＝价格表）'), ('amt', '金额\n（自动＝数量×进货价）'),
            ('biz', '入库商业★'), ('region', '区域\n（空＝商业的）'), ('terms', '结款方式'), ('inv', '发票\n（已开／未开）'),
            ('note', '备注')]
 GJc = cols_of(GJ_SPEC)
@@ -267,7 +267,7 @@ GJc = cols_of(GJ_SPEC)
 N_XS = cap(12000, 200)
 XS1 = R0 + N_XS - 1
 XS_SPEC = [('date', '日期★'), ('doc', '单据号'), ('biz', '商业★\n（出库开票的）'), ('cus', '客户★'), ('sp', '业务员\n（空＝客户的）'),
-           ('prod', '商品★'), ('qty', '数量★\n（退货填负数）'), ('price', '单价\n（空＝供货价）'), ('amt', '金额\n（空＝数量×单价）'),
+           ('prod', '商品★'), ('qty', '数量★\n（退货填负数）'), ('price', '单价\n（空＝供货价）'), ('amt', '金额\n（自动＝数量×单价）'),
            ('inv', '开票\n（空＝是）'), ('settle', '结算\n（空＝自动）'), ('exp', '快递费'), ('dj', '底价\n（空＝价格表）'),
            ('xtype', '类型\n（空＝销售）'), ('tobiz', '调入商业\n（调拨才填）'), ('note', '备注')]
 XSc = cols_of(XS_SPEC)
@@ -278,6 +278,12 @@ ZJ1 = R0 + N_ZJ - 1
 ZJ_SPEC = [('date', '日期★'), ('acct', '账户★'), ('memo', '摘要'), ('inc', '收入'), ('out', '支出'), ('cat', '收支类别★'),
            ('obj', '对象\n（客户、商业、人员、往来单位）'), ('dept', '事业部'), ('peer', '对方账户\n（内部转账才填）'), ('note', '备注')]
 ZJc = cols_of(ZJ_SPEC)
+# 余额 (shown) and the hidden helpers of the running balance, right of the inputs:
+#   key = 账户 of a row that counts (开账以后、没有红字), pkey = 对方账户 of a 内部转账 that counts, prow/pprow = the row of the last
+#   earlier row with that account (as 账户 or 对方账户), pbal = 对方账户's balance after this row. The last earlier row is looked for in
+#   the ZJ_WIN rows above first (typing a row then costs a few hundred comparisons, not the whole table), then in all of them.
+ZJB = dict(bal='K', key='L', pkey='M', prow='N', pprow='O', pbal='P')
+ZJ_WIN = cap(300, 8)
 
 # ---------------------------------------------------------------- 进项发票、销项发票（按商业登记）
 N_JX = cap(1500, 40)

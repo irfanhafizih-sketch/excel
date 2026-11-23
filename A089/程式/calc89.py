@@ -1,4 +1,24 @@
 """Formula pieces of the A089 report book."""
+import re
+
+
+def looks_like_ref(name):
+    """True when a defined name reads as a cell reference: A1 style (column A..XFD, row 1..1048576, e.g. msg1) or R1C1 style
+    (R, C, R12, RC3…). WPS renames such names (msg1 → _msg1) when the book is opened or closed and every formula using them breaks;
+    Excel refuses them. LibreOffice accepts them, so the tests cannot see it: check every name when it is written."""
+    m = re.fullmatch(r'([A-Za-z]{1,3})([0-9]+)', name)
+    if m:
+        c = 0
+        for ch in m.group(1).upper():
+            c = c * 26 + ord(ch) - 64
+        if c <= 16384 and 1 <= int(m.group(2)) <= 1048576:
+            return True
+    return bool(re.fullmatch(r'[RrCc]|[Rr][0-9]*[Cc]?[0-9]*', name))
+
+
+def check_name(name):
+    assert not looks_like_ref(name), ('defined name reads as a cell reference (WPS renames it, Excel refuses it)', name)
+    return name
 
 
 def esc(x):

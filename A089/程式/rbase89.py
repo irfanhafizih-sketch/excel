@@ -34,6 +34,7 @@ PRINT = {}
 
 
 def nm(name, ref):
+    check_name(name)
     old = NAMES.setdefault(name, ref)
     assert old == ref, (name, old, ref)
     low = [k for k in NAMES if k.lower() == name.lower() and k != name]

@@ -145,6 +145,61 @@ def report_checks(src, m, C):
     C.eq('营业利润表.说明表头', pl.cell(4, 18).value, '说明')
 
 
+def entry_checks(path, src, m, C):
+    """the formulas of the entry book (2026-11-23): 销售／购进 金额 where it is still the default formula (worked out here from the
+    other cells of the row, not taken from the book), and the 资金台帐 余额 of every row (each account in row order from its 期初;
+    blank where the row does not count). Blank and 0 are told apart here (the report reads a blank 金额 as "work it out")."""
+    from openpyxl.utils import column_index_from_string as CI
+    fwb = load_workbook(path, read_only=True)          # formulas: which 金额 cells still hold the default
+    blank = lambda v: v is None or v == ''
+    def strict(where, got, want):
+        if want == '':
+            C.eq(where, 'blank' if blank(got) else got, 'blank')
+        else:
+            C.eq(where, 'blank' if blank(got) else got, want)
+    day = lambda v: tmodel89.serial(v) if (tmodel89.isnum(v) or isinstance(v, tmodel89.dt.datetime)) else 0
+    n_default = 0
+    for sheet, cm, r1, raws, fld in ((XS, XSc, XS1, m.xs_raw, 'gh'), (GJ, GJc, GJ1, m.gj_raw, 'cost')):
+        ci = CI(cm['amt'])
+        for r, (fv,) in enumerate(fwb[sheet].iter_rows(min_row=R0, max_row=r1, min_col=ci, max_col=ci, values_only=True), R0):
+            if not (isinstance(fv, str) and fv.startswith('=')):
+                continue                                # typed over: the report takes it as it is
+            n_default += 1
+            g = raws[r - R0].get
+            q, prod = g('qty'), g('prod')
+            if blank(q) or blank(prod):
+                want = ''
+            elif sheet == XS and tmodel89.tr(g('xtype')) in ('赠送', '样品', '调拨'):
+                want = 0
+            elif not tmodel89.isnum(q):
+                want = ''
+            elif tmodel89.isnum(g('price')):
+                want = tmodel89.rnd(q * g('price'))
+            else:
+                p = m.L_sp.idx(tmodel89.tr(prod))
+                want = '' if p == 0 else tmodel89.rnd(q * m.price_at(fld, p, day(g('date'))))
+            strict(f'录入本.{sheet}!{cm["amt"]}{r} 金额（默认公式）', src[sheet][f'{cm["amt"]}{r}'].value, want)
+    C.eq('录入本.金额默认公式的格子数', n_default > (XS1 - R0) and n_default > 0, True)
+    fwb.close()
+    bal = {}
+    for a in m.acc:
+        if a['name']:
+            bal.setdefault(a['name'], a['open'])
+    nm_ = lambda k: m.acc[k - 1]['name']
+    for i, z in enumerate(m.zd, 1):
+        r = R0 + i - 1
+        got = src[ZJ][f'{ZJB["bal"]}{r}'].value
+        if not z['ok']:
+            strict(f'录入本.{ZJ}!{ZJB["bal"]}{r} 余额', got, '')
+            continue
+        a = nm_(z['acct'])
+        bal[a] = bal.get(a, 0) + z['net']
+        if z['cls'] == CT['内部转账']:
+            pn = nm_(z['peer'])
+            bal[pn] = bal.get(pn, 0) - z['net']
+        strict(f'录入本.{ZJ}!{ZJB["bal"]}{r} 余额（{a}）', got, round(bal[a], 2))
+
+
 def run(recalc, outdir, reuse=False, clean=False):
     os.makedirs(outdir, exist_ok=True)
     pick = os.environ.get('A089_VIEWS')
@@ -163,6 +218,7 @@ def run(recalc, outdir, reuse=False, clean=False):
         C = tview89.compare(src, m)
         report_checks(src, m, C)
         ties(src, m, C)
+        entry_checks(path, src, m, C)
         print(f'view {i} {LABELS[i - 1]}: {C.n - len(C.bad)}/{C.n} ok', flush=True)
         for where, got, want in C.bad[:120]:
             print(f'  ✘ {where}: got {got!r}, want {want!r}')

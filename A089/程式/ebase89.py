@@ -1,8 +1,10 @@
-"""Helpers of the A089 entry book (no formulas in it: inputs, drop-down lists, fills, widths)."""
+"""Helpers of the A089 entry book (inputs, drop-down lists, fills, widths, and the few formulas it has: 销售／购进 金额 and the
+资金台帐 余额)."""
 from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.workbook.defined_name import DefinedName
 from common import *
 from layout89 import *
+from calc89 import check_name, esc
 
 DATE_CN = 'yyyy"年"m"月"d"日"'
 MONTH_TXT = '@'
@@ -28,6 +30,7 @@ LISTS = {}          # list name -> range in the entry book (drop-downs of every 
 def add_list(wb, name, sheet, col_, r0, r1):
     ref = rng(sheet, col_, r0, r1)
     LISTS[name] = ref
+    check_name(name)
     wb.defined_names[name] = DefinedName(name, attr_text=ref)
     return name
 
@@ -83,3 +86,28 @@ def put_rows(ws, cmap, rows, r0=R0, fmts=None):
                 c.value = v
                 if k in fmts:
                     c.number_format = fmts[k]
+
+
+FILL_DEF = GOOD_FILL      # 淡绿＝默认公式（可以直接改）
+
+
+def dflt(ws, row, column, formula, fmt=None):
+    """a default formula in an input cell (light green): typing over it is fine"""
+    c = ws.cell(row, col(column))
+    c.value = formula
+    c.font, c.fill, c.border = F_INPUT, FILL_DEF, BORDER
+    if fmt:
+        c.number_format = fmt
+    return c
+
+
+def price_expr(field, prod, d):
+    """the price (cost / gh) of the product named in cell `prod` on the day in cell `d`, the same rule as the report book
+    (ledger89a.price_at): the 价格调整 row of that product with that price filled and the latest 起用日期 on or before that day
+    (two on the same day: the lower one), else the 商品 table (blank price = 0; a product not in the table = error)"""
+    jg = lambda k: rng(JG, JGc[k], R0, JG1)
+    sp = lambda k: rng(SP, SPc[k], R0, SP1)
+    mx = (f'IF(ISNUMBER({d}),_xlfn.MAXIFS({jg("date")},{jg("prod")},"="&{esc(prod)},{jg("date")},"<"&(INT({d})+1),'
+          f'{jg(field)},">-1E+300"),0)')
+    hit = f'LOOKUP(2,1/(({jg("prod")}={prod})*(INT({jg("date")})=INT({mx}))*ISNUMBER({jg(field)})),{jg(field)})'
+    return f'IF({mx}>0,{hit},INDEX({sp(field)},MATCH({esc(prod)},{sp("name")},0)))'
