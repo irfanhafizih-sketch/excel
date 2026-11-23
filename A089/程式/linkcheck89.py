@@ -2,7 +2,9 @@
 reads agree (at least three reads), and compare every cell of every visible report sheet (columns A..V) with the merged-copy
 recalculation (cells empty in the merged copy must be empty too), count the formula cells of every sheet (hidden 底稿 too) that show
 an error value, then set other 首页 年份、月份、起始日期、截止日期 and show a few figures; the 资金状况 check must be 0 each time.
-usage: linkcheck89.py <report.xlsx> <merged recalculated copy.xlsx> [年 月 起始 截止 ...]   (- = 空着; dates yyyy-mm-dd)"""
+usage: linkcheck89.py [--nolink] <report.xlsx> <merged recalculated copy.xlsx> [年 月 起始 截止 ...]   (- = 空着; dates yyyy-mm-dd)
+--nolink: open the report book without updating the link (WPS / Excel when the link is not refreshed): the values come from the
+link cache build89 writes, and must still match the merged copy."""
 import datetime as dt
 import os
 import sys
@@ -12,8 +14,11 @@ from openpyxl import load_workbook
 from linktest import Office, cell, refresh
 from rbase89 import VISIBLE, HOME, SM
 
-report, merged = sys.argv[1], sys.argv[2]
-views = [sys.argv[i:i + 4] for i in range(3, len(sys.argv), 4)]
+argv = sys.argv[1:]
+NOLINK = '--nolink' in argv          # do not update the link: everything comes from the link cache in the report book
+argv = [a for a in argv if a != '--nolink']
+report, merged = argv[0], argv[1]
+views = [argv[i:i + 4] for i in range(2, len(argv), 4)]
 EPOCH = dt.datetime(1899, 12, 30)
 m = load_workbook(merged, data_only=True, read_only=True)
 sheets = [s for s in VISIBLE if s != SM]
@@ -80,24 +85,34 @@ def figures():
 
 try:
     t0 = time.time()
-    d = o.open(report)
-    d.calculateAll()
-    refresh(o, d)
-    refresh(o, d)
-    d.calculateAll()
-    live = snap()
-    rounds, stable = 1, False
-    while rounds < 10:                  # LibreOffice fills its link cache bit by bit: refresh until two reads agree (at least 3 reads)
-        refresh(o, d)
+    if NOLINK:
+        d = o.open(report, update=False)
+        d.calculateAll()
+        live = snap()
         d.calculateAll()
         again = snap()
-        rounds += 1
-        stable = again == live
+        print('report opened WITHOUT updating the link (values from the link cache), recalculated in', round(time.time() - t0, 1), 's;',
+              'stable' if again == live else 'still CHANGING', flush=True)
         live = again
-        if stable and rounds >= 3:
-            break
-    print('report opened + links refreshed in', round(time.time() - t0, 1), 's;', f'stable after {rounds} reads' if stable else 'still CHANGING',
-          flush=True)
+    else:
+        d = o.open(report)
+        d.calculateAll()
+        refresh(o, d)
+        refresh(o, d)
+        d.calculateAll()
+        live = snap()
+        rounds, stable = 1, False
+        while rounds < 10:              # LibreOffice fills its link cache bit by bit: refresh until two reads agree (at least 3 reads)
+            refresh(o, d)
+            d.calculateAll()
+            again = snap()
+            rounds += 1
+            stable = again == live
+            live = again
+            if stable and rounds >= 3:
+                break
+        print('report opened + links refreshed in', round(time.time() - t0, 1), 's;',
+              f'stable after {rounds} reads' if stable else 'still CHANGING', flush=True)
     n = nonzero = empty = 0
     for s, (rng, vals) in want.items():
         for (r, c, mv), lv in zip(vals, live[s]):

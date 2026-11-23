@@ -24,6 +24,7 @@ def build_report(wb, ext=True):
     LA.build_lb(sh[LB], r)
     LA.build_jgd(sh[JGD], r)
     LBb.build_xd(sh[XD], r)
+    LD.build_xs(sh[PXS], r)
     LC.build_gd(sh[GDD], r)
     LC.build_zd(sh[ZD], r)
     LC.build_qd(sh[QD], r)

@@ -109,7 +109,7 @@ def build_cb(ws, cd):
         g = lambda body: f'=IF(A{rr}="",0,{body})'
         hb = f'SUMIFS(hb_amt,hb_dept,{i},hb_ok,1,hb_mend,">"&成本lo,hb_mend,"<="&成本hi)'
         zpl = lambda item: f'SUMIFS(zd_plx,zd_cls,{CT["费用"]},zd_pli,{PLI[item]},zd_dept,{i},{per("zd_d", "成本lo", "成本hi")})'
-        x = lambda col_: f'SUMIFS({col_},xd_dept,{i},xd_blk,2,{pr})'
+        x = lambda col_: f'SUMIF(xd_cbd,{i},{col_})'          # xd_cbd = 事业部 of the rows in the period (−1 outside)
         mcell(ws, rr, 'B', g(x('xd_cost')))
         mcell(ws, rr, 'C', g(x('xd_djamt')))
         mcell(ws, rr, 'D', g(x('xd_amt')))
@@ -134,7 +134,7 @@ def build_cb(ws, cd):
     # product activity list on 查询底稿
     def cbrow(i, rr, c):
         a = c
-        x = lambda col_: f'SUMIFS({col_},xd_p,{i},xd_blk,2,{pr})'
+        x = lambda col_: f'SUMIF(xd_cbq,{i},{col_})'          # xd_cbq = 商品 of the rows in the period (−1 outside)
         return {'act': f'=IF(INDEX(sp_name,{i})="",0,IF(ABS({x("xd_amt")})+ABS({x("xd_cost")})+ABS({x("xd_djamt")})>=0.005,1,0))',
                 'cum': f'={"0" if i == 1 else a("cum").replace(str(rr), str(rr - 1))}+{a("act")}'}
     cd_table(cd, 'cbp', ['act', 'cum'], N_SP, cbrow)
@@ -145,7 +145,7 @@ def build_cb(ws, cd):
         p = f'$J{rr}'
         auto(ws, rr, 'A', f'=IF({p}=0,"",INDEX(sp_name,{p}))')
         g = lambda body: f'=IF({p}=0,"",{body})'
-        x = lambda col_: f'SUMIFS({col_},xd_p,{p},xd_blk,2,{pr})'
+        x = lambda col_: f'SUMIF(xd_cbq,{p},{col_})'
         mcell(ws, rr, 'B', g(x('xd_cost')))
         mcell(ws, rr, 'C', g(x('xd_djamt')))
         mcell(ws, rr, 'D', g(x('xd_amt')))
@@ -298,16 +298,16 @@ def build_zk(ws, cd):
             s_i = f'$L{rr}'
             k_i = f'$M{rr}'
             helper(ws, rr, 'L', f'=IF({t_}>{ends[-1]},0,1+COUNTIF({endv},"<"&{t_}))', '0')
-            helper(ws, rr, 'M', f'=IF({s_i}=0,0,{t_}-IF({s_i}=1,0,INDEX({endv},{s_i}-1)))', '0')
+            helper(ws, rr, 'M', f'=IF({s_i}=0,0,{t_}-IF({s_i}=1,0,INDEX({endv},MAX(1,{s_i}-1))))', '0')
             nm_b, nm_c, nm_d, nm_e = [], [], [], []
             for s in secs:
                 sec_label = labels[s][1]
                 if s == 1:
-                    ix = f'MATCH({k_i},zka_cs1,0)'
+                    ix = f'IFERROR(MATCH({k_i},zka_cs1,0),1)'
                     c_, d_ = f'INDEX(ac_name,{ix})', f'INDEX(ac_be,{ix})'
                     e_ = '""'
                 elif s in (2, 3, 4, 8, 9, 10, 11, 12, 16):
-                    ix = f'MATCH({k_i},zkp_cs{s},0)'
+                    ix = f'IFERROR(MATCH({k_i},zkp_cs{s},0),1)'
                     col = {2: 'wd_due', 3: 'wd_oe', 4: 'wd_te', 8: 'wd_le', 9: 'wd_dde', 10: 'wd_te', 11: 'wd_fe', 12: 'wd_w2e',
                            16: 'wd_oe'}[s]
                     neg = s in (10, 16)
@@ -322,13 +322,13 @@ def build_zk(ws, cd):
                     e_ = '""'
                 elif s in (5, 6):
                     col = 'zkb_ar' if s == 5 else 'zkb_inv'
-                    ix = f'MATCH({k_i},zkb_cs{s},0)'
+                    ix = f'IFERROR(MATCH({k_i},zkb_cs{s},0),1)'
                     rest = 'zk_T5-SUM(zkb_ar)' if s == 5 else 'zk_T6-SUM(zkb_inv)'
                     c_ = f'IF({k_i}>MAX(zkb_cs{s}),"{"其他（期初余额、付给商业的款、调整）" if s == 5 else "（尾差、负库存的差额）"}",INDEX(zkb_name,{ix}))'
                     d_ = f'IF({k_i}>MAX(zkb_cs{s}),{rest},INDEX({col},{ix}))'
                     e_ = '""'
                 elif s == 13:
-                    ix = f'MATCH({k_i},zkd_cs13,0)'
+                    ix = f'IFERROR(MATCH({k_i},zkd_cs13,0),1)'
                     c_ = f'INDEX(zkd_name,{ix})'
                     d_ = f'INDEX(zkd_amt,{ix})'
                     e_ = f'IF(ABS(INDEX(zkd_hold,{ix}))>0.005,"其中暂扣 "&TEXT(INDEX(zkd_hold,{ix}),"#,##0.00"),"")'
@@ -406,7 +406,8 @@ def build_home(ws):
     ws.sheet_properties.tabColor = TAB_NAVY
     title(ws, '=公司名&" 财务报表（"&期间&"）"', 'H')
     note(ws, '黄格子可以选：年份、月份（空＝最后一笔记录的月份），起始日期、截止日期（应收应付、查询、未回款用，空＝今年 1 月 1 日到最后一笔记录）。'
-             '这本用外部链接读录入本：两个文件放在同一个文件夹，打开时选“更新链接”。', 'H', height=40)
+             '这本用外部链接读录入本：两个文件放在同一个文件夹，打开时选“更新链接”；没更新时用上次保存时存下的录入本的数（不会变成 0）。',
+         'H', height=40)
     selector(ws, 'B4', 'A4', '年份', '0')
     selector(ws, 'D4', 'C4', '月份', '0')
     selector(ws, 'F4', 'E4', '起始日期', DATE)

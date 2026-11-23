@@ -125,6 +125,8 @@ def build_lb(ws, r):
         ('报_开账前', '=报_开账日-1', DATE),
         ('报_开账mi', f'={mi("报_开账日")}', '0'),
         ('报_最后日', f'=MAX(报_开账日,xd_d,gd_d,zd_d)', DATE),
+        ('报_xdk', '=MAX(xd_k)', '0'),          # last month (from 开账) with a 销售／期初应收 row: later months skip their sums
+        ('报_gdk', '=MAX(gd_k)', '0'),
         ('报_截止日', f'=IF(ISNUMBER({S("asof")}),INT({S("asof")}),报_最后日)', DATE),
         ('报_账期', f'=IF(ISNUMBER({S("days")}),{S("days")},30)', '0'),
         ('报_安全库存', f'=IF(ISNUMBER({S("safe")}),{S("safe")},0)', '0'),
@@ -142,8 +144,43 @@ def build_lb(ws, r):
         ('区间前', '=区间起-1', DATE),
         ('区间', '=TEXT(区间起,"yyyy-mm-dd")&" 至 "&TEXT(区间止,"yyyy-mm-dd")', None),
     ]
+    # drop-down lists for the selector cells: each list up to its last name; 对象 = 客户、商业、人员、往来单位 (no blanks, no repeats)
+    c0 = CI(NAMES['kh_name'].split('$')[1]) + 12
+    for g in ('kh', 'sy', 'ry', 'wl'):
+        nfirst = NAMES[f'{g}_first']
+        n = {'kh': N_KH, 'sy': N_SY, 'ry': N_RY, 'wl': N_WL}[g]
+        table(ws, f'{g}dv', ['cum'], n, lambda i, rr, c, g=g: {
+            'cum': f'=INDEX({g}_first,{i})' if i == 1 else f'={c("cum").replace(str(rr), str(rr - 1))}+INDEX({g}_first,{i})'}, c0=c0)
+        c0 += 2
+    lastpos = lambda nm_: f'=IFERROR(LOOKUP(2,1/({nm_}<>""),ROW({nm_})-{D0 - 1}),1)'
+    for g, lstname in (('ry', 'ry_name'), ('reg', 'reg_name'), ('kh', 'kh_name'), ('sy', 'sy_name'), ('dept', 'dept_name'),
+                       ('wl', 'wl_name'), ('acc', 'acc_name'), ('sp', 'sp_name')):
+        items.append((f'dvn_{g}', lastpos(lstname), '0'))
+    items.append(('dvn_n1', '=MAX(0,khdv_cum)', '0'))
+    items.append(('dvn_n2', '=dvn_n1+MAX(0,sydv_cum)', '0'))
+    items.append(('dvn_n3', '=dvn_n2+MAX(0,rydv_cum)', '0'))
+    items.append(('dvn_obj', '=dvn_n3+MAX(0,wldv_cum)', '0'))
+    def orow(i, rr, c):
+        m = lambda g, k: f'INDEX({g}_name,MATCH({k},{g}dv_cum,0))'
+        return {'v': (f'=IF({i}<=dvn_n1,{m("kh", i)},IF({i}<=dvn_n2,{m("sy", f"{i}-dvn_n1")},IF({i}<=dvn_n3,{m("ry", f"{i}-dvn_n2")},'
+                      f'IF({i}<=dvn_obj,{m("wl", f"{i}-dvn_n3")},""))))')}
+    table(ws, 'dvo', ['v'], N_PARTY, orow, text_keys=('v',), c0=c0)
     hidden_names(ws, items, 'A', 'B')
     widths(ws, {'A': 14, 'B': 14})
+    first_cell = lambda nm_: NAMES[nm_].split(':')[0]
+    for g, lstname in (('ry', 'ry_name'), ('reg', 'reg_name'), ('kh', 'kh_name'), ('sy', 'sy_name'), ('dept', 'dept_name'),
+                       ('wl', 'wl_name'), ('acc', 'acc_name'), ('sp', 'sp_name')):
+        nm(f'dvl_{g}', f'OFFSET({first_cell(lstname)},0,0,MAX(1,dvn_{g}),1)')
+    nm('dvl_obj', f'OFFSET({first_cell("dvo_v")},0,0,MAX(1,dvn_obj),1)')
+    # years and months for 首页
+    yc = CL(c0 + 2)
+    ws.cell(D0 - 1, c0 + 2, 'year')
+    ws.cell(D0 - 1, c0 + 3, 'month')
+    for k in range(12):
+        ws.cell(D0 + k, c0 + 2, 2024 + k)
+        ws.cell(D0 + k, c0 + 3, k + 1)
+    nm('dvl_year', f"'{ws.title}'!${yc}${D0}:${yc}${D0 + 11}")
+    nm('dvl_month', f"'{ws.title}'!${CL(c0 + 3)}${D0}:${CL(c0 + 3)}${D0 + 11}")
 
 
 def price_at(field, p, d):

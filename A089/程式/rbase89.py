@@ -12,10 +12,10 @@ HOME, PLS, CB, ND, ZK, YSH, YSM, WHK, YFH, YFM, KXS, GJX, QYX, YWC, YWG, JXC, GP
     '资金日记账', '资金汇总', '费用明细', '数据检查', '报表说明')
 VISIBLE = [HOME, PLS, CB, ND, ZK, YSH, YSM, WHK, YFH, YFM, KXS, GJX, QYX, YWC, YWG, JXC, GPF, FPH, HBH, BZJ, RWW, ZJR, ZJH, FYM,
            SJJ, SM]
-LB, XD, GDD, ZD, QD, JGD, GZD, HBD, TZD, FYD, PDD, RWD, FPD, LSD, KD, SD, WD, RD, MD, CD = (
+LB, XD, GDD, ZD, QD, JGD, GZD, HBD, TZD, FYD, PDD, RWD, FPD, LSD, KD, SD, WD, RD, MD, CD, PXS = (
     '列表', '销售底稿', '购进底稿', '资金底稿', '期初底稿', '价格底稿', '工资底稿', '红包底稿', '调整底稿', '费用底稿', '盘点底稿',
-    '任务底稿', '发票底稿', '历史底稿', '库存底稿', '商业底稿', '往来底稿', '人员底稿', '月度底稿', '查询底稿')
-HIDDEN = [LB, XD, GDD, ZD, QD, JGD, GZD, HBD, TZD, FYD, PDD, RWD, FPD, LSD, KD, SD, WD, RD, MD, CD]
+    '任务底稿', '发票底稿', '历史底稿', '库存底稿', '商业底稿', '往来底稿', '人员底稿', '月度底稿', '查询底稿', '排序底稿')
+HIDDEN = [LB, XD, PXS, GDD, ZD, QD, JGD, GZD, HBD, TZD, FYD, PDD, RWD, FPD, LSD, KD, SD, WD, RD, MD, CD]
 REPORT_SHEETS = VISIBLE + HIDDEN
 assert not set(REPORT_SHEETS) & set(ENTRY_SHEETS)
 
@@ -25,6 +25,9 @@ BIG = '9E+15'
 POFF = {1: 0, 2: N_KH, 3: N_KH + N_SY, 4: N_KH + N_SY + N_RY}
 N_PARTY = N_KH + N_SY + N_RY + N_WL
 NXD = N_QA + N_XS          # 销售底稿 rows: 期初应收 block first, then 销售
+FPKM = 100000             # 发票汇总 key = 商业 × FPKM ＋ 月序 (year×12＋month)
+SKEYM = 10 ** 10           # 销售底稿 pk = 往来底稿 row × SKEYM ＋ key (key = 日期×SKM＋行 < 1E10; 排序底稿 sorts by it); ≤ 15 digits
+assert N_PARTY * SKEYM < 10 ** 15
 
 NAMES = {}
 PRINT = {}
@@ -117,11 +120,33 @@ def rtitle(ws, formula, last_col, sub=None):
         note(ws, sub, last_col, height=34)
 
 
-def selector(ws, cell, label_cell, label, fmt=None, name=None, value=None):
+# drop-down lists of the yellow selector cells (names defined on 列表 by ledger89a.build_lb: the list up to its last name)
+SEL_LISTS = {'业务员': 'dvl_ry', '区域': 'dvl_reg', '客户': 'dvl_kh', '商业': 'dvl_sy', '事业部': 'dvl_dept', '厂家': 'dvl_wl',
+             '账户': 'dvl_acc', '商品': 'dvl_sp', '对象': 'dvl_obj', '年份': 'dvl_year', '月份': 'dvl_month'}
+
+
+def sel_dv(ws, cell, lst):
+    """a drop-down on a selector cell: lst = a list name (dvl_…) or 'a,b,c'; other text is let through with a warning"""
+    from openpyxl.worksheet.datavalidation import DataValidation
+    f1 = lst if lst.startswith('dvl_') else '"' + lst + '"'
+    d = DataValidation(type='list', formula1=f1, allow_blank=True)
+    d.showErrorMessage = True
+    d.errorStyle = 'warning'
+    d.errorTitle = '不在清单里'
+    d.error = '不在清单里（名字要跟录入本一样）；空着＝全部'
+    ws.add_data_validation(d)
+    d.add(cell)
+    return d
+
+
+def selector(ws, cell, label_cell, label, fmt=None, name=None, value=None, lst=None):
     plain(ws, int(label_cell[1:]), label_cell[0], label)
     c = inp(ws, int(cell[1:]), cell[0], value, fmt)
     if name:
         nm(name, f"'{ws.title}'!${cell[0]}${cell[1:]}")
+    lst = lst or SEL_LISTS.get(label)
+    if lst:
+        sel_dv(ws, cell, lst)
     return c
 
 
@@ -193,6 +218,14 @@ def key_chain(ws, r0, L, srcs, kcol):
         helper(ws, rr, kcol, f'=IF({mn}>={BIG},0,{mn})' if t == 1 else f'=IF({prev}=0,0,IF({mn}>={BIG},0,{mn}))', '0')
     for col_, _f in srcs:
         ws.column_dimensions[col_].hidden = True
+    ws.column_dimensions[kcol].hidden = True
+
+
+def small_keys(ws, r0, L, src, kcol, n_name):
+    """a list sorted by key without a chain: row t = the t-th smallest key > 0 of the key column `src` (0 after the end).
+    n_name = a hidden name holding COUNTIF(src, ">0"); the zeros come first in SMALL, so the t-th key is SMALL(src, zeros + t)."""
+    for t in range(1, L + 1):
+        helper(ws, r0 + t - 1, kcol, f'=IF({t}>{n_name},0,SMALL({src},ROWS({src})-{n_name}+{t}))', '0')
     ws.column_dimensions[kcol].hidden = True
 
 

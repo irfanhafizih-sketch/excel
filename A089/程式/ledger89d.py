@@ -1,5 +1,6 @@
 """库存底稿, 商业底稿, 往来底稿, 人员底稿, 月度底稿 (and the account balances) of the A089 report book."""
 from rbase89 import *
+import fparse89 as BK
 from ledger89a import price_at
 import plitems89 as PI
 
@@ -13,14 +14,16 @@ def build_kd(ws, r):
         k = (i - 1) % NM
         prev = lambda key: f'{KDC[key]}{rr - 1}'
         f = {'p': p, 'k': k, 'mi': f'=报_开账mi+{k}', 'mend': f'=EOMONTH(报_开账日,{k})'}
-        f['qo'] = f'=SUMIFS(qk_q,qk_p,{p},qk_ok,1)' if k == 0 else f'={prev("qc")}'
-        f['vo'] = f'=SUMIFS(qk_amt,qk_p,{p},qk_ok,1)' if k == 0 else f'={prev("vc")}'
-        f['qin'] = f'=SUMIFS(gd_q,gd_p,{p},gd_tr,1,gd_k,{k})'
-        f['vin'] = f'=SUMIFS(gd_amt,gd_p,{p},gd_tr,1,gd_k,{k})'
+        # only products that have any 期初库存／购进／销售 row, and only months up to the last 购进／销售 month, sum anything
+        act = f'INDEX(kb_act,{p})=1'
+        f['qo'] = f'=IF({act},SUMIFS(qk_q,qk_p,{p},qk_ok,1),0)' if k == 0 else f'={prev("qc")}'
+        f['vo'] = f'=IF({act},SUMIFS(qk_amt,qk_p,{p},qk_ok,1),0)' if k == 0 else f'={prev("vc")}'
+        f['qin'] = f'=IF(AND({act},{k}<=报_gdk),SUMIFS(gd_q,gd_p,{p},gd_tr,1,gd_k,{k}),0)'
+        f['vin'] = f'=IF(AND({act},{k}<=报_gdk),SUMIFS(gd_amt,gd_p,{p},gd_tr,1,gd_k,{k}),0)'
         back = f'{prev("avg")}' if k > 0 else '0'
         f['avg'] = (f'=IF({a("qo")}+{a("qin")}>0,({a("vo")}+{a("vin")})/({a("qo")}+{a("qin")}),IF({a("qin")}>0,{a("vin")}/{a("qin")},'
                     f'IF({back}>0,{back},{price_at("cost", str(p), a("mend"))})))')
-        f['qout'] = f'=SUMIFS(xd_oq,xd_p,{p},xd_k,{k})'
+        f['qout'] = f'=IF(AND({act},{k}<=报_xdk),SUMIFS(xd_oq,xd_p,{p},xd_k,{k}),0)'
         f['vout'] = f'={a("qout")}*{a("avg")}'
         f['qc'] = f'={a("qo")}+{a("qin")}-{a("qout")}'
         f['vc'] = f'={a("vo")}+{a("vin")}-{a("vout")}'
@@ -34,14 +37,15 @@ def build_kd(ws, r):
     def brow(i, rr, c):
         a = c
         f = {'p': i,
+             'act': (f'=IF(INDEX(sp_first,{i})=0,0,IF(COUNTIFS(gd_p,{i},gd_tr,1)+COUNTIF(xd_p,{i})+COUNTIFS(qk_p,{i},qk_ok,1)>0,1,0))'),
              'avg': f'=IF(AND(选k>=0,选k<{NM}),INDEX(kd_avg,({i}-1)*{NM}+选k+1),{price_at("cost", str(i), "月末日")})',
              'res': f'=IF(AND(选k>=0,选k<{NM}),INDEX(kd_vc,({i}-1)*{NM}+选k+1)-INDEX(kd_qc,({i}-1)*{NM}+选k+1)*{a("avg")},0)'}
         for b in range(1, N_SY + 1):
             bp = b * 1000 + i
-            f[f'q{b}'] = (f'=SUMIFS(qk_q,qk_bp,{bp})+SUMIFS(gd_q,gd_bp,{bp},gd_d,"<="&月末日)-SUMIFS(xd_q,xd_bp,{bp},xd_d,"<="&月末日)'
-                          f'+SUMIFS(xd_q,xd_tbp,{bp},xd_d,"<="&月末日)')
+            f[f'q{b}'] = (f'=IF(AND({a("act")}=1,INDEX(sy_first,{b})=1),SUMIFS(qk_q,qk_bp,{bp})+SUMIFS(gd_q,gd_bp,{bp},gd_d,"<="&月末日)'
+                          f'-SUMIFS(xd_q,xd_bp,{bp},xd_d,"<="&月末日)+SUMIFS(xd_q,xd_tbp,{bp},xd_d,"<="&月末日),0)')
         return f
-    bkeys = ['p', 'avg', 'res'] + [f'q{b}' for b in range(1, N_SY + 1)]
+    bkeys = ['p', 'avg', 'res'] + [f'q{b}' for b in range(1, N_SY + 1)] + ['act']
     table(ws, 'kb', bkeys, N_SP, brow, c0=c0)
 
 
@@ -54,9 +58,10 @@ def build_sd(ws, r):
         S = lambda key: f'INDEX(sy_{key},{b})'
         f = {'b': b, 'k': k, 'mi': f'=报_开账mi+{k}', 'mend': f'=EOMONTH(报_开账日,{k})',
              'bt': f'={S("type")}'}
+        on = f'AND(INDEX(sy_first,{b})=1,{k}<=报_xdk)'      # 商业 in the list, month up to the last 销售 month
         for n in ('b1', 'b2', 'b3', 'b4'):
-            f[n] = f'=SUMIFS(xd_{n},xd_biz,{b},xd_k,{k})'
-        f['np'] = f'=SUMIFS(xd_pf,xd_biz,{b},xd_k,{k})'
+            f[n] = f'=IF({on},SUMIFS(xd_{n},xd_biz,{b},xd_k,{k}),0)'
+        f['np'] = f'=IF({on},SUMIFS(xd_pf,xd_biz,{b},xd_k,{k}),0)'
         f['f1'] = f'={S("r1")}*{a("b1")}'
         f['f2'] = f'={S("r2")}*{a("b2")}'
         f['f3'] = f'=MIN(MAX(0,{a("b3")}),{S("t3")})*{S("r3a")}+MAX(0,MAX(0,{a("b3")})-{S("t3")})*{S("r3b")}'
@@ -72,8 +77,8 @@ def build_sd(ws, r):
         f['fee'] = f'=ROUND(IF({a("bill")}>0,{a("ytot")},{a("calc")}),2)'      # in cents: 利润表 by month and 应付 add up the same
         f['factor'] = f'=IF({a("calc")}>0,{a("fee")}/{a("calc")},0)'
         f['unal'] = f'=IF({a("calc")}>0,0,{a("fee")})'
-        f['burden'] = f'=SUMIFS(xd_burden,xd_biz,{b},xd_k,{k},xd_blk,2)'
-        f['sales'] = f'=SUMIFS(xd_amt,xd_biz,{b},xd_k,{k},xd_blk,2)'
+        f['burden'] = f'=IF({on},SUMIFS(xd_burden,xd_biz,{b},xd_k,{k},xd_blk,2),0)'
+        f['sales'] = f'=IF({on},SUMIFS(xd_amt,xd_biz,{b},xd_k,{k},xd_blk,2),0)'
         return f
     keys = (['b', 'k', 'mi', 'mend', 'bt', 'b1', 'b2', 'b3', 'b4', 'np', 'f1', 'f2', 'f3', 'f4', 'f6', 'calc', 'er3']
             + ['y' + n for n in FY_FEES] + ['bill', 'ytot', 'fee', 'factor', 'unal', 'burden', 'sales'])
@@ -82,16 +87,43 @@ def build_sd(ws, r):
 
 
 # ===================================================================================== 往来底稿
+class _Guard:
+    """wraps SUMIFS(…, crit_range, value, …) as IF(flag=1, SUMIFS(…), 0) for the (crit_range, value) pairs that have a flag"""
+    def __init__(self, flags):
+        self.flags = {k: v for k, v in flags.items() if v}
+        self.calls = 0
+
+    def expand(self, func, args):
+        if func != 'SUMIFS':
+            return None
+        for k in range(1, len(args) - 1, 2):
+            fl = self.flags.get((args[k].strip(), args[k + 1].strip()))
+            if fl:
+                return f'IF({fl}=1,SUMIFS({",".join(args)}),0)'
+        return None
+
+
+def XC(col, p):
+    """the 排序底稿 running total `col` at sorted position p (0 before the first row)"""
+    return f'IF({p}=0,0,INDEX(xs_{col},{p}))'
+
+
+def XD_(col, p1, p0):
+    """sum of 销售底稿 `col` over the sorted positions p0+1..p1 (one party's rows, optionally up to a day)"""
+    return f'({XC(col, p1)}-{XC(col, p0)})'
+
+
 def build_wd(ws, r):
-    def T(i, j, t, X):
+    # 销售底稿 sums of one party come from 排序底稿 (the party's rows are together there, by date): two looked-up positions each
+    def T(i, j, t, X, pX, ps0):
         """货款 balance of party row i (type t, index j) at day X (positive = they owe us)"""
         pur = f'-SUMIFS(gd_amt,gd_sup,{j},gd_bal,1,gd_d,"<="&{X})' if t == 4 else ''
-        return (f'ROUND({{t0}}+SUMIFS(xd_ar,xd_prow,{i},xd_blk,2,xd_d,"<="&{X}){pur}+SUMIFS(zd_tf,zd_prow,{i},zd_d,"<="&{X})'
+        return (f'ROUND({{t0}}+{XD_("ar2", pX, ps0)}{pur}+SUMIFS(zd_tf,zd_prow,{i},zd_d,"<="&{X})'
                 f'+SUMIFS(tz_t,tz_prow,{i},tz_d,"<="&{X}),2)')
 
-    def POOL(i, X):
+    def POOL(i, X, pX, ps0):
         return (f'ROUND(-SUMIFS(zd_tf,zd_prow,{i},zd_d,"<="&{X})+SUMIFS(tz_credit,tz_prow,{i},tz_d,"<="&{X})'
-                f'+SUMIFS(xd_arneg,xd_prow,{i},xd_d,"<="&{X}),2)')
+                f'+{XD_("arneg", pX, ps0)},2)')
 
     def row(i, rr, c):
         a = c
@@ -118,21 +150,34 @@ def build_wd(ws, r):
             f['dept'] = '=0'
             f['grp'] = f'=INDEX(wl_wtype,{j})'
         g = lambda body: f'=IF({a("first")}=0,0,{body})'
-        f['t0'] = g(f'ROUND(SUMIFS(xd_ar,xd_prow,{i},xd_blk,1)+SUMIFS(qy_t,qy_prow,{i}),2)')
+        # does this party have rows in the big tables at all (one COUNTIF each; the sums below only run where it does)
+        f['ax'] = g(f'IF(COUNTIF(xd_prow,{i})>0,1,0)')
+        f['az'] = g(f'IF(COUNTIFS(zd_prow,{i},zd_ok,1)>0,1,0)')       # 开账以前的 rows (statistics only) do not count
+        f['at'] = g(f'IF(COUNTIF(tz_prow,{i})>0,1,0)')
+        f['ag'] = g(f'IF(COUNTIF(gd_sup,{j})>0,1,0)') if t == 4 else '=0'
+        f['asp'] = g(f'IF(COUNTIF(xd_sp,{j})>0,1,0)') if t == 3 else '=0'
+        # positions in 排序底稿 (sorted by 往来底稿 row, then date): before this party, its last row, its last row up to a day
+        pos = lambda lookup: g(f'IF({a("ax")}=1,IFERROR(MATCH({lookup},xs_spk,1),0),0)')
+        f['ps0'] = pos(f'{i * SKEYM - 1}')
+        f['pe0'] = pos(f'{(i + 1) * SKEYM - 1}')
+        for key, X in (('pxe', '月末日'), ('pxq', '区间止'), ('pxq0', '区间前'), ('pxs', '月初前')):
+            f[key] = pos(f'{i * SKEYM + SKM - 1}+{X}*{SKM}')
+        ps0, pe0 = a('ps0'), a('pe0')
+        f['t0'] = g(f'ROUND({XD_("ar1", pe0, ps0)}+SUMIFS(qy_t,qy_prow,{i}),2)')
         t0 = a('t0')
-        for key, X in (('te', '月末日'), ('tq', '区间止'), ('tq0', '区间前')):
-            f[key] = g(T(i, j, t, X).replace('{t0}', t0))
-        for key, X in (('poole', '月末日'), ('pools', '月初前'), ('poolq', '区间止')):
-            f[key] = g(POOL(i, X))
+        for key, X, px in (('te', '月末日', 'pxe'), ('tq', '区间止', 'pxq'), ('tq0', '区间前', 'pxq0')):
+            f[key] = g(T(i, j, t, X, a(px), ps0).replace('{t0}', t0))
+        for key, X, px in (('poole', '月末日', 'pxe'), ('pools', '月初前', 'pxs'), ('poolq', '区间止', 'pxq')):
+            f[key] = g(POOL(i, X, a(px), ps0))
         # 本期 (区间) of the 货款: 应收增加 (销售), 购进, 收付款, 调整
-        f['qsale'] = g(f'ROUND(SUMIFS(xd_ar,xd_prow,{i},xd_blk,2,{per("xd_d", "区间前", "区间止")}),2)')
+        f['qsale'] = g(f'ROUND({XD_("ar2", a("pxq"), a("pxq0"))},2)')
         f['qpur'] = g(f'ROUND(SUMIFS(gd_amt,gd_sup,{j},gd_bal,1,{per("gd_d", "区间前", "区间止")}),2)') if t == 4 else '=0'
         f['qcash'] = g(f'ROUND(SUMIFS(zd_tf,zd_prow,{i},{per("zd_d", "区间前", "区间止")}),2)')
         f['qadj'] = g(f'ROUND(SUMIFS(tz_t,tz_prow,{i},{per("tz_d", "区间前", "区间止")}),2)')
-        f['qopen'] = g(f'ROUND(SUMIFS(xd_openq,xd_prow,{i}),2)')
-        f['qod'] = g(f'ROUND(SUMIFS(xd_odq,xd_prow,{i}),2)')
-        for key, lo, hi in (('a1', -1, 30), ('a2', 30, 90), ('a3', 90, 180), ('a4', 180, 100000)):
-            f[key] = g(f'ROUND(SUMIFS(xd_openq,xd_prow,{i},xd_age,">"&{lo},xd_age,"<="&{hi}),2)')
+        f['qopen'] = g(f'ROUND({XD_("oq", pe0, ps0)},2)')
+        f['qod'] = g(f'ROUND({XD_("od", pe0, ps0)},2)')
+        for key in AGE_BUCKETS:
+            f[key] = g(f'ROUND({XD_(key, pe0, ps0)},2)')
         # other balances at 月末 (and 区间 start/end for the 应付汇总)
         def bal(dim, X):
             if dim == 'f':
@@ -164,14 +209,51 @@ def build_wd(ws, r):
         f['ar_l'] = f'=IF(AND({a("first")}=1,{act},{t}<>4),1,0)' if t != 4 else f'=IF(AND({a("first")}=1,{act},{a("tq")}>0.005),1,0)'
         f['ap_l'] = (f'=IF(AND({a("first")}=1,OR({act},ABS({a("fq")})+ABS({a("fq0")})+ABS({a("w1q")})+ABS({a("w1q0")})+ABS({a("w2q")})'
                      f'+ABS({a("w2q0")})+ABS({a("hq")})+ABS({a("hq0")})>=0.005)),1,0)')
+        guard = _Guard({('xd_prow', str(i)): a('ax'), ('zd_prow', str(i)): a('az'), ('tz_prow', str(i)): a('at'),
+                        ('gd_sup', str(j)): a('ag') if t == 4 else None, ('xd_sp', str(j)): a('asp') if t == 3 else None})
+        for key, v in f.items():
+            if key not in ('ax', 'az', 'at', 'ag', 'asp') and isinstance(v, str) and 'SUMIFS(' in v:
+                f[key] = '=' + BK.rewrite_formula(v[1:], guard)
         return f
-    keys = (['pid', 't', 'j', 'name', 'first', 'dept', 'grp', 't0', 'te', 'tq', 'tq0', 'poole', 'pools', 'poolq',
+    keys = (['pid', 't', 'j', 'name', 'first', 'dept', 'grp', 'ax', 'az', 'at', 'ag', 'asp', 'ps0', 'pe0', 'pxe', 'pxq', 'pxq0', 'pxs',
+             't0', 'te', 'tq', 'tq0', 'poole', 'pools', 'poolq',
              'qsale', 'qpur', 'qcash', 'qadj', 'qopen', 'qod', 'a1', 'a2', 'a3', 'a4']
             + [f'{dim}{suf}' for dim in ('f', 'w1', 'w2', 'h', 'o', 'du', 'dd', 'l') for suf in ('e', 'q', 'q0')]
             + ['inv0', 'eqe', 'hold', 'ar_l', 'ap_l'])
     table(ws, 'wd', keys, N_PARTY, row, text_keys=('name',),
           title_text='往来底稿（隐藏）：每个对象（客户、商业、人员、往来单位）的货款（正＝欠我们）、先欠先还的钱、商业费用、高开提成、工资、'
                      '红包、其他往来、保证金、借款（e＝月末、q＝区间止、q0＝区间起前一天）')
+
+
+# ===================================================================================== 排序底稿
+AGE_BUCKETS = {'a1': (-1, 30), 'a2': (30, 90), 'a3': (90, 180), 'a4': (180, 100000)}      # 帐龄 (days) of what is still open
+
+
+def build_xs(ws, r):
+    """销售底稿 rows that have an 应收 party, sorted by (往来底稿 row, date, row) — xd_pk; xd_rk is each row's place here.
+    Running totals down the sorted rows: one party's sum (up to a day) = the total at its last row (up to that day) minus the
+    total just before the party, so 往来底稿 needs no conditional sum over 销售底稿 (it looks two positions up, by MATCH)."""
+    hidden_names(ws, [('报_xdz', '=COUNTIF(xd_pk,0)', '0'), ('报_xdn', f'={NXD}-报_xdz', '0')], 'A', 'B', row0=2)
+    def row(t, rr, c):
+        a = c
+        prev = lambda key: '0' if t == 1 else f'{XSC[key]}{rr - 1}'
+        src = a('src')
+        v = lambda col: f'IF({src}=0,0,INDEX(xd_{col},{src}))'
+        f = {'src': f'=IF({t}>报_xdn,0,IFERROR(MATCH({t},xd_rk,0),0))',
+             'spk': f'=IF({src}=0,{BIG},INDEX(xd_pk,{src}))',
+             'ar1': f'={prev("ar1")}+IF({src}=0,0,IF(INDEX(xd_blk,{src})=1,INDEX(xd_ar,{src}),0))',
+             'ar2': f'={prev("ar2")}+IF({src}=0,0,IF(INDEX(xd_blk,{src})=2,INDEX(xd_ar,{src}),0))',
+             'arneg': f'={prev("arneg")}+{v("arneg")}', 'arpos': f'={prev("arpos")}+{v("arpos")}',
+             'oq': f'={prev("oq")}+{v("openq")}', 'od': f'={prev("od")}+{v("odq")}'}
+        for key, (lo, hi) in AGE_BUCKETS.items():
+            f[key] = (f'={prev(key)}+IF({src}=0,0,IF(AND(INDEX(xd_age,{src})>{lo},INDEX(xd_age,{src})<={hi}),'
+                      f'INDEX(xd_openq,{src}),0))')
+        return f
+    keys = ['src', 'spk', 'ar1', 'ar2', 'arneg', 'arpos', 'oq', 'od'] + list(AGE_BUCKETS)
+    global XSC
+    XSC = {k: CL(j + 4) for j, k in enumerate(keys)}
+    table(ws, 'xs', keys, NXD, row, c0=4,
+          title_text='排序底稿（隐藏）：销售底稿有应收对象的行，按（往来底稿行、日期、行）排好；往下累计，往来底稿取两个位置相减')
 
 
 # ===================================================================================== 人员底稿 (业务员工资 of the selected month)

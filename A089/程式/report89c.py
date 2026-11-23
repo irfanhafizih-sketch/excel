@@ -47,17 +47,18 @@ def build_jxc(ws, cd):
     hidden_names(ws, [('jx_b', f"={idx(tr(chr(39) + JXC + chr(39) + '!$B$3'), 'sy_name')}", '0')], 'R', 'S')
     for c_ in 'RS':
         ws.column_dimensions[c_].hidden = True
+    # gd_jxk / xd_jxk / xd_jxt = 商品×10 ＋ 1 (到月初前) or 2 (这个月) of the rows the 商业 in B3 counts (购底稿、销售底稿)
     def q_at(p, d):
-        return (f'IF(jx_b>0,SUMIFS(qk_q,qk_bp,jx_b*1000+{p})+SUMIFS(gd_q,gd_bp,jx_b*1000+{p},gd_d,"<="&{d})'
-                f'-SUMIFS(xd_q,xd_bp,jx_b*1000+{p},xd_d,"<="&{d})+SUMIFS(xd_q,xd_tbp,jx_b*1000+{p},xd_d,"<="&{d}),'
-                f'SUMIFS(qk_q,qk_p,{p},qk_ok,1)+SUMIFS(gd_q,gd_p,{p},gd_tr,1,gd_d,"<="&{d})-SUMIFS(xd_oq,xd_p,{p},xd_d,"<="&{d}))')
-    inm = lambda col_: per(col_, '月初前', '月末日')
+        k1 = f'{p}*10+1'
+        return (f'IF(jx_b>0,SUMIFS(qk_q,qk_bp,jx_b*1000+{p})+SUMIF(gd_jxk,{k1},gd_q)-SUMIF(xd_jxk,{k1},xd_q)+SUMIF(xd_jxt,{k1},xd_q),'
+                f'SUMIFS(qk_q,qk_p,{p},qk_ok,1)+SUMIF(gd_jxk,{k1},gd_q)-SUMIF(xd_jxk,{k1},xd_oq))')
     def flows(p):
+        k2 = f'{p}*10+2'
         return {
-            'in': f'IF(jx_b>0,SUMIFS(gd_q,gd_bp,jx_b*1000+{p},{inm("gd_d")}),SUMIFS(gd_q,gd_p,{p},gd_tr,1,{inm("gd_d")}))',
-            'tin': f'IF(jx_b>0,SUMIFS(xd_q,xd_tbp,jx_b*1000+{p},{inm("xd_d")}),0)',
-            'out': f'IF(jx_b>0,SUMIFS(xd_oq,xd_bp,jx_b*1000+{p},{inm("xd_d")}),SUMIFS(xd_oq,xd_p,{p},{inm("xd_d")}))',
-            'tout': f'IF(jx_b>0,SUMIFS(xd_q,xd_bp,jx_b*1000+{p},xd_xt,{XT["调拨"]},{inm("xd_d")}),0)'}
+            'in': f'SUMIF(gd_jxk,{k2},gd_q)',
+            'tin': f'IF(jx_b>0,SUMIF(xd_jxt,{k2},xd_q),0)',
+            'out': f'SUMIF(xd_jxk,{k2},xd_oq)',
+            'tout': f'IF(jx_b>0,SUMIFS(xd_q,xd_jxk,{k2},xd_xt,{XT["调拨"]}),0)'}
     def frow(i, rr, c):
         a = c
         fl = flows(i)
@@ -174,12 +175,14 @@ def build_fph(ws, cd):
         b = (i - 1) // NW + 1
         j = (i - 1) % NW
         f = {'b': b, 'j': j, 'mi': f'=选mi-{NW - 1}+{j}'}
-        f['in'] = f'=SUMIFS(fj_amt,fj_biz,{b},fj_mi,{a("mi")},fj_ok,1)'
-        f['out'] = f'=SUMIFS(fx_amt,fx_biz,{b},fx_mi,{a("mi")},fx_ok,1)'
+        on = f'INDEX(sy_first,{b})=1'
+        key = f'{b * FPKM}+{a("mi")}'                  # fj_fpk, fx_fpk, xd_fpk, gd_fpk = 商业 × FPKM ＋ 月序 of the rows that count
+        f['in'] = f'=IF({on},SUMIF(fj_fpk,{key},fj_amt),0)'
+        f['out'] = f'=IF({on},SUMIF(fx_fpk,{key},fx_amt),0)'
         f['carry'] = '=0' if j == 0 else f'=MAX(0,{a("rem").replace(str(rr), str(rr - 1))})'
         f['rem'] = f'={a("carry")}+{a("in")}-{a("out")}'
-        f['sale'] = f'=SUMIFS(xd_amt,xd_biz,{b},xd_inv,1,xd_blk,2,xd_mi,{a("mi")})'
-        f['buy'] = f'=SUMIFS(gd_amt,gd_biz,{b},gd_st,1,gd_mi,{a("mi")})'
+        f['sale'] = f'=IF({on},SUMIF(xd_fpk,{key},xd_amt),0)'
+        f['buy'] = f'=IF({on},SUMIF(gd_fpk,{key},gd_amt),0)'
         return f
     cd_table(cd, 'fpm', ['b', 'j', 'mi', 'in', 'out', 'carry', 'rem', 'sale', 'buy'], N_SY * NW, frow)
     cols = [('B', '本月进项'), ('C', '本月销项'), ('D', '上月留抵'), ('E', '剩余税票'), ('F', '开票销售额'), ('G', '购进额')]
@@ -228,7 +231,7 @@ def build_hbh(ws, cd):
         a = c
         prow_ = POFF[1] + i
         f = {'acc': f'=IF(INDEX(kh_first,{i})=0,0,SUMIFS(hb_amt,hb_cus,{i},hb_ok,1,{per("hb_mend", lo, hi)}))',
-             'pay': f'=IF(INDEX(kh_first,{i})=0,0,-SUMIFS(zd_hf,zd_prow,{prow_},{per("zd_d", lo, hi)}))',
+             'pay': f'=IF(OR(INDEX(kh_first,{i})=0,INDEX(wd_az,{prow_})=0),0,-SUMIFS(zd_hf,zd_prow,{prow_},{per("zd_d", lo, hi)}))',
              'bal': f'=IF(INDEX(kh_first,{i})=0,0,INDEX(wd_he,{prow_}))'}
         f['f'] = f'=IF(ABS({a("acc")})+ABS({a("pay")})+ABS({a("bal")})>=0.005,1,0)'
         f['c'] = cum(a, 'c', i, rr, 'f')
@@ -273,11 +276,12 @@ def build_bzj(ws, cd):
     def frow(i, rr, c):
         a = c
         f = {}
+        on = f'INDEX(wd_first,{i})=1'
         for s, dim in (('u', 'du'), ('d', 'dd')):
-            f[f'{s}0'] = f'=SUMIFS(qy_{dim},qy_prow,{i})'
+            f[f'{s}0'] = f'=IF({on},SUMIFS(qy_{dim},qy_prow,{i}),0)'
             col = f'zd_{dim}f'
-            f[f'{s}in'] = f'=SUMIFS({col},zd_prow,{i},{col},">0",zd_d,"<="&月末日)'
-            f[f'{s}out'] = f'=-SUMIFS({col},zd_prow,{i},{col},"<0",zd_d,"<="&月末日)'
+            f[f'{s}in'] = f'=IF(AND({on},INDEX(wd_az,{i})=1),SUMIFS({col},zd_prow,{i},{col},">0",zd_d,"<="&月末日),0)'
+            f[f'{s}out'] = f'=IF(AND({on},INDEX(wd_az,{i})=1),-SUMIFS({col},zd_prow,{i},{col},"<0",zd_d,"<="&月末日),0)'
             f[f'{s}e'] = f'=INDEX(wd_{dim}e,{i})'
             f[f'{s}f'] = (f'=IF(AND(INDEX(wd_first,{i})=1,ABS({a(s + "0")})+ABS({a(s + "in")})+ABS({a(s + "out")})+ABS({a(s + "e")})>=0.005),1,0)')
             f[f'{s}c'] = cum(a, f'{s}c', i, rr, f'{s}f')
@@ -583,9 +587,12 @@ def build_sjj(ws, cd, home):
         i_ = f'MOD({k},1000000)'
         e = lambda body: f'=IF({k}=0,"",{body})'
         auto(ws, rr, 'A', e(f'CHOOSE({s_},{labels})'))
-        auto(ws, rr, 'B', e('CHOOSE({s},{v})'.format(s=s_, v=','.join(row(i_) for (_l, _n, _c, row, *_r) in srcs))), '0')
-        auto(ws, rr, 'C', e('CHOOSE({s},{v})'.format(s=s_, v=','.join(content(i_) for (_l, _n, _c, _r, content, *_m) in srcs))))
-        codev = 'CHOOSE({s},{v})'.format(s=s_, v=','.join(f'INDEX(pk{j}_c,{i_})' for j in range(1, len(srcs) + 1)))
+        # every CHOOSE branch stays inside its own table (MIN with the table size), so a branch that is not picked can never be an
+        # error, whatever the program does with the branches it does not pick
+        cl = lambda n_: f'MIN({i_},{n_})'
+        auto(ws, rr, 'B', e('CHOOSE({s},{v})'.format(s=s_, v=','.join(row_(cl(n_)) for (_l, n_, _c, row_, *_r) in srcs))), '0')
+        auto(ws, rr, 'C', e('CHOOSE({s},{v})'.format(s=s_, v=','.join(content_(cl(n_)) for (_l, n_, _c, _r, content_, *_m) in srcs))))
+        codev = 'CHOOSE({s},{v})'.format(s=s_, v=','.join(f'INDEX(pk{j}_c,{cl(srcs[j - 1][1])})' for j in range(1, len(srcs) + 1)))
         auto(ws, rr, 'D', e(f'INDEX(CHOOSE({s_},{",".join(f"msg{j}" for j in range(1, len(srcs) + 1))}),{codev}+1)&""'))
     from openpyxl.formatting.rule import FormulaRule
     r1 = r0 + L_SJ - 1

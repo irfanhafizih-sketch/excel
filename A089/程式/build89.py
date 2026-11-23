@@ -28,6 +28,7 @@ from rbase89 import REPORT_SHEETS, PRINT
 from layout89 import ENTRY_SHEETS, ENTRY_FILE, REPORT_FILE
 from inject import inject
 from shared import share
+from extlink89 import write_cache
 
 
 def calc_settings(wb):
@@ -142,6 +143,8 @@ def main(outdir, recalc, fill=None, fill_report=None, merged_path=None, shared=T
     wb.save(report_path)
     write_print_areas(report_path, PRINT)
     print('report injected:', inject(report_path, src, REPORT_SHEETS), flush=True)
+    # the link's cache: what Excel / WPS use for the 录入本 cells while the link is not updated (otherwise they are blank / #REF!)
+    print('link cache (cells read, cached values):', write_cache(report_path, entry_path, ENTRY_SHEETS), flush=True)
     if shared:
         share(report_path)
     sizes = {os.path.basename(p): round(os.path.getsize(p) / 1e6, 2) for p in (entry_path, report_path)}

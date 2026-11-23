@@ -1,5 +1,7 @@
 """应收汇总, 应收明细, 未回款, 应付汇总, 应付明细, 客户销售, 供应商进货, 区域销售, 业务员查询, 业务员工资 of the A089 report book."""
 from rbase89 import *
+import fparse89 as BK
+import ledger89d as LD
 from ledger89a import person_idx, obj_pid
 
 L_YS = 40 if SMALL else 500           # 应收汇总 rows
@@ -177,17 +179,16 @@ def build_whk(ws):
     selector(ws, 'F3', 'E3', '商业')
     S = lambda c_: f"'{WHK}'!${c_}$3"
     hidden_names(ws, [('wh_sp', f'={person_idx(tr(S("B")))}', '0'), ('wh_cus', f'={idx(tr(S("D")), "kh_name")}', '0'),
-                      ('wh_biz', f'={idx(tr(S("F")), "sy_name")}', '0')], 'R', 'S')
+                      ('wh_biz', f'={idx(tr(S("F")), "sy_name")}', '0'), ('wh_n', '=COUNTIF(xd_whk,">0")', '0')], 'R', 'S')
     for c_ in 'RS':
         ws.column_dimensions[c_].hidden = True
     heads_at(ws, 5, [('A', '日期'), ('B', '单据号'), ('C', '客户'), ('D', '业务员'), ('E', '商业'), ('F', '商品'), ('G', '数量'),
                      ('H', '单价'), ('I', '应收'), ('J', '已回款'), ('K', '未回款'), ('L', '天数'), ('M', '账期'), ('N', '超期'), ('O', '应收记谁')])
-    flt = f'{crit("xd_sp", "wh_sp")},{crit("xd_cus", "wh_cus")},{crit("xd_gbiz", "wh_biz")}'
     total(ws, 6, 'A', '合计')
-    total(ws, 6, 'K', f'=SUMIFS(xd_openq,xd_openq,">0.005",{flt})', MONEYF)
-    total(ws, 6, 'N', f'=SUMIFS(xd_odq,xd_odq,">0.005",{flt})', MONEYF)
+    total(ws, 6, 'K', '=SUMIFS(xd_openq,xd_whk,">0")', MONEYF)               # xd_whk: the open rows that pass the 黄格 (销售底稿)
+    total(ws, 6, 'N', '=SUMIFS(xd_odq,xd_whk,">0",xd_odq,">0.005")', MONEYF)
     r0 = 7
-    key_chain(ws, r0, L_WH, [('U', f'_xlfn.MINIFS(xd_key,xd_openq,">0.005",{flt},xd_key,">"&{{p}})')], 'V')
+    small_keys(ws, r0, L_WH, 'xd_whk', 'V', 'wh_n')
     for t in range(1, L_WH + 1):
         rr = r0 + t - 1
         k = f'$V{rr}'
@@ -250,8 +251,9 @@ def build_yfh(ws, cd):
         t = f'INDEX(wd_t,{i})'
         j = f'INDEX(wd_j,{i})'
         f = {}
+        guard = LD._Guard({('zd_prow', str(i)): f'INDEX(wd_az,{i})'})      # 资金台帐 sums only for parties that have rows there
         for s, (_lab, tt, _x, _y) in enumerate(YF_SECS, 1):
-            vals = yf_vals(s, i, j)
+            vals = [BK.rewrite_formula(v, guard) for v in yf_vals(s, i, j)]
             f[f'f{s}'] = (f'=IF(AND(INDEX(wd_first,{i})=1,{t}={tt}),IF(ABS({vals[0]})+ABS({vals[1]})+ABS({vals[2]})+ABS({vals[3]})'
                           f'+ABS({vals[4]})>=0.005,1,0),0)')
         for s in range(1, len(YF_SECS) + 1):
@@ -317,7 +319,7 @@ def build_yfm(ws, cd):
         p = (i - 1) // NM + 1
         k = (i - 1) % NM
         f = {'p': p, 'k': k, 'mend': f'=EOMONTH(报_开账日,{k})'}
-        f['amt'] = (f'=IF(INDEX(ry_first,{p})=0,0,ROUND(SUMIFS(xd_net,xd_sp,{p},xd_blk,2,xd_k,{k})+SUMIFS(xd_tc,xd_sp,{p},xd_k,{k}),2))')
+        f['amt'] = (f'=IF(OR(INDEX(ry_first,{p})=0,{k}>报_xdk),0,ROUND(SUMIFS(xd_net,xd_sp,{p},xd_blk,2,xd_k,{k})+SUMIFS(xd_tc,xd_sp,{p},xd_k,{k}),2))')
         f['sk'] = f'=IF(ABS({a("amt")})>=0.005,{a("mend")}*{SKM}+{OFFS["pm"]}+{i},0)'
         return f
     cd_table(cd, 'pm', ['p', 'k', 'mend', 'amt', 'sk'], N_RY * NM, pmrow)
@@ -417,11 +419,11 @@ def build_kxs(ws, cd):
     def month_val(m, cus):
         mi_ = f'(选年*12+{m})'
         return (f'IF({mi_}<报_开账mi,SUMIFS(lk_amt,lk_cus,{cus},lk_mi,{mi_},lk_ok,1,{lf}),'
-                f'SUMIFS(xd_amt,xd_cus,{cus},xd_blk,2,xd_mi,{mi_},{xf}))')
+                f'SUMIF(xd_kxk,{cus}*100+{m},xd_amt))')           # xd_kxk = 客户×100＋月 of the rows that pass the 黄格
     def frow(i, rr, c):
         a = c
         lo, hi = 'DATE(选年,1,0)', 'DATE(选年,12,31)'
-        y = (f'SUMIFS(xd_amt,xd_cus,{i},xd_blk,2,{per("xd_d", lo, hi)},{xf})'
+        y = (f'SUMIFS(xd_amt,xd_kxk,">{i * 100}",xd_kxk,"<{(i + 1) * 100}")'
              f'+SUMIFS(lk_amt,lk_cus,{i},lk_ok,1,lk_mi,">"&选年*12,lk_mi,"<="&选年*12+12,{lf})')
         return {'y': f'=IF(INDEX(kh_first,{i})=0,0,{y})', 'f': f'=IF(ABS({a("y")})>=0.005,1,0)', 'c': cum(a, 'c', i, rr, 'f')}
     cd_table(cd, 'kx', ['y', 'f', 'c'], N_KH, frow)
@@ -461,12 +463,13 @@ def build_gjx(ws, cd):
     title(ws, '=选年&"年 供应商进货月报"', 'P')
     note(ws, '① 每个厂家每个月的来货金额（购进＋厂家直发的进价；开账以前的购进也算）。② B 栏选一个厂家（空＝第一个），看每个商品每个月的来货。', 'P', height=28)
     lo, hi = 'DATE(选年,1,0)', 'DATE(选年,12,31)'
+    # gd_gjk / xd_gjx = 厂家×100＋月 (this year); gd_gjp / xd_gjq = 商品×100＋月 of the 厂家 chosen in ②
     def gval(sup, m):
-        mi_ = f'(选年*12+{m})'
-        return f'SUMIFS(gd_amt,gd_sup,{sup},gd_st,1,gd_mi,{mi_})+SUMIFS(xd_cost,xd_sup,{sup},xd_blk,2,xd_mi,{mi_})'
+        return f'SUMIF(gd_gjk,{sup}*100+{m},gd_amt)+SUMIF(xd_gjx,{sup}*100+{m},xd_cost)'
+    yr = lambda rng_, i: f'{rng_},">"&{i}*100,{rng_},"<"&({i}+1)*100'
     def frow(i, rr, c):
         a = c
-        y = f'SUMIFS(gd_amt,gd_sup,{i},gd_st,1,{per("gd_d", lo, hi)})+SUMIFS(xd_cost,xd_sup,{i},xd_blk,2,{per("xd_d", lo, hi)})'
+        y = f'SUMIFS(gd_amt,{yr("gd_gjk", i)})+SUMIFS(xd_cost,{yr("xd_gjx", i)})'
         return {'y': f'=IF(INDEX(wl_first,{i})=0,0,{y})', 'f': f'=IF(ABS({a("y")})>=0.005,1,0)', 'c': cum(a, 'c', i, rr, 'f')}
     cd_table(cd, 'gjl', ['y', 'f', 'c'], N_WL, frow)
     section(ws, 4, '① 每个厂家')
@@ -479,8 +482,7 @@ def build_gjx(ws, cd):
         ix = f'$Q{rr}'
         e = lambda body: f'=IF({ix}=0,"",{body})'
         auto(ws, rr, 'A', e(f'INDEX(wl_name,{ix})'))
-        auto(ws, rr, 'B', e(f'SUMIFS(gd_q,gd_sup,{ix},gd_st,1,{per("gd_d", lo, hi)})+SUMIFS(xd_q,xd_sup,{ix},xd_blk,2,{per("xd_d", lo, hi)})'),
-             QTYF)
+        auto(ws, rr, 'B', e(f'SUMIFS(gd_q,{yr("gd_gjk", ix)})+SUMIFS(xd_q,{yr("xd_gjx", ix)})'), QTYF)
         for m in range(1, 13):
             mcell(ws, rr, CL(2 + m), e(gval(ix, m)))
         mcell(ws, rr, 'O', e(f'SUM(C{rr}:N{rr})'))
@@ -499,8 +501,7 @@ def build_gjx(ws, cd):
         ws.column_dimensions[c_].hidden = True
     def prow_(i, rr, c):
         a = c
-        y = (f'SUMIFS(gd_amt,gd_sup,gj_sup,gd_p,{i},gd_st,1,{per("gd_d", lo, hi)})'
-             f'+SUMIFS(xd_cost,xd_sup,gj_sup,xd_p,{i},xd_blk,2,{per("xd_d", lo, hi)})')
+        y = f'SUMIFS(gd_amt,{yr("gd_gjp", i)})+SUMIFS(xd_cost,{yr("xd_gjq", i)})'
         return {'y': f'=IF(gj_sup=0,0,{y})', 'f': f'=IF(ABS({a("y")})>=0.005,1,0)', 'c': cum(a, 'c', i, rr, 'f')}
     cd_table(cd, 'gjp', ['y', 'f', 'c'], N_SP, prow_)
     auto(ws, s0 + 1, 'C', '=IF(gj_sup=0,"",INDEX(wl_name,gj_sup))')
@@ -512,12 +513,9 @@ def build_gjx(ws, cd):
         ix = f'$Q{rr}'
         e = lambda body: f'=IF({ix}=0,"",{body})'
         auto(ws, rr, 'A', e(f'INDEX(sp_name,{ix})'))
-        auto(ws, rr, 'B', e(f'SUMIFS(gd_q,gd_sup,gj_sup,gd_p,{ix},gd_st,1,{per("gd_d", lo, hi)})'
-                            f'+SUMIFS(xd_q,xd_sup,gj_sup,xd_p,{ix},xd_blk,2,{per("xd_d", lo, hi)})'), QTYF)
+        auto(ws, rr, 'B', e(f'SUMIFS(gd_q,{yr("gd_gjp", ix)})+SUMIFS(xd_q,{yr("xd_gjq", ix)})'), QTYF)
         for m in range(1, 13):
-            mi_ = f'(选年*12+{m})'
-            mcell(ws, rr, CL(2 + m), e(f'SUMIFS(gd_amt,gd_sup,gj_sup,gd_p,{ix},gd_st,1,gd_mi,{mi_})'
-                                      f'+SUMIFS(xd_cost,xd_sup,gj_sup,xd_p,{ix},xd_blk,2,xd_mi,{mi_})'))
+            mcell(ws, rr, CL(2 + m), e(f'SUMIF(gd_gjp,{ix}*100+{m},gd_amt)+SUMIF(xd_gjq,{ix}*100+{m},xd_cost)'))
         mcell(ws, rr, 'O', e(f'SUM(C{rr}:N{rr})'))
     ws.column_dimensions['Q'].hidden = True
     lined(ws, f'A{p0}:O{p0 + N_SP - 1}', f'$A{p0}<>""')
@@ -536,22 +534,21 @@ def build_qyx(ws, cd):
         selector(ws, f'{c_}3', f'{chr(ord(c_) - 1)}3', lab)
     S = lambda c_: f"'{QYX}'!${c_}$3"
     hidden_names(ws, [('qy_reg', f'={idx(tr(S("B")), "reg_name")}', '0'), ('qy_cus', f'={idx(tr(S("D")), "kh_name")}', '0'),
-                      ('qy_sp', f'={person_idx(tr(S("F")))}', '0'), ('qy_p', f'={idx(tr(S("H")), "sp_name")}', '0')], 'R', 'S')
+                      ('qy_sp', f'={person_idx(tr(S("F")))}', '0'), ('qy_p', f'={idx(tr(S("H")), "sp_name")}', '0'),
+                      ('qy3_n', '=COUNTIF(xd_qyk3,">0")', '0')], 'R', 'S')
     for c_ in 'RS':
         ws.column_dimensions[c_].hidden = True
-    base = f'xd_blk,2,{crit("xd_cus", "qy_cus")},{crit("xd_sp", "qy_sp")},{crit("xd_p", "qy_p")}'
-    lo, hi = 'DATE(选年,1,0)', 'DATE(选年,12,31)'
     def rrow(i, rr, c):
         a = c
         reg = i if i <= N_REG else 0
-        y = f'SUMIFS(xd_amt,xd_reg,{reg},{base},{per("xd_d", lo, hi)})'
+        y = f'SUMIFS(xd_amt,xd_qyk1,">{reg * 100}",xd_qyk1,"<{(reg + 1) * 100}")'     # xd_qyk1 = 区域×100＋月 (黄格 passed)
         ok = (f'AND(OR(qy_reg=0,qy_reg={reg}),{"INDEX(reg_first," + str(i) + ")=1" if i <= N_REG else "TRUE"})')
         return {'y': f'=IF({ok},{y},0)', 'f': f'=IF(ABS({a("y")})>=0.005,1,0)', 'c': cum(a, 'c', i, rr, 'f')}
     cd_table(cd, 'qyr', ['y', 'f', 'c'], N_REG + 1, rrow)
     def prow_(i, rr, c):
         a = c
-        y = f'SUMIFS(xd_amt,xd_p,{i},{base},{crit("xd_reg", "qy_reg")},{per("xd_d", lo, hi)})'
-        q = f'SUMIFS(xd_q,xd_p,{i},{base},{crit("xd_reg", "qy_reg")},{per("xd_d", lo, hi)})'
+        y = f'SUMIFS(xd_amt,xd_qyk2,">{i * 100}",xd_qyk2,"<{(i + 1) * 100}")'         # xd_qyk2 = 商品×100＋月
+        q = f'SUMIFS(xd_q,xd_qyk2,">{i * 100}",xd_qyk2,"<{(i + 1) * 100}")'
         return {'y': f'=IF(INDEX(sp_first,{i})=0,0,{y})', 'q': f'=IF(INDEX(sp_first,{i})=0,0,{q})',
                 'f': f'=IF(ABS({a("y")})+ABS({a("q")})>=0.005,1,0)', 'c': cum(a, 'c', i, rr, 'f')}
     cd_table(cd, 'qyp', ['y', 'q', 'f', 'c'], N_SP, prow_)
@@ -566,9 +563,9 @@ def build_qyx(ws, cd):
         e = lambda body: f'=IF({ix}=0,"",{body})'
         regv = f'IF({ix}>{N_REG},0,{ix})'
         auto(ws, rr, 'A', e(f'IF({ix}>{N_REG},"（没有区域）",INDEX(reg_name,{ix}))'))
-        auto(ws, rr, 'B', e(f'SUMIFS(xd_q,xd_reg,{regv},{base},{per("xd_d", lo, hi)})'), QTYF)
+        auto(ws, rr, 'B', e(f'SUMIFS(xd_q,xd_qyk1,">"&{regv}*100,xd_qyk1,"<"&({regv}+1)*100)'), QTYF)
         for m in range(1, 13):
-            mcell(ws, rr, CL(2 + m), e(f'SUMIFS(xd_amt,xd_reg,{regv},{base},xd_mi,选年*12+{m})'))
+            mcell(ws, rr, CL(2 + m), e(f'SUMIF(xd_qyk1,{regv}*100+{m},xd_amt)'))
         mcell(ws, rr, 'O', e(f'SUM(C{rr}:N{rr})'))
     r1 = r0 + nreg - 1
     lined(ws, f'A{r0}:O{r1}', f'$A{r0}<>""')
@@ -584,7 +581,7 @@ def build_qyx(ws, cd):
         auto(ws, rr, 'A', e(f'INDEX(sp_name,{ix})'))
         auto(ws, rr, 'B', e(f'INDEX(qyp_q,{ix})'), QTYF)
         for m in range(1, 13):
-            mcell(ws, rr, CL(2 + m), e(f'SUMIFS(xd_amt,xd_p,{ix},{base},{crit("xd_reg", "qy_reg")},xd_mi,选年*12+{m})'))
+            mcell(ws, rr, CL(2 + m), e(f'SUMIF(xd_qyk2,{ix}*100+{m},xd_amt)'))
         mcell(ws, rr, 'O', e(f'SUM(C{rr}:N{rr})'))
     p1 = p0 + N_SP - 1
     lined(ws, f'A{p0}:O{p1}', f'$A{p0}<>""')
@@ -593,8 +590,7 @@ def build_qyx(ws, cd):
     heads_at(ws, s3 + 1, [('A', '日期'), ('B', '客户'), ('C', '区域'), ('D', '业务员'), ('E', '商业'), ('F', '商品'), ('G', '数量'),
                           ('H', '单价'), ('I', '金额')])
     d0 = s3 + 2
-    flt = f'{base},{crit("xd_reg", "qy_reg")},xd_ok,1,{per("xd_d", "区间前", "区间止")}'
-    key_chain(ws, d0, L_QY, [('T', f'_xlfn.MINIFS(xd_key,{flt},xd_key,">"&{{p}})')], 'U')
+    small_keys(ws, d0, L_QY, 'xd_qyk3', 'U', 'qy3_n')
     for t in range(1, L_QY + 1):
         rr = d0 + t - 1
         k = f'$U{rr}'
@@ -627,7 +623,8 @@ def build_ywc(ws, cd):
     selector(ws, 'B3', 'A3', '业务员')
     b3 = f"'{YWC}'!$B$3"
     hidden_names(ws, [('yw_j', f'=IF({person_idx(tr(b3))}>0,{person_idx(tr(b3))},IFERROR(MATCH(1,rd_ck,0),0))', '0'),
-                      ('yw_name', '=IF(yw_j=0,"",INDEX(ry_name,yw_j))', None)], 'R', 'S')
+                      ('yw_name', '=IF(yw_j=0,"",INDEX(ry_name,yw_j))', None),
+                      ('yw3_n', '=COUNTIF(xd_ywk,">0")', '0')], 'R', 'S')
     for c_ in 'RS':
         ws.column_dimensions[c_].hidden = True
     heads_at(ws, 5, [('A', '月份'), ('B', '销售金额'), ('C', '底价金额'), ('D', '高开'), ('E', '业务员承担'), ('F', '高开净额'),
@@ -635,7 +632,7 @@ def build_ywc(ws, cd):
     for m in range(1, 13):
         rr = 5 + m
         mi_ = f'(选年*12+{m})'
-        x = lambda col_, extra='': f'SUMIFS({col_},xd_sp,yw_j,xd_blk,2,xd_mi,{mi_}{extra})'
+        x = lambda col_, extra='': f'SUMIFS({col_},xd_ywm,{mi_}{extra})'          # xd_ywm = 月序 of this 业务员's rows
         mend = f'DATE(选年,{m + 1},0)'
         plain(ws, rr, 'A', f'{m}月')
         g = lambda body: f'=IF(yw_j=0,"",{body})'
@@ -657,8 +654,7 @@ def build_ywc(ws, cd):
     heads_at(ws, 21, [('A', '日期'), ('B', '客户'), ('C', '商业'), ('D', '商品'), ('E', '数量'), ('F', '单价'), ('G', '金额'), ('H', '底价金额'),
                       ('I', '高开'), ('J', '承担'), ('K', '高开净额'), ('L', '结算'), ('M', '回款')])
     d0 = 22
-    flt = f'xd_sp,yw_j,xd_blk,2,xd_ok,1,{per("xd_d", "区间前", "区间止")}'
-    key_chain(ws, d0, L_YW, [('T', f'IF(yw_j=0,0,_xlfn.MINIFS(xd_key,{flt},xd_key,">"&{{p}}))')], 'U')
+    small_keys(ws, d0, L_YW, 'xd_ywk', 'U', 'yw3_n')
     for t in range(1, L_YW + 1):
         rr = d0 + t - 1
         k = f'$U{rr}'

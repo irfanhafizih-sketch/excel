@@ -723,7 +723,6 @@ class Model:
             if has and err == 0:
                 nump = isnum(g('price')) or isnum(g('amt'))
                 for cond, code in ((r['sp'] == 0 and not blk1, 1),
-                                   (not blk1 and not nump and r['xt'] not in free_t and r['gh'] > 0, 2),
                                    (not blk1 and not nump and r['xt'] not in free_t and r['gh'] == 0, 3),
                                    (r['rt'] == RT['业务员'] and (r['amt'] - r['djamt']) * (1 if r['q'] > 0 else (-1 if r['q'] < 0 else 0)) < -0.005, 4),
                                    (inv_t != '' and inv_t not in ('是', '否'), 5),

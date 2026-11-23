@@ -46,7 +46,7 @@ def raw(ref):
 def build_gd(ws, r):
     keys = ['date_r', 'doc', 'sup_t', 'prod_t', 'qty_r', 'price_r', 'amt_r', 'biz_t', 'region_t', 'terms', 'inv_t', 'note',
             'has', 'd', 'mi', 'k', 'pre', 'sup', 'p', 'biz', 'bt', 'q', 'cstd', 'price', 'amt', 'reg', 'tr', 'bp', 'bal', 'err',
-            'warn', 'st', 'sk']
+            'warn', 'st', 'sk', 'fpk', 'jxk', 'gjk', 'gjp']
     def row(i, rr, c):
         e = lambda k: r.e(GJ, GJc[k], R0 + i - 1)
         a = c
@@ -80,6 +80,13 @@ def build_gd(ws, r):
             (f'{a("pre")}=1', 1), (f'AND({a("region_t")}<>"",{idx(a("region_t"), "reg_name")}=0)', 2),
             (f'AND({a("p")}>0,INDEX(sp_sup,MAX(1,{a("p")}))>0,INDEX(sp_sup,MAX(1,{a("p")}))<>{a("sup")})', 3)]))
         f['sk'] = f'=IF({a("bal")}=1,{a("d")}*{SKM}+{OFFS["gd"]}+{i},0)'
+        f['fpk'] = f'=IF(AND({a("st")}=1,{a("biz")}>0),{a("biz")}*{FPKM}+{a("mi")},0)'      # 发票汇总: 商业 × month in one key
+        # 进销存 (商品×10 ＋ 1 = 到月初前 / 2 = 这个月) for the 商业 it shows, 供应商进货 ① (厂家×100＋月) and ② (商品×100＋月)
+        f['jxk'] = (f'=IF(AND({a("tr")}=1,OR(jx_b=0,{a("biz")}=jx_b),{a("d")}>0,{a("d")}<=月末日),'
+                    f'{a("p")}*10+IF({a("d")}<=月初前,1,2),0)')
+        ysel = f'AND({a("st")}=1,{a("mi")}>选年*12,{a("mi")}<=选年*12+12)'
+        f['gjk'] = f'=IF(AND({ysel},{a("sup")}>0),{a("sup")}*100+{a("mi")}-选年*12,0)'
+        f['gjp'] = f'=IF(AND({ysel},gj_sup>0,{a("sup")}=gj_sup),{a("p")}*100+{a("mi")}-选年*12,0)'
         return f
     text = ('doc', 'sup_t', 'prod_t', 'biz_t', 'region_t', 'terms', 'inv_t', 'note')
     table(ws, 'gd', keys, N_GJ, row, text_keys=text, fmts={'amt': '#,##0.00', 'date_r': 'yyyy-mm-dd'},
@@ -411,9 +418,10 @@ def build_fpd(ws, r):
             f['err'] = '=IF({h}=0,0,{x})'.format(h=a('has'), x=chain([
                 (f'{a("biz")}=0', 1), (f'{a("d")}=0', 2), (f'NOT(ISNUMBER({a("amt_r")}))', 3)]))
             f['ok'] = f'=IF(AND({a("has")}=1,{a("err")}=0),1,0)'
+            f['fpk'] = f'=IF({a("ok")}=1,{a("biz")}*{FPKM}+{a("mi")},0)'          # 发票汇总: 商业 × month in one key
             return f
         return row
-    keys = ['biz_t', 'date_r', 'party', 'no', 'amt_r', 'tax_r', 'has', 'd', 'mi', 'biz', 'amt', 'tax', 'err', 'ok']
+    keys = ['biz_t', 'date_r', 'party', 'no', 'amt_r', 'tax_r', 'has', 'd', 'mi', 'biz', 'amt', 'tax', 'err', 'ok', 'fpk']
     table(ws, 'fj', keys, N_JX, mk(JX, JXc), text_keys=('biz_t', 'party', 'no'), title_text='发票底稿（隐藏）：进项（左）、销项（右）')
     table(ws, 'fx', keys, N_XX, mk(XX, XXc), text_keys=('biz_t', 'party', 'no'), c0=len(keys) + 3)
 
