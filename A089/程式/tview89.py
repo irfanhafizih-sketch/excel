@@ -245,6 +245,8 @@ def compare_entry(m, src, C):
             safe = c(KC, Ck['safe'], er)
             exp = '负库存' if qc < 0 else ('低于安全库存' if (isnum(safe) and qc < safe) else '')
             C.eq(f'实时自动库存{Ck["remind"]}{er}提醒', c(KC, Ck['remind'], er), exp)
+    compare_entry_fifo(m, src, C)
+    compare_entry_more(m, src, C)
 
 
 def serial_or_none(v):
@@ -481,3 +483,327 @@ def compare_reports2(m, src, C):
 def _yf_on(w, s):
     """the 应付汇总 lists a party in section s when any of its numbers there is not 0 — the totals do not depend on it"""
     return True
+
+
+# ===================================================================================== 录入本: 已收／已付 (先欠先还 by row order),
+# 核销状态 defaults, 逾期天数 and the three dashboards — entry89's rules worked out again here from the book's own 应收额／欠款对象
+# (销售录入) and 应付／供应商键 (采购录入) helper values; check_entry_keys() compares those with the model
+def compare_entry_fifo(m, src, C):
+    from tmodel89 import serial
+    c = m.cell
+    low = lambda v: tr(v).lower()
+    raw = lambda v: '' if v is None else str(v).lower()            # a cell as a SUMIFS / MATCH range sees it (not trimmed)
+    nkey = lambda v: tr(v).replace('（', '(').replace('）', ')').lower()
+    opn = m.open
+    cut = serial(c(JC, JC_HV, JR0 + 2))
+    first = lambda d, k, v: d.setdefault(k, v)
+    cats, accs = {}, {}
+    for r in range(JR0, CAT1 + 1):
+        v = c(JC, CATc['name'], r)
+        if tr(v):
+            first(cats, raw(v), tr(c(JC, CATc['type'], r)))
+    for r in range(JR0, ACC1 + 1):
+        v = c(JC, ACCc['name'], r)
+        if tr(v):
+            first(accs, raw(v), N(c(JC, ACCc['open'], r)))
+
+    def reg(sh, col, r0, r1):
+        d = {}
+        for r in range(r0, r1 + 1):
+            v = c(sh, col, r)
+            if tr(v):
+                first(d, raw(v), r - r0 + 1)
+        return d
+    regs = {1: reg(KH, KHc['name'], KH_R0, KH1), 2: reg(SY, SYc['name'], SY_R0, SY1), 3: reg(RY, RYc['name'], RY_R0, RY1)}
+    # 资金录入: 收货款 by (the first list the 对象 is in, name); 付货款 by 供应商键; the rows for the dashboard
+    rec, spay, zrows = defaultdict(float), defaultdict(float), []
+    for r in range(ZJ_R0, ZJ1 + 1):
+        d = serial(c(ZJ, ZJc['date'], r))
+        a, inc, out = c(ZJ, ZJc['acct'], r), c(ZJ, ZJc['inc'], r), c(ZJ, ZJc['out'], r)
+        fi, fo = inc not in (None, ''), out not in (None, '')
+        ok = (isnum(d) and int(d) >= opn and tr(a) != '' and low(a) in accs and (fi or fo) and not (fi and fo)
+              and (not fi or isnum(inc)) and (not fo or isnum(out)))
+        if not ok:
+            continue
+        cat = c(ZJ, ZJc['cat'], r)
+        ctype = cats.get(low(cat), '') if tr(cat) else ''
+        peer = c(ZJ, ZJc['peer'], r)
+        pk = tr(peer) if (ctype == '内部转账' and tr(peer) and low(peer) in accs and low(peer) != low(a)) else ''
+        o = c(ZJ, ZJc['obj'], r)
+        ot = next((t for t in (1, 2, 3) if low(o) in regs[t]), 4) if tr(o) else 0
+        net = N(inc) - N(out)
+        if ctype == '收货款' and 1 <= ot <= 3:
+            rec[(ot, low(o))] += net
+        if ctype == '付货款':
+            spay[nkey(o)] += net
+        zrows.append((d, low(a), pk.lower(), N(inc), N(out)))
+    adj, rebate = defaultdict(float), defaultdict(float)
+    for r in range(TZ_R0, TZ1 + 1):
+        amt, d = c(TZ, TZc['amt'], r), serial(c(TZ, TZc['date'], r))
+        if not isnum(amt) or not isnum(d) or d < opn:
+            continue
+        t = raw(c(TZ, TZc['atype'], r))
+        if t in ('客户折让', '坏账核销'):
+            adj[raw(c(TZ, TZc['obj'], r))] += amt
+        elif t == '厂家返利':
+            rebate[nkey(c(TZ, TZc['obj'], r))] += amt
+    opening, qpre, qpay = defaultdict(float), defaultdict(float), defaultdict(float)
+    for r in range(QY_R0, QY1 + 1):
+        amt = c(QY, QYc['amt'], r)
+        if not isnum(amt):
+            continue
+        it, o = raw(c(QY, QYc['item'], r)), c(QY, QYc['obj'], r)
+        if it == '应收账款':
+            opening[raw(o)] += amt
+        elif it == '预付货款':
+            qpre[nkey(o)] += amt
+        elif it == '应付货款':
+            qpay[nkey(o)] += amt
+    # ---------------------------------------------------------------- 销售录入
+    # the book's 应收额 and 欠款对象 against the model (rows both count; the party a registered name)
+    for i in range(N_XS):
+        r = XS_R0 + i
+        x = m.xd[N_QY + i]
+        pk = tr(c(XS, XSH['pkey'], r))
+        if not (N(c(XS, XSH['ok'], r)) and x['ok'] and x['pid'] > 0 and pk):
+            continue
+        C.eq(f'销售录入{XSH["ar"]}{r}应收额', c(XS, XSH['ar'], r), x['ar'])
+        t, j = divmod(x['pid'], PIDM)
+        if t in (1, 2, 3) and pk[2:].lower() in regs[int(pk[0])]:
+            lst = {1: m.kh, 2: m.sy, 3: m.ry}[t]
+            C.eq(f'销售录入{XSH["pkey"]}{r}欠款对象', pk.lower(), f'{t}|{lst[j - 1]["name"]}'.lower())
+    xrows, ret, nneg = [], defaultdict(float), 0
+    for r in range(XS_R0, XS1 + 1):
+        ok, ar, pk = N(c(XS, XSH['ok'], r)), N(c(XS, XSH['ar'], r)), tr(c(XS, XSH['pkey'], r))
+        xrows.append((r, ok, ar, pk))
+        if ar < 0:
+            nneg += 1
+            if nneg <= N_RET:                       # the short 退货 list holds the first N_RET
+                ret[pk.lower()] += -ar
+    cum = defaultdict(float)
+    sh_ = {}
+    for r, ok, ar, pk in xrows:
+        paid = 0.0
+        if pk:
+            who, name = int(pk[0]), pk[2:].lower()
+            pool = adj[name] + ret[pk.lower()] - opening[name]
+            if name in regs.get(who, {}):
+                pool += rec[(who, name)]
+            pool = rnd(pool)
+            cum[pk.lower()] += max(0, ar)
+            if ar > 0:
+                paid = min(ar, max(0, pool - (cum[pk.lower()] - ar)))
+        got = c(XS, XSH['paid'], r)
+        if pk or N(got):
+            C.eq(f'销售录入{XSH["paid"]}{r}已收', got, paid)
+        st = c(XS, XSc['st'], r)
+        if m.typed(XS, XSc['st'], r) is None and (ok or tr(st)):
+            exp = ('' if not ok or ar == 0 else '退货' if ar < 0 else '已付清' if paid >= ar - 0.005 else '部分清' if paid > 0.005
+                   else '未付清')
+            C.eq(f'销售录入{XSc["st"]}{r}核销状态', st, exp)
+        s_ = tr(st)
+        shown = 0 if (not ok or ar <= 0) else (ar if s_ == '已付清' else 0 if s_ == '未付清' else paid)
+        sh_[r] = shown
+        if ok or N(c(XS, XSH['shown'], r)):
+            C.eq(f'销售录入{XSH["shown"]}{r}已收（按核销状态）', c(XS, XSH['shown'], r), shown)
+        od = c(XS, XSc['od'], r)
+        if ok or tr(od):
+            d = serial(c(XS, XSc['date'], r))
+            due = int(d) + N(c(XS, XSc['days'], r)) if isnum(d) else 0
+            exp = '' if (not ok or ar <= 0 or shown >= ar - 0.005 or cut - due <= 0) else cut - due
+            C.eq(f'销售录入{XSc["od"]}{r}逾期天数', od, exp)
+    # dashboard (rows 3 and 7: 总金额 E, 已付 H, 未付 L)
+    unit, d1, d2 = c(XS, 'E', 5), serial(c(XS, 'I', 5)), serial(c(XS, 'L', 5))
+    lo, hi = (int(d1) if isnum(d1) else 0), (int(d2) if isnum(d2) else 3E5)
+    tot = sum(ar for _, _, ar, _ in xrows if ar > 0)
+    pd_ = sum(sh_.values())
+    ft = fp = 0.0
+    for r, ok, ar, pk in xrows:
+        if ar <= 0:
+            continue
+        d = serial(c(XS, XSc['date'], r))
+        if not (isnum(d) and lo <= d <= hi):
+            continue
+        n_ = 0
+        if not tr(unit):
+            n_ = 1
+        else:
+            n_ += raw(c(XS, XSc['cus'], r)) == low(unit)
+            n_ += raw(c(XS, XSH['pname'], r)) == low(unit) and N(c(XS, XSH['who'], r)) != 1
+        ft += n_ * ar
+        fp += n_ * sh_[r]
+    for a_, v in (('E3', tot), ('H3', pd_), ('L3', tot - pd_), ('E7', ft), ('H7', fp), ('L7', ft - fp)):
+        C.eq(f'销售录入{a_}看板', c(XS, a_[0], int(a_[1:])), v)
+    # ---------------------------------------------------------------- 采购录入
+    grows = []
+    for r in range(GJ_R0, GJ1 + 1):
+        grows.append((r, N(c(GJ, GJH['ok'], r)), N(c(GJ, GJH['net'], r)), tr(c(GJ, GJH['skey'], r)).lower(), N(c(GJ, GJH['grp'], r))))
+    neg = defaultdict(float)
+    for r, ok, net, sk, g in grows:
+        if sk and net < 0:
+            neg[sk] += -net
+    cumg, paidg = defaultdict(float), {}
+    for r, ok, net, sk, g in grows:
+        p = 0.0
+        if ok:
+            pool = rnd(-spay[sk] + qpre[sk] - qpay[sk] + rebate[sk] + neg[sk])
+            cumg[sk] += max(0, net)
+            if net > 0:
+                p = min(net, max(0, pool - (cumg[sk] - net)))
+        paidg[r] = p
+        got = c(GJ, GJH['paid'], r)
+        if ok or N(got):
+            C.eq(f'采购录入{GJH["paid"]}{r}已付', got, p)
+    gnet, gpaid = defaultdict(float), defaultdict(float)
+    for r, ok, net, sk, g in grows:
+        if ok:
+            gnet[g] += net
+            gpaid[g] += paidg[r]
+    shg = {}
+    for r, ok, net, sk, g in grows:
+        st = c(GJ, GJc['st'], r)
+        if m.typed(GJ, GJc['st'], r) is None and (ok or tr(st)):
+            if not ok or g != r:
+                exp = ''
+            else:
+                gn, gp = gnet[r], gpaid[r]
+                exp = ('退货' if gn < 0 else '' if gn == 0 else '已付清' if gp >= gn - 0.005 else '部分清' if gp > 0.005 else '未付清')
+            C.eq(f'采购录入{GJc["st"]}{r}核销状态', st, exp)
+        gst = tr(c(GJ, GJc['st'], int(g))) if (ok and g) else ''
+        shown = 0 if (not ok or net <= 0) else (net if gst == '已付清' else 0 if gst == '未付清' else paidg[r])
+        shg[r] = shown
+        if ok or N(c(GJ, GJH['shown'], r)):
+            C.eq(f'采购录入{GJH["shown"]}{r}已付（按核销状态）', c(GJ, GJH['shown'], r), shown)
+    unit, d1, d2 = c(GJ, 'E', 5), serial(c(GJ, 'H', 5)), serial(c(GJ, 'K', 5))
+    lo, hi = (int(d1) if isnum(d1) else 0), (int(d2) if isnum(d2) else 3E5)
+    tot = sum(net for _, _, net, _, _ in grows if net > 0)
+    pd_ = sum(shg.values())
+    ft = fp = 0.0
+    for r, ok, net, sk, g in grows:
+        d = serial(c(GJ, GJc['date'], r))
+        if not (isnum(d) and lo <= d <= hi) or not sk or (tr(unit) and sk != nkey(unit)):
+            continue
+        ft += net if net > 0 else 0
+        fp += shg[r]
+    for a_, v in (('D3', tot), ('E3', pd_), ('G3', tot - pd_), ('D7', ft), ('E7', fp), ('G7', ft - fp)):
+        C.eq(f'采购录入{a_}看板', c(GJ, a_[0], int(a_[1:])), v)
+    # ---------------------------------------------------------------- 资金录入 dashboard (one row per account)
+    D = ZJ_DASH
+    st_, en_ = serial(c(ZJ, D['start'][0], int(D['start'][1:]))), serial(c(ZJ, D['end'][0], int(D['end'][1:])))
+    s0 = int(st_) if isnum(st_) else opn
+    e0 = int(en_) if isnum(en_) else int(cut)
+    tg = th = tj = 0.0
+    for rr in range(D['acc0'], D['acc1'] + 1):
+        a = tr(c(ZJ, 'F', rr))
+        if not a or a.startswith('其余'):
+            continue
+        al = a.lower()
+        g = sum(i_ for d, k, p, i_, o_ in zrows if k == al and s0 <= d <= e0) + sum(o_ for d, k, p, i_, o_ in zrows if p == al and s0 <= d <= e0)
+        h = sum(o_ for d, k, p, i_, o_ in zrows if k == al and s0 <= d <= e0) + sum(i_ for d, k, p, i_, o_ in zrows if p == al and s0 <= d <= e0)
+        j = (accs.get(al, 0) + sum(i_ - o_ for d, k, p, i_, o_ in zrows if k == al and d <= e0)
+             + sum(o_ - i_ for d, k, p, i_, o_ in zrows if p == al and d <= e0))
+        for col_, v in (('G', g), ('H', h), ('I', g - h), ('J', j)):
+            C.eq(f'资金录入{col_}{rr}看板（{a}）', c(ZJ, col_, rr), v)
+        tg, th, tj = tg + g, th + h, tj + j
+    if not any(tr(c(ZJ, 'F', rr)).startswith('其余') for rr in range(D['acc0'], D['acc1'] + 1)):
+        for ref, v in ((D['inc'], tg), (D['out'], th), (D['bal'], tj)):
+            C.eq(f'资金录入{ref}看板合计', c(ZJ, ref[0], int(ref[1:])), v)
+
+
+# ===================================================================================== 录入本: the other defaults (客户登记 帐期,
+# 直营红包 数量／金额, 后勤工资 carried columns and 实发, 任务登记 已完成／进度), worked out again from the cells they read
+def compare_entry_more(m, src, C):
+    from tmodel89 import serial
+    c = m.cell
+    low = lambda v: tr(v).lower()
+    raw = lambda v: '' if v is None else str(v).lower()
+    # 客户登记 帐期 = the 结算方式's 默认帐期
+    js = {}
+    for r in range(JS_R0, JS1 + 1):
+        v = c(KH, JSc['name'], r)
+        if tr(v):
+            js.setdefault(raw(v), c(KH, JSc['days'], r))
+    for r in range(KH_R0, KH1 + 1):
+        s = c(KH, KHc['settle'], r)
+        if not tr(s) or m.typed(KH, KHc['days'], r) is not None:
+            continue
+        d = js.get(low(s), '')
+        C.eq(f'客户登记{KHc["days"]}{r}默认帐期', c(KH, KHc['days'], r), d if isnum(d) else ('' if d in (None, '') else d))
+    xs = []
+    for r in range(XS_R0, XS1 + 1):
+        d = serial(c(XS, XSc['date'], r))
+        if d is None:
+            continue
+        xs.append(dict(d=d, cus=raw(c(XS, XSc['cus'], r)), prod=raw(c(XS, XSc['prod'], r)), sp=raw(c(XS, XSc['sp'], r)),
+                       biz=raw(c(XS, XSc['biz'], r)), qty=c(XS, XSc['qty'], r), amt=c(XS, XSc['amt'], r), djamt=c(XS, XSc['djamt'], r)))
+    gj = []
+    for r in range(GJ_R0, GJ1 + 1):
+        d = serial(c(GJ, GJc['date'], r))
+        if d is None:
+            continue
+        gj.append(dict(d=d, sup=raw(c(GJ, GJc['sup'], r)), prod=raw(c(GJ, GJc['prod'], r)), biz=raw(c(GJ, GJc['biz'], r)),
+                       qty=c(GJ, GJc['qty'], r), amt=c(GJ, GJc['amt'], r), disc=c(GJ, GJc['disc'], r)))
+    nsum = lambda rows, k, cond: sum(x[k] for x in rows if isnum(x[k]) and cond(x))
+    # 直营红包: 数量 = that customer's 销售数量 in that month (商品 blank = any), 金额 = 数量 × 单价
+    for r in range(HB_R0, HB1 + 1):
+        cus, lo, hi = c(HB, HBc['cus'], r), serial(c(HB, HBH['lo'], r)), serial(c(HB, HBH['hi'], r))
+        q = c(HB, HBc['qty'], r)
+        if m.typed(HB, HBc['qty'], r) is None and (tr(cus) or tr(q)):
+            if not tr(cus) or not lo:
+                exp = ''
+            else:
+                p = low(c(HB, HBc['prod'], r))
+                exp = nsum(xs, 'qty', lambda x: x['cus'] == low(cus) and (x['prod'] == p if p else x['prod'] != '')
+                           and lo <= x['d'] <= hi)
+            C.eq(f'直营红包{HBc["qty"]}{r}默认数量', q, exp)
+        u = c(HB, HBc['unit'], r)
+        if m.typed(HB, HBc['amt'], r) is None and (isnum(q) or tr(c(HB, HBc['amt'], r))):
+            C.eq(f'直营红包{HBc["amt"]}{r}金额', c(HB, HBc['amt'], r), rnd(q * u) if (isnum(q) and isnum(u)) else '')
+    # 后勤工资: the carried columns = the same person's last row above; 实发 = 基本＋工龄＋奖金＋出差－个人社保－其他扣款
+    last = {}
+    for r in range(GZ_R0, GZ1 + 1):
+        nm = low(c(GZ, GZc['name'], r))
+        if nm:
+            pr = last.get(nm)
+            for k in GZ_CARRY:
+                if m.typed(GZ, GZc[k], r) is None:
+                    if pr is None:
+                        exp = ''
+                    else:
+                        v = c(GZ, GZc[k], pr)
+                        exp = tr(v) if k == 'post' else ('' if v in (None, '') else v)
+                    C.eq(f'后勤工资{GZc[k]}{r}接上一行', c(GZ, GZc[k], r), exp)
+            g = lambda k: N(c(GZ, GZc[k], r))
+            C.eq(f'后勤工资{GZc["pay"]}{r}实发', c(GZ, GZc['pay'], r),
+                 g('base') + g('sen') + g('bonus') + g('travel') - g('ins1') - g('ins2') - g('ins3') - g('ins4') - g('oded'))
+            last[nm] = r
+    # 任务登记: 已完成 (left: his 底价结算 in that month; right: by 指标, 对象 = 客户／业务员／商业 or 供应商／商业) and 进度
+    for r in range(RW_R0, RW1 + 1):
+        sp, lo, hi = c(RW, RWLc['sp'], r), serial(c(RW, RWH['llo'], r)), serial(c(RW, RWH['lhi'], r))
+        dn = c(RW, RWLc['done'], r)
+        if m.typed(RW, RWLc['done'], r) is None and (tr(sp) or tr(dn)):
+            exp = '' if (not tr(sp) or not lo) else nsum(xs, 'djamt', lambda x: x['sp'] == low(sp) and lo <= x['d'] <= hi)
+            C.eq(f'任务登记{RWLc["done"]}{r}已完成', dn, exp)
+        t = c(RW, RWLc['target'], r)
+        if isnum(dn) or tr(c(RW, RWLc['rate'], r)):
+            C.eq(f'任务登记{RWLc["rate"]}{r}进度', c(RW, RWLc['rate'], r), dn / t if (isnum(dn) and N(t) != 0) else '')
+        obj, lo, hi, mt = c(RW, RWRc['obj'], r), serial(c(RW, RWH['rlo'], r)), serial(c(RW, RWH['rhi'], r)), N(c(RW, RWH['rmt'], r))
+        dn = c(RW, RWRc['done'], r)
+        if m.typed(RW, RWRc['done'], r) is None and (tr(obj) or tr(dn)):
+            if not tr(obj) or not lo or mt == 0 or mt > 4:
+                exp = ''
+            else:
+                o, p = low(obj), low(c(RW, RWRc['prod'], r))
+                pok = lambda x: (x['prod'] != '') if (p in ('', '所有产品')) else x['prod'] == p
+                inr = lambda x: lo <= x['d'] <= hi
+                if mt in (1, 2):
+                    k = 'amt' if mt == 1 else 'qty'
+                    exp = sum(nsum(xs, k, lambda x, f=f: x[f] == o and pok(x) and inr(x)) for f in ('cus', 'sp', 'biz'))
+                else:
+                    tot = lambda k: sum(nsum(gj, k, lambda x, f=f: x[f] == o and pok(x) and inr(x)) for f in ('sup', 'biz'))
+                    exp = tot('amt') - tot('disc') if mt == 3 else tot('qty')
+                exp = N(c(RW, RWRc['pre'], r)) + exp
+            C.eq(f'任务登记{RWRc["done"]}{r}已完成', dn, exp)
+        t = c(RW, RWRc['target'], r)
+        if isnum(dn) or tr(c(RW, RWRc['rate'], r)):
+            C.eq(f'任务登记{RWRc["rate"]}{r}进度', c(RW, RWRc['rate'], r), dn / t if (isnum(dn) and N(t) != 0) else '')

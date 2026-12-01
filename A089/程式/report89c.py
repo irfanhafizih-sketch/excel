@@ -333,8 +333,12 @@ def build_sjj(ws, cd, home):
         auto(ws, rr, 'D', e(f'INDEX(CHOOSE({s_},{",".join(f"msg_{j}" for j in range(1, len(srcs) + 1))}),{codev}+1)&""'))
     from openpyxl.formatting.rule import FormulaRule
     r1 = r0 + L_SJ - 1
-    ws.conditional_formatting.add(f'D{r0}:D{r1}', FormulaRule(formula=[f'LEFT($D{r0},2)="注意"'], font=Font(color='FFC55A11')))
-    ws.conditional_formatting.add(f'D{r0}:D{r1}', FormulaRule(formula=[f'AND($D{r0}<>"",LEFT($D{r0},2)<>"注意")'], font=Font(color='FFC00000')))
+    from openpyxl.styles import Border as _B, Side as _S
+    _s = _S(style='thin', color='FFBFBFBF')
+    _bd = _B(left=_s, right=_s, top=_s, bottom=_s)     # LibreOffice applies only the first matching rule: carry the grid too
+    ws.conditional_formatting.add(f'D{r0}:D{r1}', FormulaRule(formula=[f'LEFT($D{r0},2)="注意"'], font=Font(color='FFC55A11'), border=_bd))
+    ws.conditional_formatting.add(f'D{r0}:D{r1}', FormulaRule(formula=[f'AND($D{r0}<>"",LEFT($D{r0},2)<>"注意")'], font=Font(color='FFC00000'),
+                                                              border=_bd))
     lined(ws, f'A{r0}:D{r1}', f'$A{r0}<>""')
     widths(ws, {'A': 18, 'B': 7, 'C': 40, 'D': 70})
     ws.freeze_panes = 'A5'

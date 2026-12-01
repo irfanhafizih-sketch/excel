@@ -119,7 +119,8 @@ def build_cb(ws, cd):
     total(ws, p_tot, 'H', f'=D{p_tot}-B{p_tot}-E{p_tot}-F{p_tot}-G{p_tot}', MONEYF)
     total(ws, p_tot, 'I', f'=IF(D{p_tot}=0,"",H{p_tot}/D{p_tot})', PCTF)
     p_un = p_tot + 1
-    plain(ws, p_un, 'A', '未分（客户折让、返点配送类费用、没分出去的商业费用、调整）')
+    plain(ws, p_un, 'A', '未分（客户折让、返点配送类费用、没分出去的商业费用、调整）', wrap=True)
+    ws.row_dimensions[p_un].height = 30
     def cbrow(i, rr, c):
         a = c
         x = lambda col_: f'SUMIF(xd_cbq,{i},{col_})'          # xd_cbq = 商品 of the rows in the period (−1 outside)
@@ -324,7 +325,7 @@ def build_zk(ws, cd):
             ws.column_dimensions[c_].hidden = True
         lined(ws, f'A{r0}:E{r_t - 1}', f'$B{r0}&$C{r0}&$D{r0}<>""')
         return r_t
-    r_a = side(5, ASSETS, '资金合计')
+    r_a = side(10, ASSETS, '资金合计')
     r_l = side(r_a + 2, LIABS, '负债合计')
     r_na = r_l + 1
     total(ws, r_na, 'A', '资产金额')
@@ -346,11 +347,21 @@ def build_zk(ws, cd):
         plain(ws, rc + 1 + j, 'B', lab)
         mcell(ws, rc + 1 + j, 'D', f, bold=(j == 4))
     nm('资金状况核对', f"'{ZK}'!$D${rc + 5}")
+    # the summary on top (the lists below run to {L_ZK} lines each; the totals are under them too)
+    for j, (lab, b_, c_txt, ref) in enumerate((('资金合计', '（明细见下面）', None, f'D{r_a}'), ('负债合计', '（明细见下面）', None, f'D{r_l}'),
+                                                ('资产金额', '资金－负债', '正为资，负为债', f'D{r_na}'),
+                                                ('核对', '应该是 0（见最下面）', None, f'D{rc + 5}'))):
+        rr = 5 + j
+        total(ws, rr, 'A', lab)
+        total(ws, rr, 'B', b_)
+        total(ws, rr, 'C', c_txt)
+        total(ws, rr, 'D', f'={ref}', MONEYF)
+        total(ws, rr, 'E', None)
     nm('资金合计', f"'{ZK}'!$D${r_a}")
     nm('负债合计', f"'{ZK}'!$D${r_l}")
     nm('资产金额', f"'{ZK}'!$D${r_na}")
-    widths(ws, {'A': 8, 'B': 26, 'C': 34, 'D': 16, 'E': 26})
-    ws.freeze_panes = 'A5'
+    widths(ws, {'A': 10, 'B': 26, 'C': 34, 'D': 16, 'E': 26})
+    ws.freeze_panes = 'A9'
     PRINT[ZK] = f"'{ZK}'!$A$1:$E${rc + 5}"
 
 
@@ -556,7 +567,7 @@ def build_kl(ws, cd):
             mcell(ws, r_o, c_, f'=IF({cond},"",{v}-{c_}{r_t})')
         mcell(ws, r_o, 'F', f'=IF({cond},"",D{r_o}-E{r_o})')
         mcell(ws, r_o, 'K', f'=IF({cond},"",F{r_o}-H{r_o}-I{r_o}-J{r_o})')
-    ws.row_dimensions[r_o].height = 30
+    ws.row_dimensions[r_o].height = 46
     ws.cell(r_o, 1).alignment = A_WRAP
     ws.column_dimensions['P'].hidden = True
     lined(ws, f'A{r0}:L{r1}', f'$A{r0}<>""')
@@ -576,7 +587,7 @@ TOC = [(PLS, '营业利润表：本月、本年累计、每个月'), (ZK, '资�
        (YWG, '业务员工资：高开返点（暂扣、补发）、业务结算自留、底价结算应交、后勤工资'),
        (GPF, '过票费用：每个商业每个月的管理费、发票费、高开费、快递费、纸张费'), (HBH, '红包汇总：每个连锁的应返、已发'),
        (BZJ, '保证金台账：上游、下游'), (FYM, '费用明细：营业费用每个月、收支类别每个月'),
-       (SJJ, '数据检查（隐藏的表：取消隐藏就看得到）：录入本有问题的行')]
+       (SJJ, '数据检查：录入本有问题的行（隐藏的表，取消隐藏就看得到）')]
 
 
 def build_home(ws):
@@ -618,4 +629,4 @@ def build_home(ws):
         link(ws, 15 + j, 'E', sheet, sheet)
         c = ws.cell(15 + j, 6, text.split('：', 1)[1] if '：' in text else text)
         c.font = F_NOTE
-    widths(ws, {'A': 24, 'B': 16, 'C': 16, 'D': 14, 'E': 24, 'F': 70, 'G': 10, 'H': 12})
+    widths(ws, {'A': 24, 'B': 20, 'C': 20, 'D': 14, 'E': 24, 'F': 70, 'G': 10, 'H': 12})

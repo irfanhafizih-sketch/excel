@@ -193,6 +193,7 @@ class Model:
         sy_names = [tr(c(SY, SYc['name'], r)) for r in range(SY_R0, SY1 + 1)]
         ry_names = [tr(c(RY, RYc['name'], r)) for r in range(RY_R0, RY1 + 1)]
         known = {x.lower() for x in kh_names + sy_names + ry_names if x}
+        depts = {tr(c(RY, RYc['dept'], r)) for r in range(RY_R0, RY1 + 1)} - {''}      # 事业部 = 人员登记 C
         wl, seen = [], set()
         srcs = [(GJ, GJc['sup'], GJ_R0, N_GJ), (SP, SPc['sup'], SP_R0, N_SP), (ZJ, ZJc['obj'], ZJ_R0, N_ZJ),
                 (QY, QYc['obj'], QY_R0, N_QY), (TZ, TZc['obj'], TZ_R0, N_TZ), (SY, SYc['full'], SY_R0, N_SY)]
@@ -200,6 +201,8 @@ class Model:
             for i in range(n):
                 v = c(sh, col_, r0 + i)
                 if sh == SY and tr(c(SY, SYc['type'], r0 + i)) != '厂家直发':
+                    v = ''
+                if sh == QY and tr(c(QY, QYc['item'], r0 + i)) == '应付高开提成' and tr(v) in depts:
                     v = ''
                 raw, key = tr(v), nk(v)
                 if key == '' or raw.lower() in known or key.lower() in seen:
@@ -742,7 +745,7 @@ class Model:
             w = 0
             if r['has'] and r['err'] == 0:
                 for cond, code_ in ((r['sp'] == 0 and r['blk'] == 2, 1),
-                                    (r['blk'] == 2 and not isnum(r['price_r']) and not isnum(r['amt_r']) and r['gh'] == 0, 2),
+                                    (r['blk'] == 2 and r['gh'] == 0 and r['price'] == 0 and r['amt'] == 0 and r['q'] != 0, 2),
                                     (r['rt'] == RT['业务员'] and (r['amt'] - r['djamt']) * (1 if r['q'] > 0 else (-1 if r['q'] < 0 else 0)) < -0.005, 3),
                                     (r['blk'] == 2 and r['inv_t'] not in ('是', '否'), 4),
                                     (r['blk'] == 2 and r['settle_t'] != '' and r['js'] == 0, 5),
@@ -1166,4 +1169,4 @@ class Model:
 
 AGE_BUCKETS = {'a1': (-1, 30), 'a2': (30, 90), 'a3': (90, 180), 'a4': (180, 100000)}
 WD_DIMS = ('f', 'w1', 'w2', 'h', 'o', 'du', 'dd', 'l')
-DIMS_OF = {1: ['h', 'o', 'dd'], 2: ['f', 'o', 'du', 'dd'], 3: ['w1', 'w2', 'o'], 4: ['o', 'du', 'dd', 'l']}
+DIMS_OF = {1: ['h', 'o', 'dd'], 2: ['f', 'o', 'du', 'dd'], 3: ['w1', 'w2', 'o', 'dd'], 4: ['o', 'du', 'dd', 'l']}

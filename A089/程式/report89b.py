@@ -580,7 +580,7 @@ def build_ywg(ws, cd):
     for c_ in 'CDEFGHIJKLM':
         total(ws, g1 + 1, c_, f'=SUM({c_}{g0}:{c_}{g1})', MONEYF)
     lined(ws, f'A{g0}:M{g1}', f'$A{g0}<>""')
-    widths(ws, {'A': 26, 'B': 16, 'C': 13, 'D': 13, 'E': 13, 'F': 12, 'G': 12, 'H': 12, 'I': 13, 'J': 12, 'K': 12, 'L': 13, 'M': 13,
+    widths(ws, {'A': 26, 'B': 20, 'C': 13, 'D': 13, 'E': 13, 'F': 12, 'G': 12, 'H': 12, 'I': 13, 'J': 12, 'K': 12, 'L': 13, 'M': 13,
                 'N': 13, 'O': 12})
     ws.freeze_panes = 'B5'
     PRINT[YWG] = f"'{YWG}'!$A$1:$O${g1 + 1}"

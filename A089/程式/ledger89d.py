@@ -129,7 +129,7 @@ def XD_(col, p1, p0):
 
 AGE_BUCKETS = {'a1': (-1, 30), 'a2': (30, 90), 'a3': (90, 180), 'a4': (180, 100000)}      # 帐龄 (days) of what is still open
 WD_DIMS = ('f', 'w1', 'w2', 'h', 'o', 'du', 'dd', 'l')
-DIMS_OF = {1: ['h', 'o', 'dd'], 2: ['f', 'o', 'du', 'dd'], 3: ['w1', 'w2', 'o'], 4: ['o', 'du', 'dd', 'l']}
+DIMS_OF = {1: ['h', 'o', 'dd'], 2: ['f', 'o', 'du', 'dd'], 3: ['w1', 'w2', 'o', 'dd'], 4: ['o', 'du', 'dd', 'l']}   # 代理 (人员) pay 下游保证金
 
 
 def build_wd(ws, r):

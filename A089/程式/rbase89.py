@@ -162,11 +162,19 @@ def heads_at(ws, row, cols_texts, height=32):
 
 
 def lined(ws, rng_, cond):
-    """thin borders on a list block only where the row is in use (cond: formula on the first cell of the row)"""
+    """thin borders on a list block only where the row is in use (cond: formula on the first cell of the row); the static grid and
+    grey fill of the formula cells (auto / mcell) in the block are taken off, so the unused lines stay blank"""
     from openpyxl.formatting.rule import FormulaRule
-    from openpyxl.styles import Border, Side
+    from openpyxl.styles import Border, Side, PatternFill
+    from openpyxl.utils.cell import range_boundaries
     s = Side(style='thin', color='FFBFBFBF')
     ws.conditional_formatting.add(rng_, FormulaRule(formula=[cond], border=Border(left=s, right=s, top=s, bottom=s)))
+    c1, r1, c2, r2 = range_boundaries(rng_)
+    grey = FILL_AUTO.fgColor.rgb
+    for row in ws.iter_rows(min_row=r1, max_row=r2, min_col=c1, max_col=c2):
+        for c in row:
+            if c.has_style and c.fill is not None and c.fill.fgColor is not None and c.fill.fgColor.rgb == grey:
+                c.border, c.fill = Border(), PatternFill(fill_type=None)
 
 
 def link(ws, r, col_, sheet, text):

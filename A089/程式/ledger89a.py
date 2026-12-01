@@ -69,6 +69,9 @@ def build_lb(ws, r):
         cell_ = r.e(sh_, col_, r0 + k - 1)
         if sh_ == SY:          # the 全称 of a 厂家直发 商业 = its supplier
             raw = f'IF({tr(r.e(SY, SYc["type"], r0 + k - 1))}="厂家直发",{cell_},"")'
+        elif sh_ == QY:        # 期初余额“应付高开提成” may name a 事业部 (人员登记 C): that is not a 往来单位
+            raw = (f'IF(AND({tr(r.e(QY, QYc["item"], r0 + k - 1))}="应付高开提成",ISNUMBER(MATCH({esc(tr(cell_))},dept_name,0))),"",'
+                   f'{cell_})')
         else:
             raw = cell_
         f = {'n': f'={nk(raw)}'}

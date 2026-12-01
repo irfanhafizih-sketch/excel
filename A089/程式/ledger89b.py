@@ -188,7 +188,7 @@ def build_xd(ws, r):
         f['err'] = f'=IF({a("has")}=0,0,{ef})'
         warns = [
             (f'AND({a("sp")}=0,{a("blk")}=2)', 1),
-            (f'AND({a("blk")}=2,NOT(ISNUMBER({a("price_r")})),NOT(ISNUMBER({a("amt_r")})),{a("gh")}=0)', 2),
+            (f'AND({a("blk")}=2,{a("gh")}=0,{a("price")}=0,{a("amt")}=0,{a("q")}<>0)', 2),
             (f'AND({a("rt")}={RT["业务员"]},({a("amt")}-{a("djamt")})*SIGN({a("q")})<-0.005)', 3),
             (f'AND({a("blk")}=2,{a("inv_t")}<>"是",{a("inv_t")}<>"否")', 4),
             (f'AND({a("blk")}=2,{a("settle_t")}<>"",{a("js")}=0)', 5),

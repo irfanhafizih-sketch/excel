@@ -80,7 +80,7 @@ CT = {n: i + 1 for i, n in enumerate(CAT_TYPES)}
 CT_ARR = '{' + ','.join(f'"{n}"' for n in CAT_TYPES) + '}'      # array constant for MATCH
 # which 对象 types a category type takes (the 对象 must be one of them or the row is 待查); 收货款 only from 客户、商业、人员
 CT_OBJ = {CT['收货款']: [1, 2, 3], CT['付货款']: [4, 2], CT['付商业费用']: [2], CT['发高开提成']: [3], CT['发工资']: [3],
-          CT['付返利红包']: [1], CT['上游保证金']: [4, 2], CT['下游保证金']: [4, 1, 2], CT['借款']: [4], CT['往来款']: [1, 2, 3, 4],
+          CT['付返利红包']: [1], CT['上游保证金']: [4, 2], CT['下游保证金']: [4, 1, 2, 3], CT['借款']: [4], CT['往来款']: [1, 2, 3, 4],
           CT['股东往来']: [4]}
 CT_NEEDOBJ = [CT['收货款'], CT['付货款'], CT['付商业费用'], CT['发高开提成'], CT['发工资'], CT['上游保证金'], CT['下游保证金'],
               CT['借款'], CT['往来款'], CT['股东往来']]
@@ -103,7 +103,7 @@ QY_ITEMS = ['应收账款', '预付货款', '应付货款', '应收保证金', '
             '应付高开提成', '应付工资', '应返红包', '库存商品（无数量）']
 QI = {n: i + 1 for i, n in enumerate(QY_ITEMS)}
 QY_OBJ = {QI['应收账款']: [1, 2, 3], QI['预付货款']: [4, 2], QI['应付货款']: [4, 2], QI['应收保证金']: [4, 2],
-          QI['应付保证金']: [4, 1, 2], QI['其他应收']: [1, 2, 3, 4], QI['其他应付']: [1, 2, 3, 4], QI['借款']: [4],
+          QI['应付保证金']: [4, 1, 2, 3], QI['其他应收']: [1, 2, 3, 4], QI['其他应付']: [1, 2, 3, 4], QI['借款']: [4],
           QI['应付商业费用']: [2], QI['应付高开提成']: [3], QI['应付工资']: [3], QI['应返红包']: [1], QI['库存商品（无数量）']: [2]}
 RW_METRICS = ['销售额', '销售数量', '进货额', '进货数量', '毛利', '费用', '利润']
 RM = {n: i + 1 for i, n in enumerate(RW_METRICS)}
@@ -244,8 +244,11 @@ XS_SPEC = [('date', '日期★'), ('biz', '出库商业★'), ('cus', '客户名
            ('djamt', '底价结算'), ('st', '核销状态（已付清/部分清/未付清）'), ('od', '逾期天数')]
 XSc = cols_of(XS_SPEC)                                      # A..R
 XSH = cols_of([(k, k) for k in ('krow', 'js', 'who', 'prw', 'rt', 'brow', 'kd', 'ok', 'ar', 'pkey', 'prow', 'cum', 'pool', 'paid',
-                                'shown', 'pname', 'exs', 'gkr')], 20)
-# T..AK (shown = 已付 as the 核销状态 says: a typed 已付清／未付清 wins; exs = 他承担的运费; gkr = 高开返点怎么发)
+                                'shown', 'pname', 'exs', 'gkr', 'ng', 'lr', 'lk', 'la')], 20)
+# T..AO (shown = 已付 as the 核销状态 says: a typed 已付清／未付清 wins; exs = 他承担的运费; gkr = 高开返点怎么发;
+# ng = 退货行数，到这一行累计; lr/lk/la in the first N_RET rows = 退货小清单: the k-th 退货 row, its 欠款对象, its 应收额 —
+# the pools add up the 退货 from this short list, not from all 12 000 rows, so typing a row does not make every pool add up again)
+N_RET = cap(500, 40)
 XS_WIN = cap(300, 8)
 
 # ---------------------------------------------------------------- 实时自动库存 (blocks side by side; header row 2, data from row 3)

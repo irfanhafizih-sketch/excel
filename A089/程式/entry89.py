@@ -81,7 +81,7 @@ def _jc(ws, P):
         r = SET[k]
         plain(ws, r, 'A', SET_LABELS[k], wrap=True)
         inp(ws, r, 'B', None, DATE if k in ('open', 'asof') else None)
-        ws.row_dimensions[r].height = 30
+        ws.row_dimensions[r].height = 44
     for r in range(JR0, ACC1 + 1):
         inp(ws, r, 'D')
         inp(ws, r, 'E', None, MONEY0)
@@ -94,7 +94,8 @@ def _jc(ws, P):
     r = SET['asof'] + 2
     section(ws, r, '收支类别的“类型”决定一笔钱记到哪里')
     expl = [('收货款', '客户、商业（代收货款）、业务员（业务结算交底价款）打来的货款，对象填他；退款记支出'),
-            ('付货款', '付给厂家（供应商）的进货款，对象填供应商（采购录入里的名字）'),
+            ('付货款', '付给厂家（供应商）的进货款，对象填供应商（采购录入里的名字）；商品登记、期初余额（预付／应付货款）里有的供应商'
+                       '自动带这个类别，只在采购录入出现的要自己选'),
             ('付商业费用', '付给商业的过票费、配送费、高开费，对象填商业'),
             ('发高开提成', '发给业务员的高开返点、提成，对象填业务员'),
             ('发工资', '发后勤工资，对象填人员'), ('付返利红包', '发连锁店员的红包，对象填客户'),
@@ -107,8 +108,8 @@ def _jc(ws, P):
         rr = r + 1 + i
         plain(ws, rr, 'A', t)
         plain(ws, rr, 'B', d, wrap=True)
-        ws.row_dimensions[rr].height = 30
-    widths(ws, {'A': 30, 'B': 26, 'C': 2, 'D': 16, 'E': 14, 'F': 2, 'G': 16, 'H': 12, 'I': 14, 'J': 34, 'K': 2,
+        ws.row_dimensions[rr].height = max(32, 15 * -(-len(d) // 21) + 2)     # about 21 characters a line in column B
+    widths(ws, {'A': 30, 'B': 46, 'C': 2, 'D': 16, 'E': 14, 'F': 2, 'G': 16, 'H': 12, 'I': 14, 'J': 34, 'K': 2,
                 JC_HL: 22, JC_HV: 12})
     # hidden helper cells (L label, M value)
     head(ws, JC_HR, JC_HL, '（自动）', helper=True)
@@ -131,6 +132,9 @@ def _jc(ws, P):
 
 
 # ===================================================================================== 商业登记
+PK_OFF = {'客户': 100000, '代收货款': 200000, '业务结算': 300000}   # 资金录入 pk: list × 100000 + row in 客户／商业／人员登记
+
+
 def _pool_cols(ws, cmap, keyexpr, r0, r1, name_col, hdr_row, label):
     """hidden: what this party has paid (资金录入 收货款), credits (往来调整 客户折让／坏账核销), returns (销售录入 负数), 期初应收 and the pool
     the 已付 of 销售录入 is taken from (先欠先还 by row order)"""
@@ -139,17 +143,17 @@ def _pool_cols(ws, cmap, keyexpr, r0, r1, name_col, hdr_row, label):
     zk, zn = rng(ZJ, ZJH['pk'], ZJ_R0, ZJ1), rng(ZJ, ZJH['net'], ZJ_R0, ZJ1)
     tzo, tzt, tza, tzd = (rng(TZ, TZc['obj'], TZ_R0, TZ1), rng(TZ, TZc['atype'], TZ_R0, TZ1), rng(TZ, TZc['amt'], TZ_R0, TZ1),
                           rng(TZ, TZc['date'], TZ_R0, TZ1))
-    xa, xk = rng(XS, XSH['ar'], XS_R0, XS1), rng(XS, XSH['pkey'], XS_R0, XS1)
+    rlk, rla = rng(XS, XSH['lk'], XS_R0, XS_R0 + N_RET - 1), rng(XS, XSH['la'], XS_R0, XS_R0 + N_RET - 1)
     qi, qo, qa = rng(QY, QYc['item'], QY_R0, QY1), rng(QY, QYc['obj'], QY_R0, QY1), rng(QY, QYc['amt'], QY_R0, QY1)
     for r in range(r0, r1 + 1):
         nmx = f'{name_col}{r}'
         key = keyexpr(nmx)
         e = lambda body: f'=IF({tx(nmx)}="",0,{body})'
         crit = esc(tx(nmx))
-        helper(ws, r, cmap['rcv'], e(f'SUMIF({zk},{esc(key)},{zn})'), MONEY0)
+        helper(ws, r, cmap['rcv'], e(f'SUMIF({zk},{PK_OFF[label]}+ROW()-{r0 - 1},{zn})'), MONEY0)
         helper(ws, r, cmap['adj'], e(f'SUMIFS({tza},{tzo},{crit},{tzt},"客户折让",{tzd},">="&录_开账日)'
                                      f'+SUMIFS({tza},{tzo},{crit},{tzt},"坏账核销",{tzd},">="&录_开账日)'), MONEY0)
-        helper(ws, r, cmap['ret'], e(f'-SUMIFS({xa},{xk},{esc(key)},{xa},"<0")'), MONEY0)
+        helper(ws, r, cmap['ret'], e(f'-SUMIF({rlk},{esc(key)},{rla})'), MONEY0)
         helper(ws, r, cmap['open'], e(f'SUMIFS({qa},{qi},"应收账款",{qo},{crit})'), MONEY0)
         c = lambda k: f'{cmap[k]}{r}'
         helper(ws, r, cmap['pool'], f'={c("rcv")}+{c("adj")}+{c("ret")}-{c("open")}', MONEY0)
@@ -318,8 +322,8 @@ def _rw(ws):
         ws.conditional_formatting.add(f'{c_}{RW_R0}:{c_}{RW1}',
                                       DataBarRule(start_type='num', start_value=0, end_type='num', end_value=1, color='FF63BE7B',
                                                   showValue=True))
-    widths(ws, {'A': 10, 'B': 10, 'C': 11, 'D': 13, 'E': 16, 'F': 2, 'G': 8, 'H': 28, 'I': 20, 'J': 9, 'K': 12, 'L': 13, 'M': 16,
-                'N': 40, 'O': 14, 'P': 2})
+    widths(ws, {'A': 10, 'B': 10, 'C': 11, 'D': 13, 'E': 16, 'F': 2, 'G': 8, 'H': 28, 'I': 20, 'J': 9, 'K': 15, 'L': 15, 'M': 16,
+                'N': 40, 'O': 15, 'P': 2})
     ws.freeze_panes = f'A{RW_R0}'
     c = ws.cell(1, 16, '已完成（淡绿）＝录入本算的：左边＝这个月他的底价结算（销售录入 P 列）；右边＝那一年（或那个月）的销售额、销售数量、'
                       '进货额（减折算）、进货数量（对象是客户、业务员、商业或供应商都认；商品空着或“所有产品”＝全部）＋开账前已完成。'
@@ -409,7 +413,7 @@ def _zj(ws):
     cat_names, cat_types = rng(JC, CATc['name'], JR0, CAT1), rng(JC, CATc['type'], JR0, CAT1)
     isacc = lambda x: f'ISNUMBER(MATCH({esc(tx(x))},{acc_names},0))'
     found = lambda sh_, c_, r0, r1, x: f'ISNUMBER(MATCH({esc(tx(x))},{rng(sh_, c_, r0, r1)},0))'
-    sup_list = (rng(SP, SPc['sup'], SP_R0, SP1), rng(GJ, GJH['skey'], GJ_R0, GJ1))
+    qnk, qit = rng(QY, QYH['nk'], QY_R0, QY1), rng(QY, QYc['item'], QY_R0, QY1)
     # a category of a given type (the last one in the list whose name has `kw`, else the last of that type)
     def cat_of(ctype, kw=None):
         base = f'INDEX({cat_names},MATCH(1,INDEX(({cat_types}="{ctype}")*1,0),0))&""'
@@ -442,13 +446,17 @@ def _zj(ws):
         helper(ws, r, P_, f'=IF({h("pkey")}="","",{prev_bal(h("pkey"), h("pprow"), r)}-N({inc})+N({out}))', MONEY0)
         helper(ws, r, H['ot'], (f'=IF({tx(obj)}="",0,IF({found(KH, KHc["name"], KH_R0, KH1, obj)},1,'
                                 f'IF({found(SY, SYc["name"], SY_R0, SY1, obj)},2,IF({found(RY, RYc["name"], RY_R0, RY1, obj)},3,4))))'), '0')
-        helper(ws, r, H['pk'], f'=IF(AND({h("key")}<>"",{h("ct")}={CT["收货款"]},{h("ot")}>=1,{h("ot")}<=3),{h("ot")}&"|"&{tx(obj)},"")')
+        pos = (f'CHOOSE({h("ot")},MATCH({esc(tx(obj))},{rng(KH, KHc["name"], KH_R0, KH1)},0),'
+               f'MATCH({esc(tx(obj))},{rng(SY, SYc["name"], SY_R0, SY1)},0),MATCH({esc(tx(obj))},{rng(RY, RYc["name"], RY_R0, RY1)},0))')
+        helper(ws, r, H['pk'], f'=IF(AND({h("key")}<>"",{h("ct")}={CT["收货款"]},{h("ot")}>=1,{h("ot")}<=3),'
+                               f'{h("ot")}*100000+{pos},0)', '0')
         helper(ws, r, H['net'], f'=IF({h("key")}="",0,N({inc})-N({out}))', MONEY0)
         helper(ws, r, H['spk'], f'=IF(AND({h("key")}<>"",{h("ct")}={CT["付货款"]}),{nk(obj)},"")')
         # 收支类别 default: 对方账户 → 内部转账; else by who the 对象 is and which way the money goes
         isin = f'N({inc})>0'
         rt = f'IFERROR(INDEX({rng(RY, RYH["rt"], RY_R0, RY1)},MATCH({esc(tx(obj))},{rng(RY, RYc["name"], RY_R0, RY1)},0)),0)'
-        issup = f'OR({found(SP, SPc["sup"], SP_R0, SP1, obj)},ISNUMBER(MATCH({nk(obj)},{sup_list[1]},0)))'
+        issup = (f'OR({found(SP, SPc["sup"], SP_R0, SP1, obj)},'
+                 f'ISNUMBER(MATCH(1,INDEX(({qnk}={nk(obj)})*(({qit}="预付货款")+({qit}="应付货款")),0),0)))')
         guess = (f'IF({tx(peer)}<>"",{cat_of("内部转账")},CHOOSE({h("ot")}+1,"",{cat_of("收货款", "客户")},'
                  f'IF({isin},{cat_of("收货款", "商业")},{cat_of("付商业费用")}),'
                  f'IF({rt}=1,IF({isin},{cat_of("收货款", "业务")},{cat_of("发高开提成", "高开")}),IF({rt}=2,IF({isin},{cat_of("往来款")},'
@@ -456,7 +464,7 @@ def _zj(ws):
         dflt(ws, r, ZJc['cat'], f'=IF(OR({tx(a)}="",AND({tx(peer)}="",{tx(obj)}="")),"",{guess})')
     hide(ws, H.values())
     _zj_dash(ws)
-    widths(ws, {'A': 12, 'B': 13, 'C': 40, 'D': 12, 'E': 12, 'F': 14, 'G': 16, 'H': 14, 'I': 26, 'J': 16, 'K': 2})
+    widths(ws, {'A': 12, 'B': 13, 'C': 40, 'D': 12, 'E': 12, 'F': 14, 'G': 16, 'H': 18, 'I': 34, 'J': 16, 'K': 2})
     ws.freeze_panes = f'A{ZJ_R0}'
 
 
@@ -678,7 +686,8 @@ def _xs(ws):
     for k, t in (('krow', '客户行'), ('js', '结算行'), ('who', '应收记谁'), ('prw', '人员行'), ('rt', '人员类型'), ('brow', '商业行'),
                  ('kd', '高开扣点'), ('ok', '算不算'), ('ar', '应收额'), ('pkey', '欠款对象'), ('prow', '上一笔'), ('cum', '累计应收'),
                  ('pool', '可冲'), ('paid', '已收'), ('shown', '已收（按核销状态）'), ('pname', '对象名'), ('exs', '他承担的运费'),
-                 ('gkr', '高开怎么发')):
+                 ('gkr', '高开怎么发'), ('ng', '退货行数（累计）'), ('lr', '第几个退货的行'), ('lk', '退货·欠款对象'),
+                 ('la', '退货·应收额')):
         head(ws, XS_HR, H[k], t, helper=True)
     K = lambda c_: rng(KH, KHc[c_], KH_R0, KH1)
     JS = lambda c_: rng(KH, JSc[c_], JS_R0, JS1)
@@ -687,11 +696,12 @@ def _xs(ws):
     SYn = rng(SY, SYc['name'], SY_R0, SY1)
     sy = lambda c_: rng(SY, SYc[c_], SY_R0, SY1)
     pools = {1: rng(KH, KHH['pool'], KH_R0, KH1), 2: rng(SY, SYH['pool'], SY_R0, SY1), 3: rng(RY, RYH['pool'], RY_R0, RY1)}
-    zk, zn = rng(ZJ, ZJH['pk'], ZJ_R0, ZJ1), rng(ZJ, ZJH['net'], ZJ_R0, ZJ1)
     tzo, tzt, tza, tzd = (rng(TZ, TZc['obj'], TZ_R0, TZ1), rng(TZ, TZc['atype'], TZ_R0, TZ1), rng(TZ, TZc['amt'], TZ_R0, TZ1),
                           rng(TZ, TZc['date'], TZ_R0, TZ1))
     qi, qo, qa = rng(QY, QYc['item'], QY_R0, QY1), rng(QY, QYc['obj'], QY_R0, QY1), rng(QY, QYc['amt'], QY_R0, QY1)
     alla, allk = f'${H["ar"]}${XS_R0}:${H["ar"]}${XS1}', f'${H["pkey"]}${XS_R0}:${H["pkey"]}${XS1}'
+    rlk, rla = f'${H["lk"]}${XS_R0}:${H["lk"]}${XS_R0 + N_RET - 1}', f'${H["la"]}${XS_R0}:${H["la"]}${XS_R0 + N_RET - 1}'
+    ngall, nglast = f'${H["ng"]}${XS_R0}:${H["ng"]}${XS1}', f'${H["ng"]}${XS1}'
     for r in range(XS_R0, XS1 + 1):
         x = lambda k: f'{XSc[k]}{r}'
         h = lambda k: f'{H[k]}{r}'
@@ -741,9 +751,9 @@ def _xs(ws):
         helper(ws, r, H['cum'], f'=IF({h("pkey")}="",0,{prevcum}+MAX(0,{h("ar")}))', MONEY0)
         # the party's pool: its row in 客户登记／商业登记／人员登记, else worked out here (a name that is not registered)
         reg = {1: h('krow'), 2: h('brow'), 3: h('prw')}
-        direct = (f'SUMIF({zk},{esc(h("pkey"))},{zn})+SUMIFS({tza},{tzo},{esc("MID(" + h("pkey") + ",3,999)")},{tzt},"客户折让",{tzd},">="&录_开账日)'
+        direct = (f'SUMIFS({tza},{tzo},{esc("MID(" + h("pkey") + ",3,999)")},{tzt},"客户折让",{tzd},">="&录_开账日)'
                   f'+SUMIFS({tza},{tzo},{esc("MID(" + h("pkey") + ",3,999)")},{tzt},"坏账核销",{tzd},">="&录_开账日)'
-                  f'-SUMIFS({alla},{allk},{esc(h("pkey"))},{alla},"<0")-SUMIFS({qa},{qi},"应收账款",{qo},{esc("MID(" + h("pkey") + ",3,999)")})')
+                  f'-SUMIF({rlk},{esc(h("pkey"))},{rla})-SUMIFS({qa},{qi},"应收账款",{qo},{esc("MID(" + h("pkey") + ",3,999)")})')
         pool = (f'CHOOSE({h("who")},IF({reg[1]}>0,INDEX({pools[1]},{reg[1]}),{direct}),IF({reg[2]}>0,INDEX({pools[2]},{reg[2]}),{direct}),'
                 f'IF({reg[3]}>0,INDEX({pools[3]},{reg[3]}),{direct}))')
         helper(ws, r, H['pool'], f'=IF({h("pkey")}="",0,ROUND({pool},2))', MONEY0)
@@ -754,9 +764,17 @@ def _xs(ws):
         st = tx(x('st'))
         helper(ws, r, H['shown'], (f'=IF(OR({h("ok")}=0,{h("ar")}<=0),0,IF({st}="已付清",{h("ar")},IF({st}="未付清",0,'
                                    f'{h("paid")})))'), MONEY0)
-        due = f'INT({x("date")})+N({x("days")})'
+        due = f'(INT({x("date")})+N({x("days")}))'      # in brackets: 截止日－(日期＋帐期)
         auto(ws, r, XSc['od'], (f'=IF(OR({h("ok")}=0,{h("ar")}<=0,{h("shown")}>={h("ar")}-0.005),"",IF(录_截止日-{due}>0,'
                                 f'录_截止日-{due},""))'), '0')
+        # 退货 rows counted down the sheet, and the first N_RET of them listed (the k-th one: binary search on the count)
+        isneg = f'IF(N({h("ar")})<0,1,0)'
+        helper(ws, r, H['ng'], f'={isneg}' if r == XS_R0 else f'={H["ng"]}{r - 1}+{isneg}', '0')
+        if r < XS_R0 + N_RET:
+            k = f'(ROW()-{XS_R0 - 1})'
+            helper(ws, r, H['lr'], f'=IF({k}>{nglast},0,IFERROR(MATCH({k}-0.5,{ngall},1),0)+1)', '0')
+            helper(ws, r, H['lk'], f'=IF({h("lr")}=0,"",INDEX({allk},{h("lr")}))')
+            helper(ws, r, H['la'], f'=IF({h("lr")}=0,0,INDEX({alla},{h("lr")}))', MONEY0)
     hide(ws, H.values())
     # names that are not registered: red
     for c_, lst in (('cus', K('name')), ('biz', SYn), ('sp', RYn), ('prod', rng(SP, SPc['name'], SP_R0, SP1))):
@@ -788,9 +806,18 @@ def _xs(ws):
     flt = dict(label=('D', 'D'), unit=('E', 'G'), dlabel=('H', 'H'), d1=('I', 'J'), to=('K', 'K'), d2=('L', 'L'))
     _dash(ws, '销售回款跟踪看板', spans, flt, data, '单位名称')
     c = ws['O5']
-    c.value = '单位＝客户、商业（代收货款）或业务员（业务结算）；空着＝全部'
+    c.value = ('单位＝客户、商业（代收货款）或业务员（业务结算）；空着＝全部。总金额＝应收：业务结算的按底价＋业务员承担的扣点、运费，'
+               '厂家直发的按售价－进价，其他按金额')
     c.font = Font(name=FONT, size=9, color='FF7F7F7F')
-    ws.merge_cells('O5:R5')
+    c.alignment = Alignment(wrap_text=True, vertical='top')
+    ws.merge_cells('O5:R7')
+    # more 退货 rows than the short list holds: the 已收 here leave out the later ones (the report book counts them all)
+    c = ws['O2']
+    c.value = (f'=IF(${H["ng"]}${XS1}>{N_RET},"退货超过{N_RET}行：这里的已收、核销状态只算前{N_RET}行退货'
+               f'（报表本照全部算）","")')
+    c.font = Font(name=FONT, size=10, bold=True, color='FFFFC000')
+    c.alignment = Alignment(wrap_text=True, vertical='center')
+    ws.merge_cells('O2:R3')
     widths(ws, {'A': 12, 'B': 13, 'C': 30, 'D': 11, 'E': 22, 'F': 8, 'G': 9, 'H': 12, 'I': 10, 'J': 8, 'K': 8, 'L': 21, 'M': 11, 'N': 8,
                 'O': 8, 'P': 11, 'Q': 11, 'R': 8, 'S': 2})
     ws.freeze_panes = f'A{XS_R0}'
@@ -808,7 +835,7 @@ def _kc(ws, P):
         bizname = f'{C["biz"]}'           # per row: the row's 商业, else the block's header
         for k, h in KC_SPEC:
             head(ws, KC_HR, C[k], h)
-        ws.row_dimensions[KC_HR].height = 36
+        ws.row_dimensions[KC_HR].height = 46
         inp(ws, KC_HR, C['biz'])           # the block's 商业 (her header cell)
         ws[hdr].value = None
         ws[hdr].font = Font(name=FONT, size=10, bold=True, color='FF1F3864')
