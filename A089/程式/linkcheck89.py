@@ -1,7 +1,7 @@
 """Open the A089 report book on its own in LibreOffice, refresh its link to the entry book (separate file in the same folder) until two
 reads agree (at least three reads), and compare every cell of every visible report sheet (columns A..V) with the merged-copy
 recalculation (cells empty in the merged copy must be empty too), count the formula cells of every sheet (hidden 底稿 too) that show
-an error value, then set other 首页 年份、月份、起始日期、截止日期 and show a few figures; the 资金状况 check must be 0 each time.
+an error value, then set other 首页 年份、月份、起始日期、截止日期 and show a few figures; the 资产负债表 check must be 0 each time.
 usage: linkcheck89.py [--nolink] <report.xlsx> <merged recalculated copy.xlsx> [年 月 起始 截止 ...]   (- = 空着; dates yyyy-mm-dd)
 --nolink: open the report book without updating the link (WPS / Excel when the link is not refreshed): the values come from the
 link cache build89 writes, and must still match the merged copy."""
@@ -12,7 +12,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from openpyxl import load_workbook
 from linktest import Office, cell, refresh
-from rbase89 import VISIBLE, HOME, SM
+from rbase89 import VISIBLE, HOME
 
 argv = sys.argv[1:]
 NOLINK = '--nolink' in argv          # do not update the link: everything comes from the link cache in the report book
@@ -21,7 +21,7 @@ report, merged = argv[0], argv[1]
 views = [argv[i:i + 4] for i in range(2, len(argv), 4)]
 EPOCH = dt.datetime(1899, 12, 30)
 m = load_workbook(merged, data_only=True, read_only=True)
-sheets = [s for s in VISIBLE if s != SM]
+sheets = list(VISIBLE)
 want = {}                                        # sheet -> (range, [(row, col, merged value)])
 for s in sheets:
     ws = m[s]
@@ -130,7 +130,7 @@ try:
           ''.join(f' | {s_} {n_}: {a_}' for s_, n_, a_ in errs[:8]), flush=True)
     bad += sum(n_ for _, n_, _ in errs)
     chk = cell(d, HOME, 'F12') or 0
-    print(figures(), '| 资金状况核对:', show(chk), flush=True)
+    print(figures(), '| 资产负债表核对:', show(chk), flush=True)
     bad += abs(chk) >= 0.005
     home = d.Sheets.getByName(HOME)
     for y, mo, lo, hi in views:
@@ -144,7 +144,7 @@ try:
                 c_.Value = int(x)
         d.calculateAll()
         chk = cell(d, HOME, 'F12') or 0
-        print(f'view {y} {mo} {lo} {hi}:', figures(), '| 资金状况核对:', show(chk), flush=True)
+        print(f'view {y} {mo} {lo} {hi}:', figures(), '| 资产负债表核对:', show(chk), flush=True)
         bad += abs(chk) >= 0.005
         ev = error_cells(d)
         if ev:

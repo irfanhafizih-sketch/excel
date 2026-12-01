@@ -1,155 +1,483 @@
-"""Compare the report book's 底稿 (and reports) with tmodel89. Each 底稿 table has its keys on row 7 and data from row 8."""
-import datetime as dt
+"""Compare the model (tmodel89) with the recalculated merged workbook (第三版): every 底稿 column that matters, the entry book's
+defaults and running results, and the visible reports' numbers. Columns are found through the defined names (rbase89.NAMES after
+build_report(ext=False) on a fresh workbook: the same layout as the file)."""
+import math
 from collections import defaultdict
+from openpyxl import Workbook
+from openpyxl.utils import column_index_from_string as CI
 
+import plitems89 as PI
 from layout89 import *
-from rbase89 import D0
-
-TOL = 0.006
-
-
-def find_cols(ws, keys, start=1):
-    """columns of a table whose keys are written consecutively on row 7 (the first match of keys[0] at or after `start`)"""
-    c = start
-    mx = ws.max_column
-    while c <= mx:
-        if ws.cell(7, c).value == keys[0] and all(ws.cell(7, c + j).value == k for j, k in enumerate(keys[:3])):
-            out = {}
-            j = c
-            while j <= mx and ws.cell(7, j).value not in (None, ''):    # the whole table: keys run on until a blank column
-                out.setdefault(ws.cell(7, j).value, j)
-                j += 1
-            return out
-        c += 1
-    raise KeyError(keys[:3])
+import rbase89 as RB
+from rbase89 import N_PARTY, NXD, POFF
+from tmodel89 import isnum, N, rnd, tr, AGE_BUCKETS, WD_DIMS
 
 
-def val(v):
-    if v is None or v == '':
-        return 0
-    if isinstance(v, bool):
-        return int(v)
-    if isinstance(v, dt.datetime):             # date-formatted cells come back as datetimes: compare the serial number
-        return (v - dt.datetime(1899, 12, 30)).total_seconds() / 86400
-    if isinstance(v, dt.time):
-        return 0
-    return v
-
-
-def same(got, want):
-    g, w = val(got), val(want)
-    if isinstance(g, (int, float)) and isinstance(w, (int, float)):
-        return abs(g - w) <= TOL
-    return str(g) == str(w)
-
-
-class Cmp:
-    def __init__(self):
-        self.n = 0
+class Checker:
+    def __init__(self, label=''):
+        self.label = label
+        self.ok = 0
         self.bad = []
 
-    def eq(self, where, got, want):
-        self.n += 1
-        if not same(got, want):
-            self.bad.append((where, got, want))
+    def eq(self, what, got, exp, tol=0.006):
+        g = got if isnum(got) else (0 if got in (None, '') else got)
+        e = exp if isnum(exp) else (0 if exp in (None, '') else exp)
+        if isnum(g) and isnum(e):
+            good = abs(g - e) <= tol + 1e-9 * max(abs(g), abs(e))
+        else:
+            good = tr(g) == tr(e)
+        if good:
+            self.ok += 1
+        else:
+            self.bad.append((what, got, exp))
+        return good
 
-    def table(self, src, sheet, keys_all, rows, check_keys, label=None, start=1, row_of=None):
-        """rows: {i (1-based): dict}; compares check_keys"""
-        ws = src[sheet]
-        cols = find_cols(ws, keys_all, start)
-        for i, want in rows.items():
-            rr = D0 + i - 1 if row_of is None else row_of(i)
-            for k in check_keys:
-                if k in want and k in cols:
-                    self.eq(f'{label or sheet}[{i}].{k}', ws.cell(rr, cols[k]).value, want[k])
+    def report(self, limit=60):
+        print(f'{self.label}: {self.ok} ok, {len(self.bad)} 不对')
+        for w, g, e in self.bad[:limit]:
+            print(f'   ✗ {w}: 表 {g!r}  模型 {e!r}')
+        return not self.bad
 
 
-def compare(src, m):
-    C = Cmp()
-    from ledger89b import build_xd  # noqa: keys only
-    xd_keys = ['blk', 'src', 'date_r', 'doc', 'biz_t', 'cus_t', 'sp_t', 'prod_t', 'qty_r', 'price_r', 'amt_r', 'inv_t', 'settle_t',
-               'exp_r', 'dj_r', 'xtype_t', 'tobiz_t', 'note']
-    ck = ['d', 'k', 'biz', 'bt', 'cus', 'pid0', 'spx', 'sp', 'rt', 'mode', 'p', 'xt', 'tb', 'tbt', 'q', 'gh', 'price', 'amt', 'djp',
-          'djamt', 'gk', 'inv', 'st', 'cstd', 'okey', 'odj', 'exr', 'eshare', 'exp', 'expsp', 'burden', 'net', 'avg', 'cost', 'ar',
-          'pid', 'prow', 'arpos', 'arneg', 'key', 'cumb', 'pe', 'ps', 'pq', 'wfe', 'wfs', 'due', 'hold', 'back', 'rel', 'unrel',
-          'opene', 'gbiz', 'openq', 'days', 'odq', 'age', 'tc', 'tr', 'oq', 'bp', 'tbp', 'b1', 'b2', 'b3', 'b4', 'pf', 'feec', 'fee',
-          'dept', 'reg', 'sup', 'err', 'warn', 'ok', 'sk']
-    rows = {}
-    for r in m.xd:
-        if r['has'] or r['i'] <= 3:
-            w = dict(r)
-            w['has'] = 1 if r['has'] else 0
-            rows[r['i']] = w
-    C.table(src, '销售底稿', xd_keys, rows, ck + ['has'])
-    gd_keys = ['date_r', 'doc', 'sup_t', 'prod_t', 'qty_r', 'price_r', 'amt_r', 'biz_t', 'region_t', 'terms', 'inv_t', 'note']
-    C.table(src, '购进底稿', gd_keys, {r['i']: r for r in m.gd if r['has']},
-            ['d', 'mi', 'k', 'pre', 'sup', 'p', 'biz', 'bt', 'q', 'cstd', 'price', 'amt', 'reg', 'tr', 'bp', 'bal', 'err', 'warn', 'st',
-             'sk'])
-    zd_keys = ['date_r', 'acct_t', 'memo', 'inc_r', 'out_r', 'cat_t', 'obj_t', 'dept_t', 'peer_t', 'note']
-    C.table(src, '资金底稿', zd_keys, {r['i']: r for r in m.zd if r['has']},
-            ['d', 'mi', 'pre', 'acct', 'cat', 'ct', 'pli', 'opid', 'peer', 'dept', 'inc', 'out', 'net', 'err', 'pc', 'warn', 'st', 'ok',
-             'cls', 'peer_t2', 'prow', 'tf', 'ff', 'w1f', 'w2f', 'hf', 'duf', 'ddf', 'of', 'lf', 'eqf', 'plx', 'poolx', 'pend', 'sk', 'skp'])
-    qk_keys = ['biz_t', 'prod_t', 'qty_r', 'price_r', 'amt_r', 'has', 'biz', 'bt', 'p', 'q', 'price', 'amt', 'err', 'ok', 'bp']
-    C.table(src, '期初底稿', qk_keys, {i: r for i, r in enumerate(m.qk, 1)}, ['biz', 'p', 'q', 'price', 'amt', 'err', 'ok', 'bp'],
-            label='期初库存')
-    qy_keys = ['item_t', 'obj_t', 'amt_r', 'has', 'it', 'opid', 'odept', 'amt', 'err', 'ok', 'prow']
-    C.table(src, '期初底稿', qy_keys, {i: r for i, r in enumerate(m.qy, 1)},
-            ['it', 'opid', 'odept', 'amt', 'err', 'ok', 'prow', 't', 'du', 'dd', 'o', 'l', 'f', 'w1', 'w2', 'h', 'inv'], label='期初余额',
-            start=len(qk_keys) + 2)
-    gz_keys = (['month_r', 'name_t'] + [k + '_r' for k in ('days', 'base', 'sen', 'bonus', 'travel', 'oadd', 'ins1', 'ins2', 'ins3',
-                                                          'ins4', 'adv', 'oded')])
-    C.table(src, '工资底稿', gz_keys, {r['i']: r for r in m.gz},
-            ['m', 'mend', 'mi', 'ry', 'base', 'sen', 'ins1', 'ins2', 'ins3', 'ins4', 'bonus', 'travel', 'oadd', 'adv', 'oded', 'gross', 'ins',
-             'pay', 'exp', 'key', 'err', 'ok', 'pid', 'prow'])
-    hb_keys = ['month_r', 'cus_t', 'prod_t', 'qty_r', 'unit_r', 'amt_r', 'who']
-    C.table(src, '红包底稿', hb_keys, {i: r for i, r in enumerate(m.hb, 1)}, ['m', 'mend', 'mi', 'cus', 'p', 'amt', 'err', 'ok', 'pid',
-                                                                                'prow', 'dept'])
-    tz_keys = ['date_r', 'obj_t', 'atype_t', 'amt_r', 'memo']
-    C.table(src, '调整底稿', tz_keys, {r['i']: r for r in m.tz}, ['d', 'mi', 'at', 'opid', 'amt', 'err', 'ok', 'prow', 't', 'w1', 'f',
-                                                                 'credit', 'sk'])
-    fy_keys = ['month_r', 'biz_t'] + [k + '_r' for k in FY_FEES]
-    C.table(src, '费用底稿', fy_keys, {i: r for i, r in enumerate(m.fy, 1)}, ['m', 'k', 'biz'] + FY_FEES + ['tot', 'err', 'ok', 'bk'])
-    fp_keys = ['biz_t', 'date_r', 'party', 'no', 'amt_r', 'tax_r', 'has', 'd', 'mi', 'biz', 'amt', 'tax', 'err', 'ok']
-    C.table(src, '发票底稿', fp_keys, {i: r for i, r in enumerate(m.fp['fj'], 1)}, ['d', 'mi', 'biz', 'amt', 'tax', 'err', 'ok'],
-            label='进项')
-    C.table(src, '发票底稿', fp_keys, {i: r for i, r in enumerate(m.fp['fx'], 1)}, ['d', 'mi', 'biz', 'amt', 'tax', 'err', 'ok'],
-            label='销项', start=len(fp_keys) + 2)
-    # 库存底稿 A (商品 × month) and B (商品: avg of the month, quantity in every 商业 at 月末)
-    kd_keys = ['p', 'k', 'mi', 'mend', 'qo', 'vo', 'qin', 'vin', 'avg', 'qout', 'vout', 'qc', 'vc']
-    rows = {}
-    for (p, k), v in m.kd.items():
-        if p <= N_SP:
-            rows[(p - 1) * NM + k + 1] = dict(v, p=p, k=k)
-    C.table(src, '库存底稿', kd_keys, rows, ['p', 'k', 'mend', 'qo', 'vo', 'qin', 'vin', 'avg', 'qout', 'vout', 'qc', 'vc'], label='库存A')
-    brows = {}
+_LAYOUT = {}
+
+
+def names():
+    """the defined names of the report book's layout (built once on a throw-away workbook)"""
+    if not _LAYOUT:
+        from report89 import build_report
+        wb = Workbook()
+        wb.remove(wb.active)
+        build_report(wb, ext=False)
+        _LAYOUT.update(RB.NAMES)
+    return _LAYOUT
+
+
+def col_of(name):
+    """(sheet, column letter, first row) of a 底稿 column name like xd_amt"""
+    ref = names()[name]
+    sheet, rng_ = ref.split('!')
+    sheet = sheet.strip("'")
+    a = rng_.split(':')[0].replace('$', '')
+    col_ = ''.join(ch for ch in a if ch.isalpha())
+    row = int(''.join(ch for ch in a if ch.isdigit()))
+    return sheet, col_, row
+
+
+def column(src, name, n):
+    sheet, col_, r0 = col_of(name)
+    ws = src[sheet]
+    c = CI(col_)
+    return [ws.cell(r0 + i, c).value for i in range(n)]
+
+
+def cmp_table(C, src, prefix, rows, keys, n=None, only=None, tol=0.006):
+    """rows: list of model dicts (row i-1 ↔ the i-th 底稿 row); keys: the columns to compare"""
+    n = n or len(rows)
+    for k in keys:
+        vals = column(src, f'{prefix}_{k}', n)
+        for i, r in enumerate(rows[:n]):
+            if only and not only(r):
+                continue
+            exp = r.get(k, 0)
+            if isinstance(exp, bool):
+                exp = int(exp)
+            C.eq(f'{prefix}_{k}[{i + 1}]', vals[i], exp, tol)
+
+
+XD_KEYS = ['d', 'k', 'biz', 'bt', 'cus', 'sp', 'rt', 'p', 'q', 'gh', 'price', 'amt', 'djp', 'djamt', 'gk', 'inv', 'js', 'who', 'gkr',
+           'cstd', 'okey', 'fr2', 'odj', 'eshare', 'exp', 'expsp', 'kd', 'burden', 'net', 'self', 'gkp', 'burp', 'avg', 'cost', 'ar',
+           'pid', 'prow', 'arpos', 'arneg', 'cumb', 'pe', 'ps', 'pq', 'wfe', 'wfs', 'due', 'hold', 'back', 'unrel', 'opene', 'gbiz',
+           'openq', 'days', 'odq', 'age', 'tr', 'oq', 'bp', 'b1', 'b2', 'b3', 'pf', 'feec', 'fee', 'dept', 'sup', 'err', 'warn', 'ok']
+GD_KEYS = ['has', 'd', 'k', 'id', 'idu', 'ik', 'pre', 'sup', 'p', 'biz', 'bt', 'q', 'price', 'amt', 'grp', 'disc', 'net', 'trk', 'tr',
+           'bp', 'bal', 'err', 'warn', 'st']
+ZD_KEYS = ['d', 'mi', 'pre', 'acct', 'cat', 'ct', 'pli', 'opid', 'peer', 'inc', 'out', 'net', 'err', 'pc', 'warn', 'st', 'ok', 'cls',
+           'peer_t2', 'prow', 'tf', 'ff', 'w1f', 'w2f', 'hf', 'duf', 'ddf', 'of', 'lf', 'eqf', 'plx', 'poolx', 'pend']
+QK_KEYS = ['biz', 'p', 'q', 'price', 'amt', 'err', 'ok', 'bp']
+QY_KEYS = ['it', 'opid', 'odept', 'amt', 'err', 'ok', 'prow', 't', 'du', 'dd', 'o', 'l', 'f', 'w1', 'w2', 'h', 'inv']
+GZ_KEYS = ['m', 'mend', 'mi', 'ry', 'base', 'sen', 'bonus', 'travel', 'ins1', 'ins2', 'ins3', 'ins4', 'oded', 'gross', 'ins', 'pay',
+           'exp', 'err', 'ok', 'pid', 'prow']
+HB_KEYS = ['m', 'mend', 'mi', 'cus', 'p', 'amt', 'err', 'ok', 'pid', 'prow', 'sp', 'dept']
+TZ_KEYS = ['d', 'mi', 'at', 'opid', 'amt', 'err', 'ok', 'prow', 't', 'w1', 'f', 'credit']
+FY_KEYS = ['biz', 'k', 'err', 'ok', 'bk', 'tot'] + FY_FEES
+SD_KEYS = ['on', 'b1', 'b2', 'b3', 'np', 'ex', 'f1', 'f2', 'f3a', 'f3b', 'f5', 'f6', 'calc', 'er3', 'bill', 'ytot', 'fee', 'xcalc',
+           'factor', 'unal', 'burden', 'sales'] + ['y' + f for f in FY_FEES]
+WD_KEYS = (['first', 'sp', 'dept', 't0', 'te', 'tq', 'tq0', 'qsale', 'qpur', 'qcash', 'qadj', 'qopen', 'qod'] + list(AGE_BUCKETS)
+           + [f'{d}{s}' for d in WD_DIMS for s in ('e', 'q', 'q0')] + ['inv0', 'eqe', 'hold', 'ar_l', 'ap_l'])
+MD_KEYS = (['on', 'sales', 'rebate', 'oinc', 'mat', 'dist', 'hb', 'rpt'] + list(PI.EXP_KEY.values())
+           + ['rev', 'cost', 'exp', 'gp', 'profit', 'eq', 'unal', 'gk', 'dj', 'fee', 'bur'])
+AC_KEYS = ['first', 'open', 'be', 'bs', 'bq0', 'bq']
+RD_KEYS = ['on', 'sales', 'dj', 'gk', 'bur', 'due', 'hold', 'back', 'adj', 'pay', 'self', 'm3ar', 'paid', 'act', 'ck']
+
+
+def compare_ledgers(m, src, C):
+    cmp_table(C, src, 'xd', m.xd, XD_KEYS, only=lambda r: r['has'] or r['pid'])
+    cmp_table(C, src, 'gd', m.gd, GD_KEYS, only=lambda r: r['has'])
+    cmp_table(C, src, 'zd', m.zd, ZD_KEYS)
+    cmp_table(C, src, 'qk', m.qk, QK_KEYS)
+    cmp_table(C, src, 'qy', m.qy, QY_KEYS)
+    cmp_table(C, src, 'gz', m.gz, GZ_KEYS, only=lambda r: r['ok'] or r['err'])
+    cmp_table(C, src, 'hb', m.hb, HB_KEYS, only=lambda r: r['ok'] or r['err'])
+    cmp_table(C, src, 'tz', m.tz, TZ_KEYS, only=lambda r: r['ok'] or r['err'])
+    cmp_table(C, src, 'fy', m.fy, FY_KEYS)
+    sd = [m.sd[(b, k)] for b in range(1, N_SY + 1) for k in range(NM)]
+    cmp_table(C, src, 'sd', sd, SD_KEYS, tol=0.006)
+    # 库存底稿: the monthly average of every product that moves
+    kd = []
     for p in range(1, N_SP + 1):
-        inr = 0 <= m.sel_k < NM
-        avg = m.kd[(p, m.sel_k)]['avg'] if inr else m.price_at('cost', p, m.mend)
-        res = (m.kd[(p, m.sel_k)]['vc'] - m.kd[(p, m.sel_k)]['qc'] * avg) if inr else 0
-        w = dict(p=p, avg=avg, res=res)
-        for b in range(1, N_SY + 1):
-            w[f'q{b}'] = m.stock_qty(b * 1000 + p, m.mend)
-        brows[p] = w
-    C.table(src, '库存底稿', ['p', 'avg', 'res'] + [f'q{b}' for b in range(1, N_SY + 1)], brows,
-            ['p', 'avg', 'res'] + [f'q{b}' for b in range(1, N_SY + 1)], label='库存B', start=len(kd_keys) + 2)
-    sd_keys = ['b', 'k', 'mi', 'mend', 'bt', 'b1', 'b2', 'b3', 'b4', 'np', 'f1', 'f2', 'f3', 'f4', 'f6', 'calc', 'er3']
-    C.table(src, '商业底稿', sd_keys, {(b - 1) * NM + k + 1: dict(v, b=b, k=k) for (b, k), v in m.sd.items()},
-            ['b', 'k', 'mend', 'b1', 'b2', 'b3', 'b4', 'np', 'f1', 'f2', 'f3', 'f4', 'f6', 'calc', 'er3', 'bill', 'ytot', 'fee', 'factor',
-             'unal', 'burden', 'sales'] + ['y' + n for n in FY_FEES])
-    wd_keys = ['pid', 't', 'j', 'name', 'first', 'dept', 'grp', 't0', 'te', 'tq', 'tq0', 'poole', 'pools', 'poolq']
-    wck = (['first', 't0', 'te', 'tq', 'tq0', 'poole', 'pools', 'poolq', 'qsale', 'qpur', 'qcash', 'qadj', 'qopen', 'qod', 'a1', 'a2',
-            'a3', 'a4'] + [f'{d}{s}' for d in ('f', 'w1', 'w2', 'h', 'o', 'du', 'dd', 'l') for s in ('e', 'q', 'q0')]
-           + ['inv0', 'eqe', 'hold'])
-    C.table(src, '往来底稿', wd_keys, m.wd, wck)
-    rd_keys = ['j', 'name', 'first', 'rt', 'mode', 'dept', 'sales', 'dj', 'gk', 'bur', 'due', 'hold', 'back', 'adj', 'tc', 'tcb', 'pay']
-    C.table(src, '人员底稿', rd_keys, m.rd, ['sales', 'dj', 'gk', 'bur', 'due', 'hold', 'back', 'adj', 'tc', 'tcb', 'pay', 'm3ar', 'paid',
-                                             'act'])
-    md_keys = ['k', 'mi', 'y', 'm', 'sales', 'rebate', 'oinc', 'mat', 'dist', 'rpt']
-    E = [f'e{i + 1}' for i in range(len(PL_EXP_ITEMS))]
-    C.table(src, '月度底稿', md_keys, {k + 1: v for k, v in m.md.items()},
-            ['mi', 'y', 'm', 'sales', 'rebate', 'oinc', 'mat', 'dist', 'rpt'] + E + ['rev', 'cost', 'exp', 'gp', 'profit', 'eq', 'unal', 'gk',
-                                                                                    'tc', 'dj'])
-    ac_keys = ['j', 'name', 'first', 'type', 'open', 'be', 'bs', 'bq0', 'bq', 'ine', 'oute', 'inq', 'outq']
-    C.table(src, '月度底稿', ac_keys, m.ac, ['first', 'open', 'be', 'bs', 'bq0', 'bq', 'ine', 'oute', 'inq', 'outq'], label='账户',
-            start=len(md_keys) + len(E) + 10)
-    return C
+        for k in range(NM):
+            kd.append(dict(avg=m.avg[(p, k)], p=p))
+    moving = {x['p'] for x in m.xd if x['p']} | {g['p'] for g in m.gd if g['tr']} | {q['p'] for q in m.qk if q['ok']}
+    cmp_table(C, src, 'kd', kd, ['avg'], only=lambda r: r['p'] in moving, tol=1e-6)
+    wd = [m.wd[i] for i in range(1, N_PARTY + 1)]
+    cmp_table(C, src, 'wd', wd, WD_KEYS, only=lambda r: r.get('first'))
+    cmp_table(C, src, 'md', m.md, MD_KEYS)
+    cmp_table(C, src, 'ac', m.ac, AC_KEYS)
+    cmp_table(C, src, 'rd', m.rd, RD_KEYS)
+
+
+# ===================================================================================== the entry book: defaults and running results
+def covered(m, sheet):
+    """cells inside a merged range other than its top-left one (they hold nothing)"""
+    out = set()
+    wb = m.fsrc if m.fsrc is not None else m.src
+    for rg in wb[sheet].merged_cells.ranges:
+        for r in range(rg.min_row, rg.max_row + 1):
+            for cc in range(rg.min_col, rg.max_col + 1):
+                if (r, cc) != (rg.min_row, rg.min_col):
+                    out.add((r, cc))
+    return out
+
+
+def compare_entry(m, src, C):
+    c = m.cell
+    gcov = covered(m, GJ)
+    # 销售录入 defaults
+    for i in range(N_XS):
+        er = XS_R0 + i
+        x = m.xd[N_QY + i]
+        if not (x['has']):
+            continue
+        g = lambda k: c(XS, XSc[k], er)
+        cus = m.L_kh.idx(tr(g('cus')))
+        kh = m.kh[cus - 1] if cus else None
+        for k, exp in (('biz', kh and m.sy[kh['biz'] - 1]['name'] if (kh and kh['biz']) else None),
+                       ('sp', kh and kh['sp_t'] if kh else None)):
+            if m.typed(XS, XSc[k], er) is None and kh:
+                C.eq(f'销售录入{XSc[k]}{er}默认', g(k), exp or '')
+        p = m.L_sp.idx(tr(g('prod')))
+        d = int(x['d']) if x['d'] else 0
+        if m.typed(XS, XSc['price'], er) is None and p:
+            C.eq(f'销售录入{XSc["price"]}{er}默认单价', g('price'), m.price_at('gh', p, d))
+        if isnum(g('qty')) and isnum(g('price')):
+            C.eq(f'销售录入{XSc["amt"]}{er}金额', g('amt'), rnd(g('qty') * g('price')))
+        if m.typed(XS, XSc['dj'], er) is None and p:
+            C.eq(f'销售录入{XSc["dj"]}{er}默认底价', g('dj'), m.price_at('dj', p, d))
+        if isnum(g('qty')) and isnum(g('dj')):
+            C.eq(f'销售录入{XSc["djamt"]}{er}底价结算', g('djamt'), rnd(g('qty') * g('dj')))
+        if m.typed(XS, XSc['settle'], er) is None and kh:
+            C.eq(f'销售录入{XSc["settle"]}{er}默认结款方式', g('settle'), tr(c(KH, KHc['settle'], KH_R0 + cus - 1)))
+        if m.typed(XS, XSc['days'], er) is None and kh:
+            kd_ = c(KH, KHc['days'], KH_R0 + cus - 1)
+            jr = m.L_js.idx(tr(g('settle')))
+            jd = c(KH, JSc['days'], JS_R0 + jr - 1) if jr else None
+            C.eq(f'销售录入{XSc["days"]}{er}默认帐期', g('days'), kd_ if isnum(kd_) else (jd if isnum(jd) else ''))
+        if m.typed(XS, XSc['invamt'], er) is None:
+            C.eq(f'销售录入{XSc["invamt"]}{er}默认发票金额', g('invamt'), g('amt') if (tr(g('inv')) == '是' and isnum(g('amt'))) else '')
+    # 采购录入 defaults
+    for i in range(N_GJ):
+        er = GJ_R0 + i
+        gr = m.gd[i]
+        if not gr['has']:
+            continue
+        g = lambda k: c(GJ, GJc[k], er)
+        p = m.L_sp.idx(tr(g('prod')))
+        if m.typed(GJ, GJc['sup'], er) is None and p:
+            C.eq(f'采购录入{GJc["sup"]}{er}默认供应商', g('sup'), m.sp[p - 1]['sup_t'])
+        if m.typed(GJ, GJc['price'], er) is None and p:
+            C.eq(f'采购录入{GJc["price"]}{er}默认进货价', g('price'), m.price_at('cost', p, int(gr['d']) if gr['d'] else 0))
+        if isnum(g('qty')) and isnum(g('price')):
+            C.eq(f'采购录入{GJc["amt"]}{er}金额', g('amt'), rnd(g('qty') * g('price')))
+        if m.typed(GJ, GJc['invamt'], er) is None and isnum(g('amt')) and (er, CI(GJc['invamt'])) not in gcov:
+            C.eq(f'采购录入{GJc["invamt"]}{er}默认发票金额', g('invamt'), g('amt') - N(g('disc')))
+    # 资金录入 running balance per account (row order; 内部转账: the 对方账户 gets the other side)
+    bal = {a['name'].lower(): a['open'] for a in m.acc if a['name']}
+    for i in range(N_ZJ):
+        er = ZJ_R0 + i
+        g = lambda k: c(ZJ, ZJc[k], er)
+        a = tr(g('acct')).lower()
+        one = (isnum(g('inc')) and tr(g('out')) == '') or (isnum(g('out')) and tr(g('inc')) == '')
+        okrow = isnum(serial_or_none(g('date'))) and int(serial_or_none(g('date'))) >= m.open and a in bal and one
+        if okrow:
+            n = N(g('inc')) - N(g('out'))
+            bal[a] += n
+            C.eq(f'资金录入{ZJc["bal"]}{er}余额', g('bal'), bal[a])
+            peer = tr(g('peer')).lower()
+            if tr(g('cat')) and m.L_cat.idx(tr(g('cat'))) and m.cat[m.L_cat.idx(tr(g('cat'))) - 1]['ct'] == CT['内部转账'] \
+                    and peer in bal and peer != a:
+                bal[peer] -= n
+    # 实时自动库存: 入库、销售、库存 of every listed row
+    for b in range(1, N_KCB + 1):
+        Ck = kc_cols(b)
+        hdr = tr(c(KC, Ck['biz'], KC_HR))
+        for i in range(N_KC):
+            er = KC_R0 + i
+            prod = tr(c(KC, Ck['prod'], er))
+            if not prod:
+                continue
+            biz = tr(c(KC, Ck['biz'], er)) or hdr
+            qin = sum(N(c(GJ, GJc['qty'], GJ_R0 + j)) for j in range(N_GJ)
+                      if tr(c(GJ, GJc['biz'], GJ_R0 + j)) == biz and tr(c(GJ, GJc['prod'], GJ_R0 + j)) == prod
+                      and isnum(serial_or_none(c(GJ, GJc['idate'], GJ_R0 + j)))
+                      and serial_or_none(c(GJ, GJc['idate'], GJ_R0 + j)) >= m.open)
+            ret = sum(N(c(XS, XSc['qty'], XS_R0 + j)) for j in range(N_XS)
+                      if tr(c(XS, XSc['biz'], XS_R0 + j)) == biz and tr(c(XS, XSc['prod'], XS_R0 + j)) == prod
+                      and N(c(XS, XSc['qty'], XS_R0 + j)) < 0 and isnum(serial_or_none(c(XS, XSc['date'], XS_R0 + j)))
+                      and serial_or_none(c(XS, XSc['date'], XS_R0 + j)) >= m.open)
+            out = sum(N(c(XS, XSc['qty'], XS_R0 + j)) for j in range(N_XS)
+                      if tr(c(XS, XSc['biz'], XS_R0 + j)) == biz and tr(c(XS, XSc['prod'], XS_R0 + j)) == prod
+                      and N(c(XS, XSc['qty'], XS_R0 + j)) > 0 and isnum(serial_or_none(c(XS, XSc['date'], XS_R0 + j)))
+                      and serial_or_none(c(XS, XSc['date'], XS_R0 + j)) >= m.open)
+            C.eq(f'实时自动库存{Ck["qin"]}{er}入库', c(KC, Ck['qin'], er), qin - ret)
+            C.eq(f'实时自动库存{Ck["qout"]}{er}销售', c(KC, Ck['qout'], er), out)
+            qc = N(c(KC, Ck['q0'], er)) + qin - ret - out
+            C.eq(f'实时自动库存{Ck["qc"]}{er}库存', c(KC, Ck['qc'], er), qc)
+            safe = c(KC, Ck['safe'], er)
+            exp = '负库存' if qc < 0 else ('低于安全库存' if (isnum(safe) and qc < safe) else '')
+            C.eq(f'实时自动库存{Ck["remind"]}{er}提醒', c(KC, Ck['remind'], er), exp)
+
+
+def serial_or_none(v):
+    from tmodel89 import serial
+    s = serial(v)
+    return s
+
+
+# ===================================================================================== the visible reports
+def find_row(ws, text, col=1, start=1, end=None):
+    for r in range(start, (end or ws.max_row) + 1):
+        if tr(ws.cell(r, col).value) == text:
+            return r
+    return None
+
+
+def compare_reports(m, src, C):
+    from report89a import PL_ROW
+    # ---- 利润分析表: 本月、本年
+    pl = src[RB.PLS]
+    k = m.sel_k
+    for key, row in PL_ROW.items():
+        if key in ('rev', 'cost', 'exp', 'profit'):
+            mon = m.md[k][key] if 0 <= k < NM else 0
+            yr = sum(x[key] for x in m.md if x['y'] == m.y and x['k'] <= k)
+        elif key in PI.GROUPS or key == 'profit':
+            continue
+        else:
+            mon = m.md[k][key] if 0 <= k < NM else 0
+            yr = sum(x[key] for x in m.md if x['y'] == m.y and x['k'] <= k)
+        C.eq(f'利润分析表 D{row} {key}', pl.cell(row, 4).value, mon)
+        C.eq(f'利润分析表 E{row} {key}', pl.cell(row, 5).value, yr)
+    # ---- 资产负债表 (资金状况)
+    zk = src[RB.ZK]
+    Tn = {}
+    for r in range(5, 60):
+        n = zk.cell(r, 8).value
+        if isinstance(n, str) and n.startswith('zk_T'):
+            Tn[int(n[4:])] = N(zk.cell(r, 9).value)
+    T = expected_T(m)
+    for s, v in T.items():
+        C.eq(f'资产负债表 zk_T{s}', Tn.get(s), v)
+    r_chk = find_row(zk, '差额（资产金额－应有的）', col=2)
+    C.eq('资产负债表 核对（应该是 0）', zk.cell(r_chk, 4).value, 0, tol=0.011)
+    # ---- 客户利润分析表 (the model by customer in its period)
+    kl = src[RB.KLR]
+    mode = {'本月': 1, '本年': 2, '区间': 3}.get(tr(kl['B3'].value), 2)
+    lo, hi = {1: (m.mstart0, m.mend), 2: (m.ypoint, m.mend), 3: (m.q_lo0, m.q_hi)}[mode]
+    spf = m.person(tr(kl['E3'].value))
+    agg = defaultdict(lambda: defaultdict(float))
+    for x in m.xd:
+        if x['ok'] and x['blk'] == 2 and x['cus'] and lo < x['d'] <= hi and (spf == 0 or x['sp'] == spf):
+            a = agg[x['cus']]
+            for kk in ('amt', 'cost', 'gkp', 'fee', 'burp'):
+                a[kk] += x[kk]
+    for h in m.hb:
+        if h['ok'] and lo < h['mend'] <= hi and (spf == 0 or m.kh[h['cus'] - 1]['sp'] == spf):
+            agg[h['cus']]['hb'] += h['amt']
+    listed = [(j, a) for j, a in agg.items() if m.L_kh.first(j) and abs(a['amt']) + abs(a['cost']) + abs(a['hb']) >= 0.005]
+    listed.sort(key=lambda t: (-rnd(t[1]['amt'] * 100, 0), t[0]))
+    for n_, (j, a) in enumerate(listed[:40]):
+        rr = 8 + n_
+        C.eq(f'客户利润分析表 A{rr}', kl.cell(rr, 1).value, m.kh[j - 1]['name'])
+        C.eq(f'客户利润分析表 D{rr}', kl.cell(rr, 4).value, a['amt'])
+        C.eq(f'客户利润分析表 E{rr}', kl.cell(rr, 5).value, a['cost'])
+        C.eq(f'客户利润分析表 H{rr}', kl.cell(rr, 8).value, a['gkp'])
+        C.eq(f'客户利润分析表 I{rr}', kl.cell(rr, 9).value, a['fee'] - a['burp'])
+        C.eq(f'客户利润分析表 J{rr}', kl.cell(rr, 10).value, a['hb'])
+        C.eq(f'客户利润分析表 K{rr}', kl.cell(rr, 11).value, a['amt'] - a['cost'] - a['gkp'] - (a['fee'] - a['burp']) - a['hb'])
+    C.eq('客户利润分析表 合计 D6', kl['D6'].value, sum(a['amt'] for _j, a in listed))
+    # ---- 产品利润分析 (本月 or 本年)
+    cb = src[RB.CB]
+    yearly = tr(cb['B3'].value) == '本年'
+    lo, hi = (m.ypoint if yearly else m.mstart0), m.mend
+    pa = defaultdict(lambda: defaultdict(float))
+    for x in m.xd:
+        if x['ok'] and x['blk'] == 2 and lo < x['d'] <= hi:
+            a = pa[x['p']]
+            for kk in ('amt', 'cost', 'djamt', 'gkp', 'fee', 'burp'):
+                a[kk] += x[kk]
+    for h in m.hb:
+        if h['ok'] and lo < h['mend'] <= hi:
+            pa[h['p']]['hb'] += h['amt']
+    rr = 9
+    for p in range(1, N_SP + 1):
+        a = pa.get(p)
+        if not m.sp[p - 1]['name'] or a is None or abs(a['amt']) + abs(a['cost']) + abs(a['djamt']) + abs(a['hb']) < 0.005:
+            continue
+        C.eq(f'产品利润分析 A{rr}', cb.cell(rr, 1).value, m.sp[p - 1]['name'])
+        C.eq(f'产品利润分析 D{rr}', cb.cell(rr, 4).value, a['amt'])
+        C.eq(f'产品利润分析 H{rr}', cb.cell(rr, 8).value, a['amt'] - a['cost'] - a['gkp'] - (a['fee'] - a['burp']) - a['hb'])
+        rr += 1
+    # ---- 业务员工资 ①
+    yg = src[RB.YWG]
+    rr = 6
+    for r in m.rd:
+        if not r['act']:
+            continue
+        C.eq(f'业务员工资 A{rr}', yg.cell(rr, 1).value, r['name'])
+        for col_, key in zip('CDEFGHIJK', ('sales', 'dj', 'gk', 'bur', 'due', 'hold', 'back', 'adj', 'pay')):
+            C.eq(f'业务员工资 {col_}{rr} {key}', yg.cell(rr, CI(col_)).value, r[key])
+        C.eq(f'业务员工资 L{rr} self', yg.cell(rr, 12).value, r['self'])
+        C.eq(f'业务员工资 N{rr} m3ar', yg.cell(rr, 14).value, r['m3ar'])
+        rr += 1
+    # ---- 未回款, 应收汇总 totals
+    wh = src[RB.WHK]
+    C.eq('未回款 K6 合计', wh['K6'].value, sum(x['openq'] for x in m.xd if x['openq'] > 0.005))
+    ys = src[RB.YSH]
+    lst = [w for w in m.wd.values() if w.get('ar_l')]
+    C.eq('应收汇总 H6 期末合计', ys['H6'].value, sum(w['tq'] for w in lst))
+    C.eq('应收汇总 D6 期初合计', ys['D6'].value, sum(w['tq0'] for w in lst))
+    # ---- 过票费用 (首页 month)
+    gp = src[RB.GPF]
+    for b in range(1, N_SY + 1):
+        if not m.L_sy.first(b) or not (0 <= k < NM):
+            continue
+        v = m.sd[(b, k)]
+        rr = 5 + b
+        C.eq(f'过票费用 {b} 用的', gp.cell(rr, 2 + 12).value, v['fee'])
+        C.eq(f'过票费用 {b} 公司负担', gp.cell(rr, 2 + 14).value, v['fee'] - v['burden'])
+
+
+def expected_T(m):
+    """the sections of 资产负债表 at 月末 from the model"""
+    X = m.mend
+    wd = [w for w in m.wd.values() if w.get('first')]
+    qo = sum(q['o'] for q in m.qy if q['prow'] == 0)
+    pend = sum(z['pend'] for z in m.zd if z['d'] <= X)
+    T = {1: sum(a['be'] for a in m.ac if a['first']), 2: sum(w['due'] for w in wd if w['due'] > 0),
+         3: sum(w['oe'] for w in wd if w['oe'] > 0) + max(0, qo), 4: sum(w['te'] for w in wd if w['t'] == 4 and w['te'] > 0),
+         5: sum(w['te'] for w in wd if w['t'] < 4 and w['te'] > 0),
+         6: (sum(q['amt'] for q in m.qk if q['ok']) + sum(g['net'] for g in m.gd if g['tr'] and g['idu'] <= X)
+             - sum(x['cost'] for x in m.xd if x['tr'] and x['d'] <= X) + sum(w['inv0'] for w in wd)),
+         7: (sum(g['net'] for g in m.gd if g['trk'] and g['pre']) + sum(g['net'] for g in m.gd if g['trk'] and not g['pre'] and g['d'] <= X)
+             - sum(g['net'] for g in m.gd if g['tr'] and g['idu'] <= X)),
+         8: max(0, pend), 9: sum(w['le'] for w in wd), 10: sum(w['dde'] for w in wd),
+         11: -sum(w['te'] for w in wd if w['t'] == 4 and w['te'] < 0), 12: sum(w['fe'] for w in wd if w['t'] == 2),
+         13: sum(w['w2e'] for w in wd if w['t'] == 3) + sum(q['w2'] for q in m.qy if q['prow'] == 0),
+         14: sum(w['w1e'] for w in wd if w['t'] == 3) + sum(q['w1'] for q in m.qy if q['prow'] == 0),
+         15: (sum(w['he'] for w in wd if w['t'] == 1) + sum(q['h'] for q in m.qy if q['prow'] == 0)
+              + sum(z['hf'] for z in m.zd if z['prow'] == 0 and z['d'] <= X)),
+         16: -sum(w['te'] for w in wd if w['t'] < 4 and w['te'] < 0), 17: -sum(w['oe'] for w in wd if w['oe'] < 0) + max(0, -qo),
+         18: max(0, -pend)}
+    return {s: rnd(v) for s, v in T.items()}
+
+
+def compare_reports2(m, src, C):
+    """more of the visible reports: 人员利润分析表 ①, 应付汇总 sections, 保证金台账, 红包汇总, 费用明细, 首页 problem counts"""
+    k = m.sel_k
+    # ---- 人员利润分析表 ① (period by its selector)
+    rp = src[RB.YWC]
+    mode = {'本月': 1, '本年': 2, '区间': 3}.get(tr(rp['E3'].value), 2)
+    lo, hi = {1: (m.mstart0, m.mend), 2: (m.ypoint, m.mend), 3: (m.q_lo0, m.q_hi)}[mode]
+    agg = defaultdict(lambda: defaultdict(float))
+    for x in m.xd:
+        if x['ok'] and x['sp'] and x['blk'] == 2 and lo < x['d'] <= hi:
+            a = agg[x['sp']]
+            for kk in ('amt', 'cost', 'gkp', 'fee', 'burp', 'djamt', 'net', 'self'):
+                a[kk] += x[kk]
+    for h in m.hb:
+        if h['ok'] and h['sp'] and lo < h['mend'] <= hi:
+            agg[h['sp']]['hb'] += h['amt']
+    rows = [j for j in range(1, N_RY + 1) if m.L_ry.first(j) and j in agg
+            and abs(agg[j]['amt']) + abs(agg[j]['cost']) + abs(agg[j]['hb']) >= 0.005]
+    r_t = find_row(rp, '合计')
+    rr = r_t + 2
+    for j in rows:
+        a = agg[j]
+        C.eq(f'人员利润分析表 A{rr}', rp.cell(rr, 1).value, m.ry[j - 1]['name'])
+        for col_, v in (('C', a['amt']), ('D', a['cost']), ('F', a['gkp']), ('G', a['fee'] - a['burp']), ('H', a['hb']),
+                        ('K', a['djamt']), ('L', a['net']), ('M', a['self'])):
+            C.eq(f'人员利润分析表 {col_}{rr}', rp.cell(rr, CI(col_)).value, v)
+        C.eq(f'人员利润分析表 I{rr}', rp.cell(rr, 9).value, a['amt'] - a['cost'] - a['gkp'] - (a['fee'] - a['burp']) - a['hb'])
+        rr += 1
+    tot = defaultdict(float)
+    for x in m.xd:
+        if x['blk'] == 2 and lo < x['d'] <= hi:
+            for kk in ('amt', 'cost', 'gkp'):
+                tot[kk] += x[kk]
+    C.eq('人员利润分析表 合计 C', rp.cell(r_t, 3).value, tot['amt'])
+    C.eq('人员利润分析表 合计 D', rp.cell(r_t, 4).value, tot['cost'])
+    # ---- 应付汇总: section totals (期末)
+    yf = src[RB.YFH]
+    wd = [w for w in m.wd.values() if w.get('first')]
+    exp_end = {1: sum(-w['tq'] for w in wd if w['t'] == 4 and w.get('ap_l') is not None and _yf_on(w, 1)),
+               2: sum(w['fq'] for w in wd if w['t'] == 2 and _yf_on(w, 2)),
+               3: sum(w['w1q'] for w in wd if w['t'] == 3 and _yf_on(w, 3))
+               + sum(q['w1'] for q in m.qy if q['prow'] == 0) + sum(z['w1f'] for z in m.zd if z['prow'] == 0 and z['d'] <= m.q_hi),
+               4: sum(w['w2q'] for w in wd if w['t'] == 3 and _yf_on(w, 4))
+               + sum(q['w2'] for q in m.qy if q['prow'] == 0) + sum(z['w2f'] for z in m.zd if z['prow'] == 0 and z['d'] <= m.q_hi),
+               5: sum(w['hq'] for w in wd if w['t'] == 1 and _yf_on(w, 5))
+               + sum(q['h'] for q in m.qy if q['prow'] == 0) + sum(z['hf'] for z in m.zd if z['prow'] == 0 and z['d'] <= m.q_hi)}
+    r = 1
+    for s in range(1, 6):
+        r = find_row(yf, '合计', start=r + 1)
+        C.eq(f'应付汇总 第{s}段 期末合计', yf.cell(r, 6).value, exp_end[s])
+    # ---- 保证金台账 totals = 资产负债表
+    bz = src[RB.BZJ]
+    r1 = find_row(bz, '合计')
+    r2 = find_row(bz, '合计', start=r1 + 1)
+    C.eq('保证金台账 上游月末合计', bz.cell(r1, 5).value, sum(w['due'] for w in wd))
+    C.eq('保证金台账 下游月末合计', bz.cell(r2, 5).value, sum(w['dde'] for w in wd))
+    # ---- 红包汇总: 月末没发 total = 资产负债表 应返红包
+    hb = src[RB.HBH]
+    C.eq('红包汇总 P5 月末没发合计', hb['P5'].value, expected_T(m)[15])
+    # ---- 费用明细 ① every month of the year
+    fy = src[RB.FYM]
+    lines = [('dist', 6), ('rpt', 7)] + [(f'e{i + 1}', 8 + i) for i in range(len(PL_EXP_ITEMS))]
+    for key, rr in lines:
+        for mth in range(1, 13):
+            km = m.y * 12 + mth - m.open_mi
+            exp = m.md[km][key] if (0 <= km < NM and km <= k) else ''
+            C.eq(f'费用明细 {key} {mth}月', fy.cell(rr, 1 + mth).value, exp)
+    # ---- 首页: problems per entry sheet (red / 注意)
+    h = src[RB.HOME]
+    cnt = {}
+    red = lambda rows: sum(1 for r in rows if r['err'])
+    cnt[XS] = (sum(1 for x in m.xd[N_QY:] if x['err']), sum(1 for x in m.xd[N_QY:] if not x['err'] and x['warn']))
+    cnt[GJ] = (red(m.gd), sum(1 for g in m.gd if not g['err'] and g['warn'] > 1))
+    cnt[ZJ] = (sum(1 for z in m.zd if z['err'] or (z['pc'] and not z['pre'])), sum(1 for z in m.zd if not z['err'] and not (z['pc'] and not z['pre'])
+                                                                              and z['warn'] > 1))
+    cnt[QY] = (red(m.qy), 0)
+    cnt[TZ] = (red(m.tz), 0)
+    cnt[GZ] = (red(m.gz), 0)
+    cnt[HB] = (red(m.hb), 0)
+    cnt[KC] = (red(m.qk), 0)
+    for r_ in range(16, 60):
+        lab = tr(h.cell(r_, 1).value)
+        if lab in cnt:
+            C.eq(f'首页 {lab} 红字', h.cell(r_, 2).value, cnt[lab][0])
+            C.eq(f'首页 {lab} 注意', h.cell(r_, 3).value, cnt[lab][1])
+
+
+def _yf_on(w, s):
+    """the 应付汇总 lists a party in section s when any of its numbers there is not 0 — the totals do not depend on it"""
+    return True

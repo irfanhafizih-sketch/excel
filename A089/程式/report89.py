@@ -1,5 +1,5 @@
-"""Build the A089 report book (报表本): the hidden 底稿 and the visible reports. ext=True: the real book (reads the entry book over
-the external link '[1]表'!); ext=False: local references (the merged check copy that LibreOffice recalculates)."""
+"""Build the A089 report book (报表本, 第三版): the hidden 底稿 and the visible reports. ext=True: the real book (reads the entry book
+over the external link '[1]表'!); ext=False: local references (the merged check copy that LibreOffice recalculates)."""
 from openpyxl.workbook.defined_name import DefinedName
 from rbase89 import *
 import ledger89a as LA
@@ -19,7 +19,7 @@ def build_report(wb, ext=True):
     sh = {}
     for n in REPORT_SHEETS:
         sh[n] = wb.create_sheet(n)
-    for n in HIDDEN:
+    for n in HIDDEN + SHOWN_HIDDEN:
         sh[n].sheet_state = 'hidden'
     LA.build_lb(sh[LB], r)
     LA.build_jgd(sh[JGD], r)
@@ -32,10 +32,6 @@ def build_report(wb, ext=True):
     LC.build_hbd(sh[HBD], r)
     LC.build_tzd(sh[TZD], r)
     LC.build_fyd(sh[FYD], r)
-    LC.build_pdd(sh[PDD], r)
-    LC.build_fpd(sh[FPD], r)
-    LC.build_rwd(sh[RWD], r)
-    LC.build_lsd(sh[LSD], r)
     LD.build_kd(sh[KD], r)
     LD.build_sd(sh[SD], r)
     LD.build_wd(sh[WD], r)
