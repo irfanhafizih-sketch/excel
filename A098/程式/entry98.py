@@ -110,7 +110,7 @@ def sheet_jc(ws):
     for r in range(5, max(ACC1, CAT1) + 1):
         ws.row_dimensions[r].height = 30 if r <= SET[SET_KEYS[-1]] else 18
     widths(ws, {'A': 34, 'B': 22, 'C': 2, 'D': 16, 'E': 8, 'F': 12, 'G': 14, 'H': 18, 'I': 30, 'J': 2, 'K': 12, 'L': 9, 'M': 16,
-                'N': 14, 'O': 60, 'P': 34, 'Q': 2, 'R': 8, 'S': 12, 'T': 2, 'U': 9, 'V': 2, 'W': 9, 'X': 2, 'Y': 7})
+                'N': 18, 'O': 60, 'P': 34, 'Q': 2, 'R': 8, 'S': 12, 'T': 2, 'U': 9, 'V': 2, 'W': 9, 'X': 2, 'Y': 7})
     ws.freeze_panes = 'A5'
     # 隐藏的类型清单（下拉用）
     for key, vals, label_ in (('xs', XS_TYPES, '销货类型'), ('jh', JH_TYPES, '进货类型'), ('tz', TZ_TYPES, '调整类型'),

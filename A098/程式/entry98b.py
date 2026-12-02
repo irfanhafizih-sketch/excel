@@ -174,9 +174,9 @@ def sheet_tz(ws):
                       '调拨＝门店、仓库之间挪货（位置填调出的、调入位置填调进去的；只挪位置，不影响成本）。盘点时实际数量跟报表本【进销存】的结存不一样，'
                       '或者商品坏了报损，一笔一行，数量填差多少（正数）：盘盈＝多出来的（按当时的平均成本入库，没有平均成本的可以填金额），盘亏、报损＝少掉的'
                       '（按当时的平均成本出库）。盘盈盘亏、报损算进利润表的营业成本。位置空着＝【基础资料】的销货默认位置。',
-                      {'date': 12, 'type': 10, 'code': 20, 'name': 16, 'loc': 9, 'loc2': 9, 'qty': 8, 'amt': 13, 'note': 24, 'tip': 44,
+                      {'date': 12, 'type': 12, 'code': 20, 'name': 16, 'loc': 14, 'loc2': 11, 'qty': 8, 'amt': 16, 'note': 24, 'tip': 44,
                        **{k: 8 for k in TZ_HIDDEN}},
-                      'D4', TAB_ORANGE, note_h=48, hdr_h=62)
+                      'D4', TAB_ORANGE, note_h=48, hdr_h=66)
     B = lambda k, r: f'{c[k]}{r}'
     for r in range(R0, TZ1 + 1):
         for k in TZ_INPUT:

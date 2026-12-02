@@ -33,7 +33,7 @@ def sheet_head(ws, text, last, sub=None):
 # ===================================================================== 首页
 def build_home(ws, ctx):
     ws.sheet_properties.tabColor = TAB_NAVY
-    widths(ws, {'A': 16, 'B': 14, 'C': 12, 'D': 14, 'E': 10, 'F': 16, 'G': 40, 'H': 14})
+    widths(ws, {'A': 26, 'B': 14, 'C': 12, 'D': 14, 'E': 10, 'F': 16, 'G': 40, 'H': 14})
     ws.merge_cells('A1:H1')
     c = ws['A1']
     c.value = '=帐套名称3&IF(帐套名称3="",""," · ")&"经营报表（建筑业多公司）"'
