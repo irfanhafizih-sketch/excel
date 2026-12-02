@@ -63,7 +63,7 @@ def build_zj(ws):
         bad = (f'OR({cat_i}=0,AND({tr(c("party"))}<>"",NOT({pv(p)})),AND({needp},NOT({pv(p)})),'
                f'AND({pl},{lf}=0),AND({pl},{tr(c("gm"))}<>"",OR({gmv}<1,{gmv}>{N_MON})),'
                f'AND({ct}={T["购置资产"]},NOT({av(c("as_i"))})),'
-               f'AND({ct}={T["内部转账"]},{c("peer_i")}=0),AND({ct}<>{T["内部转账"]},{c("peer_i")}>0))')
+               f'AND({ct}={T["内部转账"]},{c("peer_i")}=0),AND({ct}<>{T["内部转账"]},{c("peer_i")}>0),AND({tr(c("peer"))}<>"",{c("peer_i")}=0))')
         okr = f'{c("ok")}=1'
         f = {
             'date_u': '=' + dval(c('date')),

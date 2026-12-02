@@ -226,7 +226,8 @@ def build_ds(ws, r):
         ws.merge_cells(start_row=x + 1 + i, start_column=1, end_row=x + 1 + i, end_column=1)
         auto(ws, x + 1 + i, 'B', f, fmt)
     ws.column_dimensions['A'].width = 34
-    auto(ws, x + 5, 'A', f'="电损率："&TEXT(B{x + 3},"#,##0.0000")&"÷"&TEXT(B{x + 1},"#,##0.####")&"×100%＝"&TEXT(N(B{x + 4}),"0.00%")', None)
+    num4 = lambda c: f'IF(ROUND({c},4)=INT(ROUND({c},4)),TEXT({c},"#,##0"),TEXT({c},"#,##0.0000"))'
+    auto(ws, x + 5, 'A', f'="电损率："&{num4(f"B{x + 3}")}&"÷"&{num4(f"B{x + 1}")}&"×100%＝"&TEXT(N(B{x + 4}),"0.00%")', None)
     ws.merge_cells(f'A{x + 5}:F{x + 5}')
     ROWS['ds_calc'] = x + 1
     landscape(ws)
