@@ -21,7 +21,7 @@ sys.dont_write_bytecode = True
 from openpyxl import Workbook, load_workbook
 from openpyxl.workbook.external_link.external import ExternalLink, ExternalBook, ExternalSheetNames
 from openpyxl.packaging.relationship import Relationship
-from base97 import define_names, PRINT
+from base97 import define_names, PRINT, pages
 from layout97 import *
 import entry97f
 import entry97c
@@ -146,6 +146,7 @@ def main(outdir, recalc, fill=None, fill_report=None, merged_path=None, shared=T
         fill(wb)
     if note and note_book == 2:
         note(wb)
+    pages(wb)
     define_names(wb, {2})
     calc_settings(wb)
     wb.save(p2)
@@ -161,6 +162,7 @@ def main(outdir, recalc, fill=None, fill_report=None, merged_path=None, shared=T
         fill(wb)
     if note and note_book == 1:
         note(wb)
+    pages(wb)
     define_names(wb, {1})
     link(wb, [(CON_FILE, con_names)])
     calc_settings(wb)
@@ -176,6 +178,7 @@ def main(outdir, recalc, fill=None, fill_report=None, merged_path=None, shared=T
     report97.build_report(wb, False)
     if fill_report:
         fill_report(wb)
+    pages(wb)
     define_names(wb, {3})
     link(wb, [(FUND_FILE, fund_names), (CON_FILE, con_names)])
     calc_settings(wb)

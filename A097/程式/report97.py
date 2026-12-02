@@ -29,6 +29,13 @@ def build_report(wb, merged):
     rb.build_rg(ws[RG], ctx)
     for name in REPORT_HIDDEN:
         ws[name].sheet_state = 'hidden'
+    for name in REPORT_ORDER:
+        if name in REPORT_HIDDEN:
+            continue
+        lists = name in (GCL, ARP, APP, WLR)
+        page(ws[name], fit_w=3 if name == GCL else 1, portrait=name == BS, rows='4:4' if lists else None,
+             cols='A:B' if name == GCL else None)
+        wrap_note(ws[name])
     names = set()
     for name, (book, ref) in NAMES.items():
         if book == 3:

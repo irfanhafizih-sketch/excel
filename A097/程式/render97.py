@@ -1,4 +1,5 @@
-"""render97.py <xlsx> <out dir> [--cached] sheet!range ...: export each range to its own PDF page (fit to one page) to look at the
+"""render97.py <xlsx> <out dir> [--cached] [--own] sheet!range ...: export each range to its own PDF page (fit to one page; --own =
+with the sheet's own page setup, the way it prints) to look at the
 formatting (pdftoppm turns the PDFs into pictures; `pdftotext -layout` finds ###). Opens the book with its links updated (the report
 book pulls the entry book from the same folder, refreshed until two reads agree) and recalculates; --cached shows the values saved
 in the file instead (no link update, no recalculation: fast, e.g. for the merged copy _merged_recalc.xlsx). Nothing is saved back."""
@@ -9,7 +10,8 @@ from linktest import Office, _pv, refresh
 
 path, outdir = sys.argv[1], sys.argv[2]
 cached = '--cached' in sys.argv
-targets = [t for t in sys.argv[3:] if t != '--cached']
+own = '--own' in sys.argv                # keep the sheet's own page setup (how it prints), not one page per range
+targets = [t for t in sys.argv[3:] if t not in ('--cached', '--own')]
 o = Office(trusted=[os.path.dirname(os.path.abspath(path))])
 d = None
 try:
@@ -42,12 +44,13 @@ try:
         sheet, rng = t.split('!')
         sh = d.Sheets.getByName(sheet)
         ps = styles.getByName(sh.PageStyle)
-        ps.ScaleToPagesX = 1
-        ps.ScaleToPagesY = 1
-        ps.IsLandscape = True
-        w, h = ps.Width, ps.Height
-        if w < h:
-            ps.Width, ps.Height = h, w
+        if not own:
+            ps.ScaleToPagesX = 1
+            ps.ScaleToPagesY = 1
+            ps.IsLandscape = True
+            w, h = ps.Width, ps.Height
+            if w < h:
+                ps.Width, ps.Height = h, w
         sh.setPrintAreas(())
         r = sh.getCellRangeByName(rng)
         fd = uno.Any('[]com.sun.star.beans.PropertyValue', (_pv('Selection', r),))

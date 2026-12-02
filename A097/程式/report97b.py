@@ -59,7 +59,7 @@ def build_gcl(ws, ctx):
     total(ws, 5, gpr, f'=IF({rev}5=0,"",{gp}5/{rev}5)', PCTF)
     lined(ws, f'A6:{last}{5 + N_PJ}', f'${pos}6>0')
     ws.freeze_panes = 'C6'
-    PRINT[B][ws.title] = f"'{ws.title}'!$A$1:${last}$" + f'{5 + N_PJ}'
+    print_list(ws, B, last, pos, 6, 5 + N_PJ)
 
 
 # ===================================================================== 项目明细
@@ -156,7 +156,7 @@ def build_arp(ws, ctx):
     ws[f'{qd}5'] = None
     lined(ws, f'A6:{last}{5 + N_HT}', f'${pos}6>0')
     ws.freeze_panes = 'C6'
-    PRINT[B][ws.title] = f"'{ws.title}'!$A$1:${last}$" + f'{5 + N_HT}'
+    print_list(ws, B, last, pos, 6, 5 + N_HT)
 
 
 # ===================================================================== 应付账款、往来余额
@@ -180,7 +180,7 @@ def build_app(ws, ctx):
     list_block(ws, 6, N_UN, '往_cnt_ap', [(CL(1 + j), s) for j, (s, h, w) in enumerate(spec)], pos, total_row=5, fmts=fm)
     lined(ws, f'A6:{last}{5 + N_UN}', f'${pos}6>0')
     ws.freeze_panes = 'C6'
-    PRINT[B][ws.title] = f"'{ws.title}'!$A$1:${last}$" + f'{5 + N_UN}'
+    print_list(ws, B, last, pos, 6, 5 + N_UN)
 
 
 def build_wlr(ws, ctx):
@@ -204,7 +204,7 @@ def build_wlr(ws, ctx):
     list_block(ws, 6, N_UN, '往_cnt_wl', [(CL(1 + j), s) for j, (s, h, w) in enumerate(spec)], pos, total_row=5, fmts=fm)
     lined(ws, f'A6:{last}{5 + N_UN}', f'${pos}6>0')
     ws.freeze_panes = 'C6'
-    PRINT[B][ws.title] = f"'{ws.title}'!$A$1:${last}$" + f'{5 + N_UN}'
+    print_list(ws, B, last, pos, 6, 5 + N_UN)
 
 
 # ===================================================================== 资金汇总

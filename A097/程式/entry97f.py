@@ -218,7 +218,7 @@ def build_fj(ws, ctx):
                 helper(ws, r, F(k), v, INTF)
             else:
                 auto(ws, r, F(k), v, MONEYF if k == 'bal' else None)
-    finish(ws, cmap, hidden, FJ1, last, tipcol=F('tip'))
+    finish(ws, cmap, hidden, FJ1, last, tipcol=F('tip'), book=1, used=[F('date'), F('acc'), F('inc'), F('exp')])
     dv(ws, '=L_账户', f'{F("acc")}{FJ0}:{F("acc")}{FJ1}')
     dv(ws, '=L_类别', f'{F("cat")}{FJ0}:{F("cat")}{FJ1}')
     dv(ws, '=L_项目', f'{F("pj")}{FJ0}:{F("pj")}{FJ1}', warn=True)

@@ -120,7 +120,7 @@ def build_un(ws):
         ])
         f['tip'] = f'=IF({tr(c("name"))}="","",IF({chain}=0,"",INDEX(提示2,{chain})&""))'
         put(ws, r, C, f, hidden)
-    finish(ws, C, hidden, UN1, last, tipcol=C['tip'])
+    finish(ws, C, hidden, UN1, last, tipcol=C['tip'], book=2)
     dv(ws, ','.join(UN_TYPES), f'{C["type"]}{UN0}:{C["type"]}{UN1}')
     dv(ws, '=L2_公司', f'{C["own"]}{UN0}:{C["own"]}{UN1}')
     dv(ws, '=L2_项目', f'{C["dpj"]}{UN0}:{C["dpj"]}{UN1}', warn=True)
@@ -155,7 +155,7 @@ def build_pj(ws):
         ])
         f['tip'] = f'=IF({tr(c("name"))}="","",IF({chain}=0,"",INDEX(提示2,{chain})&""))'
         put(ws, r, C, f, hidden, {'nh': CNT})
-    finish(ws, C, hidden, PJ1, last, tipcol=C['tip'])
+    finish(ws, C, hidden, PJ1, last, tipcol=C['tip'], book=2)
     dv(ws, '=L2_公司', f'{C["co"]}{PJ0}:{C["co"]}{PJ1}')
     dv(ws, ','.join(PJ_STATES), f'{C["state"]}{PJ0}:{C["state"]}{PJ1}')
     nm('项目名称', loc(ws.title, C['name'], PJ0, PJ1), B)
@@ -217,7 +217,7 @@ def build_ht(ws):
         f['code'] = '=' + chain
         f['tip'] = f'=IF({c("code")}=0,"",INDEX(提示2,{c("code")})&"")'
         put(ws, r, C, f, hidden)
-    finish(ws, C, hidden, HT1, last, tipcol=C['tip'])
+    finish(ws, C, hidden, HT1, last, tipcol=C['tip'], book=2)
     dv(ws, '=L2_项目', f'{C["pj"]}{HT0}:{C["pj"]}{HT1}', warn=True)
     dv(ws, '=L2_往来', f'{C["party"]}{HT0}:{C["party"]}{HT1}', warn=True)
     dv(ws, '=L2_公司', f'{C["co"]}{HT0}:{C["co"]}{HT1}')
@@ -276,7 +276,7 @@ def build_cz(ws):
         f['code'] = '=' + chain
         f['tip'] = f'=IF({c("code")}=0,"",INDEX(提示2,{c("code")})&"")'
         put(ws, r, C, f, hidden)
-    finish(ws, C, hidden, CZ1, last, tipcol=C['tip'])
+    finish(ws, C, hidden, CZ1, last, tipcol=C['tip'], book=2)
     dv(ws, '=L2_项目', f'{C["pj"]}{CZ0}:{C["pj"]}{CZ1}', warn=True)
     dv(ws, '=L2_往来', f'{C["party"]}{CZ0}:{C["party"]}{CZ1}', warn=True)
     for k in ('kv', 'rk', 'amt', 'ok', 'code', 'hi', 'mo'):
@@ -325,7 +325,7 @@ def build_cb(ws):
         f['code'] = '=' + chain
         f['tip'] = f'=IF({c("code")}=0,"",INDEX(提示2,{c("code")})&"")'
         put(ws, r, C, f, hidden)
-    finish(ws, C, hidden, CB1, last, tipcol=C['tip'])
+    finish(ws, C, hidden, CB1, last, tipcol=C['tip'], book=2)
     dv(ws, '=L2_项目', f'{C["pj"]}{CB0}:{C["pj"]}{CB1}', warn=True)
     dv(ws, '=L2_往来', f'{C["party"]}{CB0}:{C["party"]}{CB1}', warn=True)
     dv(ws, '=L2_公司', f'{C["co"]}{CB0}:{C["co"]}{CB1}')
@@ -404,7 +404,7 @@ def build_tz(ws):
         f['code'] = '=' + chain
         f['tip'] = f'=IF({c("code")}=0,"",INDEX(提示2,{c("code")})&"")'
         put(ws, r, C, f, hidden)
-    finish(ws, C, hidden, TZ1, last, tipcol=C['tip'])
+    finish(ws, C, hidden, TZ1, last, tipcol=C['tip'], book=2)
     dv(ws, ','.join(TZ_KINDS), f'{C["kind"]}{TZ0}:{C["kind"]}{TZ1}')
     dv(ws, '=L2_项目', f'{C["pj"]}{TZ0}:{C["pj"]}{TZ1}', warn=True)
     dv(ws, '=L2_往来', f'{C["party"]}{TZ0}:{C["party"]}{TZ1}', warn=True)
@@ -444,7 +444,7 @@ def build_qw(ws):
         ])
         f['tip'] = f'=IF({chain}=0,"",INDEX(提示2,{chain})&"")'
         put(ws, r, C, f, hidden)
-    finish(ws, C, hidden, QW1, last, tipcol=C['tip'])
+    finish(ws, C, hidden, QW1, last, tipcol=C['tip'], book=2)
     dv(ws, '=L2_公司', f'{C["co"]}{QW0}:{C["co"]}{QW1}')
     dv(ws, '=L2_往来', f'{C["unit"]}{QW0}:{C["unit"]}{QW1}', warn=True)
     for k in ('ci', 'ui', 'ok', 'ap', 'ow'):
@@ -476,7 +476,7 @@ def build_qy(ws):
         ])
         f['tip'] = f'=IF({chain}=0,"",INDEX(提示2,{chain})&"")'
         put(ws, r, C, f, hidden)
-    finish(ws, C, hidden, QY1, last, tipcol=C['tip'])
+    finish(ws, C, hidden, QY1, last, tipcol=C['tip'], book=2)
     dv(ws, '=L2_公司', f'{C["co"]}{QY0}:{C["co"]}{QY1}')
     dv(ws, ','.join(QY_ITEMS), f'{C["item"]}{QY0}:{C["item"]}{QY1}')
     for k in ('ci', 'ii', 'ok', 'amt'):
@@ -604,6 +604,7 @@ def build_fp(ws, kind):
     dv(ws, '=L2_公司', f'{C["copick"]}{r0}:{C["copick"]}{r1}')
     dv(ws, '=L2_项目', f'{C["pjpick"]}{r0}:{C["pjpick"]}{r1}', warn=True)
     ws.auto_filter.ref = f'A3:{C["tip"]}{r1}'
+    print_to_last(ws, 2, C['tip'], r0, r1, ['A', 'B', 'C'], titles=False)
     p = '销项' if xx else '进项'
     for k in ('use', 'kt', 'kh', 'kpj', 'rk', 'amt', 'tax', 'total', 'ded', 'err', 'data', 'ci', 'ui', 'pi', 'mo'):
         nm(f'{p}_{k}', loc(ws.title, C[k], r0, r1), B)

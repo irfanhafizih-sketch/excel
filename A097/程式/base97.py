@@ -301,12 +301,80 @@ def put(ws, r, cmap, f, hidden, fmts=None):
             auto(ws, r, cmap[k], v, fmts.get(k))
 
 
-def finish(ws, cmap, hidden, r1, last, tipcol=None):
+def finish(ws, cmap, hidden, r1, last, tipcol=None, book=None, used=None):
+    """hide the helper columns, filter on the header; book given: print row 1 to the last row typed in (used = the columns that
+    mark a row in use, default the first three columns typed in)"""
     if tipcol:
         tip_rules(ws, tipcol, R0, r1)
     for k in hidden:
         ws.column_dimensions[cmap[k]].hidden = True
     ws.auto_filter.ref = f'A3:{last}{r1}'
+    if book:
+        if not used:
+            used = [cmap[k] for k in cmap if k not in hidden and ws[f'{cmap[k]}{r1}'].value is None][:3]
+        print_to_last(ws, book, last, R0, r1, used)
+
+
+def page(ws, fit_w=1, portrait=False, rows=None, cols=None):
+    """A4, fit_w pages wide and as many pages tall as needed; rows / cols = printed again on every page"""
+    ws.page_setup.orientation = 'portrait' if portrait else 'landscape'
+    ws.page_setup.paperSize = ws.PAPERSIZE_A4
+    ws.page_setup.fitToWidth = fit_w
+    ws.page_setup.fitToHeight = 0
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+    ws.page_margins.left = ws.page_margins.right = 0.4
+    ws.page_margins.top = ws.page_margins.bottom = 0.5
+    if rows:
+        ws.print_title_rows = rows
+    if cols:
+        ws.print_title_cols = cols
+
+
+def pages(wb):
+    """every visible sheet without a page setup yet: A4 landscape, one page wide"""
+    for ws in wb.worksheets:
+        if ws.sheet_state == 'visible' and not ws.sheet_properties.pageSetUpPr.fitToPage:
+            page(ws)
+
+
+def print_to_last(ws, book, last, r0, r1, used, head_row=3, titles=True):
+    """input sheet: print row 1 to the last row with something typed in the used columns (that row number is in a hidden cell,
+    row 2, right of everything). LOOKUP(2,1/…): WPS cuts SUMPRODUCT(MAX(…)) ranges (A013门窗)."""
+    t = ws.title
+    hc = CL(ws.max_column + 2)
+    filled = '+'.join(f'(LEN(${c}${r0}:${c}${r1})>0)' for c in used)
+    helper(ws, 2, hc, f'=MAX({head_row},IFERROR(LOOKUP(2,1/(({filled})>0),ROW(${used[0]}${r0}:${used[0]}${r1})),{head_row}))', INTF)
+    ws.column_dimensions[hc].hidden = True
+    PRINT[book][t] = f"'{t}'!$A$1:INDEX('{t}'!${last}$1:${last}${r1},'{t}'!${hc}$2)"
+    page(ws, rows=f'{head_row}:{head_row}' if titles else None)
+
+
+def print_list(ws, book, last, pos, r0, r1):
+    """report list (rows r0..r1, pos = the hidden column with each row's position, 0 = empty): print row 1 to the last listed row"""
+    t = ws.title
+    helper(ws, 2, pos, f'={r0 - 1}+COUNTIF(${pos}${r0}:${pos}${r1},">0")', INTF)
+    PRINT[book][t] = f"'{t}'!$A$1:INDEX('{t}'!${last}$1:${last}${r1},'{t}'!${pos}$2)"
+
+
+def wrap_note(ws, row=3):
+    """a note in A{row} longer than the printed width (the title row's merge): merge it across and wrap it, so paper shows all"""
+    c = ws.cell(row, 1)
+    if not isinstance(c.value, str) or c.value.startswith('='):
+        return
+    m = next((g for g in ws.merged_cells.ranges if g.min_row == 1 and g.min_col == 1), None)
+    if m is None or any(g.min_row <= row <= g.max_row for g in ws.merged_cells.ranges):
+        return
+    lastc = m.max_col
+    if any(ws.cell(row, j).value is not None for j in range(2, lastc + 1)):
+        return
+    avail = sum((ws.column_dimensions[CL(j)].width or 8.43) for j in range(1, lastc + 1) if not ws.column_dimensions[CL(j)].hidden)
+    size = c.font.sz or 11
+    units = sum(2.0 if ord(ch) > 0x2E80 else 1.0 for ch in c.value) * size / 11
+    if units <= avail * 0.95:
+        return
+    ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=lastc)
+    c.alignment = Alignment(wrap_text=True, vertical='center')
+    ws.row_dimensions[row].height = (int(units / (avail * 0.95)) + 1) * size * 1.45 + 4
 
 
 def last_row_formula(sheet, cols, r0, r1):
