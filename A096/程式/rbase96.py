@@ -1,0 +1,200 @@
+"""Shared pieces of the report book: sheet names, short names for the entry-book ranges, 首页 selectors (年 B4, 月 D4), 利润表 lines."""
+from openpyxl.utils import get_column_letter as CL, column_index_from_string as CI
+from common import *
+from layout96 import *
+from calc96 import esc, tr, chooser, check_name, rate_of
+
+HOME, LR, ZCB, KB, CD, DJS, DS, DC, ZL, YC, GD_, HTR, FYM, ZJH, ZJM, SM = (
+    '首页', '利润表', '资产负债表', '经营看板', '车队对账', '电价计算', '电损分析', '度电成本', '往来账龄', '资金预测', '股东投入', '合同汇总',
+    '费用明细', '资金汇总', '折旧摊销', '使用说明')
+YDD, WLG, ZCD, ZHD, LBD = ('月度底稿', '往来底稿', '资产底稿', '账户底稿', '类别底稿')
+VISIBLE = [HOME, LR, ZCB, KB, CD, DJS, DS, DC, ZL, YC, GD_, HTR, FYM, ZJH, ZJM, SM]
+HIDDEN = [YDD, WLG, ZCD, ZHD, LBD]
+REPORT_SHEETS = VISIBLE + HIDDEN
+assert not set(REPORT_SHEETS) & set(ENTRY_SHEETS)
+D0 = 6                   # first data row of the hidden 底稿 sheets (header on row 5)
+DATE_CN = 'yyyy"年"m"月"d"日"'
+MONTH_CN = 'yyyy"年"m"月"'
+NUM = '#,##0.##;[Red]-#,##0.##;"-"'
+KWH = '#,##0.00;[Red]-#,##0.00;"-"'
+RATE = '0.00%;[Red]-0.00%;"-"'
+UNIT = '#,##0.00;[Red]-#,##0.00;"-"'
+UPRICE = '#,##0.0000;[Red]-#,##0.0000;"-"'
+PRICE6 = '0.000000;[Red]-0.000000;"-"'
+GEN = 'General'
+
+# 利润表（不含税）
+PL_LINES = [('re', '售电收入—电费（不含税）'), ('rs', '售电收入—服务费（不含税）'), ('ro', '其他业务收入（场地租金、服务管理费）'), ('rev', '一、营业收入'),
+            ('ce', '购电成本—电度电费（不含税）'), ('cb', '购电成本—基本电费（不含税）'), ('cd', '折旧摊销（计入营业成本）'),
+            ('co', '其他营业成本（运维、高压线路租金、平台软件…）'), ('cogs', '二、营业成本'), ('gp', '三、毛利'),
+            ('et', '税金及附加'), ('es', '销售费用'), ('ea', '管理费用'), ('ef', '财务费用（手续费－利息收入）'), ('op', '四、营业利润'),
+            ('o1', '加：其他收益（补贴）'), ('o2', '加：营业外收入'), ('o3', '加：资产处置收益（损失为负）'), ('o5', '减：营业外支出'),
+            ('pbt', '五、利润总额'), ('it', '减：所得税'), ('np', '六、净利润')]
+PLK = [k for k, _ in PL_LINES]
+SUBT = {'rev', 'cogs', 'gp', 'op', 'pbt', 'np'}
+
+NAMES = {}               # short defined names (entry ranges, hidden-sheet columns, selectors)
+ROWS = {}                # row / column positions other sheets (and the test) point at
+PRINT = {}               # sheet -> print area formula (ends at a row worked out by a formula; written after saving)
+
+
+def nm(name, ref):
+    assert NAMES.get(name, ref) == ref, (name, NAMES[name], ref)
+    low = {k.lower(): k for k in NAMES}
+    assert name.lower() not in low or low[name.lower()] == name, ('名称只差大小写（Excel 当成同一个）', name, low.get(name.lower()))
+    check_name(name)
+    NAMES.setdefault(name, ref)
+    return name
+
+
+def loc(sheet, col_, r0, r1):
+    return f"'{sheet}'!${col_}${r0}:${col_}${r1}"
+
+
+class R:
+    """ranges of the entry book; each one gets a short defined name (zj_net, sd_re, …) so the formulas stay small."""
+    def __init__(self, ext):
+        self.ext = ext
+
+    def X(self, sheet):
+        return f"'[1]{sheet}'!" if self.ext else f"'{sheet}'!"
+
+    def c(self, sheet, col_, r0, r1):
+        return f"{self.X(sheet)}${col_}${r0}:${col_}${r1}"
+
+    def cell(self, sheet, col_, row):
+        return f"{self.X(sheet)}${col_}${row}"
+
+    def n(self, prefix, sheet, cols, k, r0, r1):
+        return nm(f'{prefix}_{k}', self.c(sheet, cols[k], r0, r1))
+
+    def zj(self, k): return self.n('zj', ZJ, ZJc, k, R0, ZJ1)
+    def sd(self, k): return self.n('sd', SD, SDc, k, R0, SD1)
+    def pt(self, k): return self.n('pt', PT, PTc, k, R0, PT1)
+    def gj(self, k): return self.n('gj', GJ, GJc, k, R0, GJ1)
+    def dj(self, k): return self.n('dj', DJ, DJc, k, R0, DJ1)
+    def zc(self, k): return self.n('zc', ZC, ZCc, k, R0, ZC1)
+    def ht(self, k): return self.n('ht', HT, HTc, k, R0, HT1)
+    def qc(self, k): return self.n('qc', QC, QCc, k, R0, QC1)
+    def dw(self, k): return self.n('dw', DW, DWc, k, R0, DW1)
+    def acc(self, k): return self.n('acc', JC, dict(ACCc, type_i=JCh['acctype'], first=JCh['accfirst']), k, ACC0, ACC1)
+    def cat(self, k): return self.n('cat', JC, dict(CATc, type_i=JCh['cattype'], first=JCh['catfirst'], lf=JCh['catlf']), k, CAT0, CAT1)
+
+    def setting(self, k):
+        return self.cell(JC, 'B', SET[k])
+
+    def helper(self, name):
+        """the hidden helper cells of 基础资料 (Y5 开账日 …)"""
+        return self.cell(JC, HC, 5 + HC_ITEMS.index(name))
+
+
+def hidden_names(ws, items, col_label, col_value, row0=2):
+    """small helper cells (label / value, hidden columns) that get short names."""
+    for i, (name, f, fmt) in enumerate(items):
+        rr = row0 + i
+        helper(ws, rr, col_label, name)
+        helper(ws, rr, col_value, f, fmt)
+        nm(name, f"'{ws.title}'!${col_value}${rr}")
+    for c in (col_label, col_value):
+        ws.column_dimensions[c].hidden = True
+
+
+def home_names(ws, r):
+    """首页 selectors (B4 年份, D4 月份: empty = the year / month of the last row) and derived cells."""
+    inp(ws, 4, 'B', None, '0"年"')
+    inp(ws, 4, 'D', None, '0"月"')
+    s = lambda k: r.setting(k)
+    items = [
+        ('开账日期', f'=N({r.helper("开账日")})', DATE),
+        ('报_电费税率', f'=N({r.helper("电费税率")})', '0.0000'),
+        ('报_服务费税率', f'=N({r.helper("服务费税率")})', '0.0000'),
+        ('报_购电税率', f'=N({r.helper("购电税率")})', '0.0000'),
+        ('报_总功率', f'=N({r.helper("总功率")})', INT),
+        ('报_电损提醒', f'=N({r.helper("电损提醒")})', '0.0000'),
+        ('报_桩数', f'=N({s("nf")})+N({s("ns")})', INT),
+        ('最后记录日期', f'=MAX(开账日期,N({r.helper("最后记录日")}))', DATE),
+        ('最后月序号', f'=MAX(1,N({r.helper("最后月序")}))', INT),
+        ('选年', f"=IF(ISNUMBER('{HOME}'!$B$4),INT('{HOME}'!$B$4),YEAR(最后记录日期))", INT),
+        ('选月', f"=IF(ISNUMBER('{HOME}'!$D$4),MIN(12,MAX(1,INT('{HOME}'!$D$4))),IF(选年=YEAR(最后记录日期),MONTH(最后记录日期),12))", INT),
+        ('年初', '=DATE(选年,1,1)', DATE),
+        ('月初', '=DATE(选年,选月,1)', DATE),
+        ('月末', '=DATE(选年,选月+1,0)', DATE),
+        ('当月天数', '=DAY(月末)', INT),
+        ('月序', '=(选年-YEAR(开账日期))*12+选月-MONTH(开账日期)+1', INT),
+        ('年初月序', '=月序-选月+1', INT),
+        ('本月序', f'=IF(AND(月序>=1,月序<={N_MON}),月序,-1)', INT),            # SUMIFS on 月序 = this (−1 = none)
+        ('末序', f'=MAX(0,MIN({N_MON},月序))', INT),                           # cumulative to 月末: 月序 1..末序
+        ('月初序', f'=MAX(0,MIN({N_MON},月序-1))', INT),                       # cumulative to 月初 − 1
+        ('初序', f'=MAX(0,MIN({N_MON},年初月序-1))', INT),                     # cumulative to 年初 − 1 (0 = 开账那天)
+        ('年起序', '=MAX(1,年初月序)', INT),                                   # 本年：月序 年起序..末序
+        ('期间', '=选年&"年"&选月&"月"', None),
+        ('公司名', f'=IF(TRIM({s("name")}&"")="","宁夏鸿途智运新能源科技有限公司",TRIM({s("name")}&""))', None),
+    ]
+    hidden_names(ws, items, 'Y', 'Z')
+
+
+def landscape(ws, portrait=False):
+    ws.page_setup.orientation = 'portrait' if portrait else 'landscape'
+    ws.page_setup.paperSize = ws.PAPERSIZE_A4
+    ws.page_setup.fitToWidth = 1
+    ws.page_setup.fitToHeight = 0
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+    ws.page_margins.left = ws.page_margins.right = 0.4
+    ws.page_margins.top = ws.page_margins.bottom = 0.5
+
+
+def mrange(rng, lo, hi):
+    """SUMIFS / COUNTIFS criteria: month number between lo and hi"""
+    return f'{rng},">="&{lo},{rng},"<="&{hi}'
+
+
+def upto(rng, n):
+    """SUMIFS criteria: month number 1..n (n = 0 → nothing)"""
+    return f'{rng},">0",{rng},"<="&{n}'
+
+
+def at_now(name):
+    """value of a 月度底稿 column at the selected month (0 outside the book)"""
+    return f'IF(本月序<1,0,INDEX({name},本月序))'
+
+
+def year_sum(name):
+    """sum of a 月度底稿 column over the selected year up to the selected month"""
+    return f'SUMIFS({name},ydd_m,">="&年起序,ydd_m,"<="&末序)'
+
+
+def cum_sum(name):
+    """sum of a 月度底稿 column from 开账 to the selected month"""
+    return f'SUMIFS({name},ydd_m,"<="&末序)'
+
+
+def ym(i):
+    """月序 of month i (1..12) of the year picked on 首页"""
+    return f'(年初月序+{i - 1})'
+
+
+def at_m(name, i):
+    """value of a 月度底稿 column in month i of the year (0 outside the book's months)"""
+    return f'IF(AND({ym(i)}>=1,{ym(i)}<={N_MON}),INDEX({name},{ym(i)}),0)'
+
+
+def div(a, b):
+    return f'IF(ABS({b})<0.000001,"",({a})/({b}))'
+
+
+def jump(ws, row, col_, text, target):
+    c = ws.cell(row, CI(col_), text)
+    c.hyperlink = f'#{target}'
+    c.font = F_LINK
+    return c
+
+
+def listing(ws, r0, n, cum, hc, specs):
+    """k-th row (r0 + k − 1) shows the 底稿 row whose running count `cum` reaches k. specs: (col, fn(idx) → formula body, fmt)."""
+    for k in range(1, n + 1):
+        x = r0 + k - 1
+        helper(ws, x, hc, f'=IFERROR(MATCH({k},{cum},0),0)', INT)
+        i = f'${hc}{x}'
+        for col_, fn, fmt in specs:
+            auto(ws, x, col_, f'=IF({i}=0,"",{fn(i)})', fmt)
+    ws.column_dimensions[hc].hidden = True

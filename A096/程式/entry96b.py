@@ -1,0 +1,143 @@
+"""Entry book, part 2: 资金台帐 (all accounts mixed, a running balance on every row; 收支类别 drives what a row means)."""
+from ebase96 import *
+
+
+def _first(t):
+    """the first 收支类别 of a type (淡绿 default)"""
+    return f'IFERROR(INDEX(类别,MATCH({t},类别类型码,0))&"","")'
+
+
+def build_zj(ws):
+    C = ZJc
+    T = CT
+    last = list_sheet(ws, ZJ_SPEC, C, ZJ_INPUT + ZJ_CALC, ZJ_HIDDEN, ZJ1, f'{CO} 宁夏鸿途充电站 · 资金台帐（所有账户收支混合登记，一笔一行，余额即时算）',
+                      '每一笔钱记一行：日期、账户（空着＝【基础资料】第一个账户）、摘要、收入或支出（一行只填一边），余额自动接着算（这个账户记到这一行）。收支类别（淡绿）'
+                      '自动带：填了对方账户＝内部转账，填了资产编号＝购置资产，填了往来单位按单位的类型（车队、拉卡拉＝收充电款，供电局、设备商、施工方、供应商＝付款，'
+                      '员工＝工资），股东的要自己选（股东投资款或股东借款），别的从下拉选。费用、收入按「归属月份」进利润表（空着＝日期那个月；5 月发生 6 月才付的报销填 5 月），'
+                      '钱照日期算。可以按往来单位、收支类别、账户筛选（第 3 行的筛选按钮）。红字的行钱照样算在账户上，分类算「待查」（资产负债表一行，首页有提示）。'
+                      '可以在下面接着记，不要在中间插行。',
+                      {'date': 15, 'acct': 13, 'memo': 30, 'inc': 13, 'out': 13, 'bal': 14, 'party': 22, 'cat': 16, 'gm': 12, 'peer': 13,
+                       'asset': 11, 'ht': 12, 'inv': 8, 'note': 22, 'tip': 44},
+                      'D4', TAB_GREEN, note_h=100, hdr_h=58,
+                      fmts={'date': DATE_CN, 'inc': MONEY, 'out': MONEY, 'gm': MONTH_CN, 'asset': TEXT, 'ht': TEXT})
+    L_, M_, K_, P_ = C['key'], C['pkey'], C['bal'], C['pbal']
+
+    def prev_row(key, r):
+        if r == R0:
+            return '0'
+        a = max(R0, r - ZJ_WIN)
+        if a == R0:
+            return f'IFERROR(LOOKUP(2,1/((${L_}${R0}:{L_}{r - 1}={key})+(${M_}${R0}:{M_}{r - 1}={key})),ROW(${L_}${R0}:{L_}{r - 1})),0)'
+        win = f'LOOKUP(2,1/(({L_}{a}:{L_}{r - 1}={key})+({M_}{a}:{M_}{r - 1}={key})),ROW({L_}{a}:{L_}{r - 1}))'
+        full = f'LOOKUP(2,1/((${L_}${R0}:{L_}{a - 1}={key})+(${M_}${R0}:{M_}{a - 1}={key})),ROW(${L_}${R0}:{L_}{a - 1}))'
+        return f'IFERROR({win},IFERROR({full},0))'
+
+    def prev_bal(key, prow, r):
+        opening = f'N(INDEX(账户期初,{key}))'
+        if r == R0:
+            return opening
+        i = f'{prow}-{R0 - 1}'
+        return (f'IF({prow}=0,{opening},IF(INDEX(${L_}${R0}:{L_}{r - 1},{i})={key},N(INDEX(${K_}${R0}:{K_}{r - 1},{i})),'
+                f'N(INDEX(${P_}${R0}:{P_}{r - 1},{i}))))')
+
+    for r in range(R0, ZJ1 + 1):
+        c = lambda k: f'{C[k]}{r}'
+        p, ct, gs, cat_i = c('p_i'), c('ct'), c('gs'), c('cat_i')
+        content = (f'OR({tr(c("date"))}<>"",N({c("inc")})<>0,N({c("out")})<>0,{tr(c("memo"))}<>"",{tr(c("party"))}<>"",'
+                   f'{tr(c("peer"))}<>"",{tr(c("asset"))}<>"")')
+        ptype = f'INDEX(单位类型码,MAX(1,{p}))'
+        named = lambda nm_, t: f'IFERROR(INDEX(类别,MATCH("{nm_}",类别,0))&"",{_first(T[t]) if t else chr(34) * 2})'
+        bytype = (f'CHOOSE(MAX(1,{ptype}),{named("收充电款", "收款")},{named("收充电款", "收款")},{named("收其他客户款", "收款")},'
+                  f'{named("付电费（预存）", "付款")},{named("付设备款", "付款")},{named("付工程款", "付款")},{named("付其他供应商款", "付款")},'
+                  f'"",{named("工资", None)},{_first(T["往来款"])})')
+        calc_cell(ws, r, C['cat'], (f'=IF(NOT({content}),"",IF({tr(c("peer"))}<>"",{_first(T["内部转账"])},IF({tr(c("asset"))}<>"",'
+                                    f'{_first(T["购置资产"])},IF(AND({p}>0,{ptype}>0),{bytype},""))))'), GEN)
+        du = c('date_u')
+        md = mon(du)
+        pi = idx(c('peer'), '账户')
+        eff = c('eff')
+        pl = f'OR({ct}={T["费用"]},{ct}={T["收入"]})'
+        lf = f'N(INDEX(类别末级,MAX(1,{cat_i})))'
+        gmv = f'IF(ISNUMBER({c("gm")}),{mon(c("gm"))},0)'
+        needp = f'OR({ct}={T["收款"]},{ct}={T["付款"]},{ct}={T["往来款"]},{ct}={T["借款"]},{ct}={T["股东投入"]},{ct}={T["股东取款"]})'
+        bad = (f'OR({cat_i}=0,AND({tr(c("party"))}<>"",NOT({pv(p)})),AND({needp},NOT({pv(p)})),'
+               f'AND({pl},{lf}=0),AND({pl},{tr(c("gm"))}<>"",OR({gmv}<1,{gmv}>{N_MON})),'
+               f'AND({ct}={T["购置资产"]},NOT({av(c("as_i"))})),'
+               f'AND({ct}={T["内部转账"]},{c("peer_i")}=0),AND({ct}<>{T["内部转账"]},{c("peer_i")}>0))')
+        okr = f'{c("ok")}=1'
+        f = {
+            'date_u': '=' + dval(c('date')),
+            'acc_i': f'=IF({tr(c("acct"))}="",IF(INDEX(账户,1)&""<>"",1,0),{idx(c("acct"), "账户")})',
+            'ok': (f'=IF(AND({du}>=开账日,{md}<={N_MON},{c("acc_i")}>0,{numok(c("inc"), c("out"))},OR(N({c("inc")})<>0,N({c("out")})<>0),'
+                   f'OR(N({c("inc")})=0,N({c("out")})=0)),1,0)'),
+            'mi': f'=IF({okr},{md},0)',
+            'acc_t': f'=IF({c("acc_i")}=0,0,INDEX(账户类型码,{c("acc_i")}))',
+            'cat_i': '=' + idx(c('cat'), '类别'),
+            'ct': f'=IF({cat_i}=0,0,INDEX(类别类型码,{cat_i}))',
+            'gs': f'=IF({cat_i}=0,0,{lf})',
+            'cg': f'=IF({cat_i}=0,0,N(INDEX(类别分组码,{cat_i})))',
+            'p_i': '=' + idx(c('party'), '单位'),
+            'p_t': f'=IF({p}=0,0,INDEX(单位类型码,{p}))',
+            'peer_i': f'=IF({pi}={c("acc_i")},0,{pi})',
+            'as_i': '=' + asset_of(c('asset')),
+            'eff': f'=IF(OR({c("ok")}=0,{ct}=0),0,IF({bad},0,{ct}))',
+            'gi': f'=IF(OR({eff}={T["费用"]},{eff}={T["收入"]}),IF({tr(c("gm"))}="",{c("mi")},{gmv}),{c("mi")})',
+            'net': f'=IF({okr},ROUND(N({c("inc")})-N({c("out")}),2),0)',
+            'amt': f'=IF({eff}={T["费用"]},-{c("net")},IF({eff}={T["收入"]},IF({gs}=5,-{c("net")},{c("net")}),0))',
+            'k': f'=IF(OR({eff}={T["费用"]},{eff}={T["收入"]}),{gs}*1000+{c("gi")},0)',
+            'ck': f'=IF(OR({eff}={T["费用"]},{eff}={T["收入"]}),{cat_i}*1000+{c("gi")},0)',
+            'gk': f'=IF(AND({eff}={T["费用"]},{gs}<=5),{c("cg")}*1000+{c("gi")},0)',
+            'hu': f'=IF(OR({eff}={T["收款"]},{eff}={T["付款"]}),{p},0)',
+            'ou': f'=IF({eff}={T["往来款"]},{p},0)',
+            'lu': f'=IF({eff}={T["借款"]},{p},0)',
+            'su': f'=IF(OR({eff}={T["股东投入"]},{eff}={T["股东取款"]}),{p},0)',
+            'htk': f'=IF({tr(c("ht"))}="",0,IFERROR(MATCH({esc(skey(c("ht")))},合同键,0),-1))',
+            'sk': f'=IF(AND(OR({eff}={T["收款"]},{eff}={T["付款"]}),{p}>0),{du}*100000+{SK_OFF["zj"] + r - R0 + 1},0)',
+            'key': f'=IF({okr},{c("acc_i")},0)',
+            'pkey': f'=IF({eff}={T["内部转账"]},{c("peer_i")},0)',
+        }
+        key, pkey = f'{L_}{r}', f'{M_}{r}'
+        f['prow'] = f'=IF({key}=0,0,{prev_row(key, r)})'
+        f['pprow'] = f'=IF({pkey}=0,0,{prev_row(pkey, r)})'
+        f['bal'] = f'=IF({key}=0,"",ROUND({prev_bal(key, c("prow"), r)}+N({c("inc")})-N({c("out")}),2))'
+        f['pbal'] = f'=IF({pkey}=0,"",ROUND({prev_bal(pkey, c("pprow"), r)}-N({c("inc")})+N({c("out")}),2))'
+        f['tip'] = codechain(datechk(c('date'), du, '没填日期', '（开账以前的，不算：开账那天的余额填在【基础资料】② 期初余额）') + [
+            (f'AND({tr(c("acct"))}<>"",{c("acc_i")}=0)', '账户不在【基础资料】② 资金账户'),
+            (f'{c("acc_i")}=0', '【基础资料】还没有账户'),
+            (f'NOT({numok(c("inc"), c("out"))})', '收入、支出要填数字'),
+            (f'AND(N({c("inc")})<>0,N({c("out")})<>0)', '一行只填收入或支出一边'),
+            (f'AND(N({c("inc")})=0,N({c("out")})=0)', '没填金额'),
+            (f'AND({tr(c("peer"))}<>"",{c("peer_i")}=0)', '对方账户不对（不在账户表，或者跟本账户一样）'),
+            (f'{tr(c("cat"))}=""', '收支类别没选（工资、办公费、收充电款、付款…从下拉选）'),
+            (f'{cat_i}=0', '收支类别不在【基础资料】③'),
+            (f'AND({tr(c("party"))}<>"",{p}=0)', '往来单位不在【往来单位】表'),
+            (f'AND({tr(c("party"))}<>"",NOT({pv(p)}))', '【往来单位】表这个单位那一行有问题'),
+            (f'AND({needp},{p}=0)', '收款、付款、往来款、借款、股东的要选往来单位'),
+            (f'AND({pl},{lf}=0)', '这个类别没设好利润表项目（【基础资料】③）'),
+            (f'AND({pl},{tr(c("gm"))}<>"",NOT(ISNUMBER({c("gm")})))', '归属月份要填日期（那个月哪天都可以）'),
+            (f'AND({pl},ISNUMBER({c("gm")}),{gmv}<1)', '归属月份在开账以前'),
+            (f'AND({pl},ISNUMBER({c("gm")}),{gmv}>{N_MON})', MON_MSG),
+            (f'AND({ct}={T["购置资产"]},{tr(c("asset"))}="")', '购置资产要填资产编号（【资产登记】的编码）'),
+            (f'AND({ct}={T["购置资产"]},{c("as_i")}<=0)', '资产编号不在【资产登记】'),
+            (f'AND({ct}={T["购置资产"]},NOT({av(c("as_i"))}))', '【资产登记】这个资产那一行有问题'),
+            (f'AND({ct}={T["内部转账"]},{c("peer_i")}=0)', '内部转账要选对方账户'),
+            (f'AND({ct}<>{T["内部转账"]},{c("peer_i")}>0)', '填了对方账户的，收支类别要选内部转账'),
+            (f'AND({ct}={T["内部转账"]},{tr(c("party"))}<>"")', '注意：内部转账不用填往来单位（不算）'),
+            (f'AND({tr(c("asset"))}<>"",{ct}<>{T["购置资产"]})', '注意：只有「购置资产」才用资产编号（这个不算）'),
+            (f'AND({tr(c("gm"))}<>"",NOT({pl}))', '注意：只有费用、收入才用归属月份（这个不算）'),
+            (f'{c("htk")}<0', '注意：合同编码不在【合同台账】（合同台账算不到这一笔）'),
+            (f'AND({ct}={T["收款"]},{p}>0,{c("p_t")}>3)', '注意：收款的单位不是客户类型'),
+            (f'AND({ct}={T["付款"]},{p}>0,OR({c("p_t")}<4,{c("p_t")}>7))', '注意：付款的单位不是供应商类型'),
+            (f'AND(OR({ct}={T["股东投入"]},{ct}={T["股东取款"]}),{p}>0,{c("p_t")}<>{DT["股东"]})', '注意：股东投入、取款的单位不是股东类型'),
+            (f'AND({c("ok")}=1,N({K_}{r})<-0.005,{c("acc_t")}<>6)', '注意：这个账户的余额是负数'),
+        ], empty_if=f'NOT({content})')
+        f['err'] = err_flag(c('tip'))
+        put(ws, r, C, f, ZJ_HIDDEN, {'date_u': DATE, 'net': MONEY, 'amt': MONEY, 'bal': MONEY, 'pbal': MONEY, 'sk': '0'})
+    finish(ws, C, ZJ_HIDDEN, C['tip'], ZJ1, last)
+    print_to_last(ws, [C['date'], C['memo'], C['inc'], C['out']], C['err'], last, ZJ1)
+    dv(ws, '=L_账户', f'{C["acct"]}{R0}:{C["acct"]}{ZJ1}')
+    dv(ws, '=L_单位', f'{C["party"]}{R0}:{C["party"]}{ZJ1}', warn=True)
+    dv(ws, '=L_类别', f'{C["cat"]}{R0}:{C["cat"]}{ZJ1}', warn=True)
+    dv(ws, '=L_账户', f'{C["peer"]}{R0}:{C["peer"]}{ZJ1}')
+    dv(ws, '=L_资产', f'{C["asset"]}{R0}:{C["asset"]}{ZJ1}', warn=True)
+    dv(ws, '有,无,往来', f'{C["inv"]}{R0}:{C["inv"]}{ZJ1}', warn=True)
