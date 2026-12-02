@@ -750,10 +750,9 @@ class Model:
             ok = mo > 0 and ai > 0 and ci > 0 and has and numok
             x['ok'] = 1 if ok else 0
             if ok:
-                prior = last_bal.get(ai, N(self.acc[ai - 1]['open']))
-                bal = xround(prior + amt, 2)
-                last_bal[ai] = bal
-                x['bal'] = bal
+                cum = last_bal.get(ai, 0) + amt
+                last_bal[ai] = cum
+                x['bal'] = xround(N(self.acc[ai - 1]['open']) + cum, 2)
             else:
                 x['bal'] = None
             q = ci

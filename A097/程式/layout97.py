@@ -101,7 +101,9 @@ N_QW = cap(500, 80)                        # 期初往来
 N_QY = cap(100, 40)                        # 期初余额
 N_XX = cap(3000, 120)                      # 销项发票
 N_JX = cap(5000, 160)                      # 进项发票
-WIN = 300                                  # 资金台帐 余额: look for the account's previous row this far up first
+BAL_B = 300                                # 资金台帐 余额: blocks of 300 rows; 清单 holds every account's balance at the end of each block
+N_BLK = -(-N_FJ // BAL_B)                  # blocks of 资金台帐
+CP_C0, CP_R0 = 26, 4                       # 清单: the block-end balances from column Z, row 4 (one row per account)
 N_RET_DUMMY = 0
 
 # ===================================================================== book 1: 资金台帐
@@ -142,7 +144,7 @@ FJ_SPEC = [('date', '日期'), ('party', '对方名称'), ('acc', '账户名称'
 FJc = cols_of(FJ_SPEC, start=1)            # A..N
 FJ_INPUT = ['date', 'party', 'acc', 'pj', 'cat', 'memo', 'inc', 'exp', 'inv', 'note', 'app']
 FJH_SPEC = [('ai', '账户序'), ('ci', '公司序'), ('ki', '类别序'), ('ty', '类型'), ('pi', '项目序'), ('ui', '往来序'),
-            ('hi', '合同序'), ('amt', '净额'), ('mo', '月序'), ('ok', '算'), ('prev', '上一笔'), ('ka', '账户键'), ('kc', '对方键'),
+            ('hi', '合同序'), ('amt', '净额'), ('mo', '月序'), ('ok', '算'), ('ak', '余额账户'), ('ka', '账户键'), ('kc', '对方键'),
             ('kp', '项目成本键'), ('kf', '现金流量键'), ('kr', '收入键'), ('code', '问题码')]
 FJh = cols_of(FJH_SPEC, start=16)          # P..AF
 FJ0, FJ1 = R0, R0 + N_FJ - 1

@@ -111,17 +111,15 @@ def build_fs(ws, ctx):
 def fj_formulas(r):
     """the worked-out cells of 资金台帐 row r"""
     c = lambda k: f'{F(k)}{r}'
-    lo = r - WIN
-    A, Pc, Yc, Ic = F('ai'), F('ai'), F('ok'), F('bal')
-    if lo <= FJ0:
-        prev = (f'=IF({c("ok")}<>1,0,IFERROR(LOOKUP(2,1/((${Pc}${FJ0}:{Pc}{r - 1}={c("ai")})*(${Yc}${FJ0}:{Yc}{r - 1}=1)),'
-                f'ROW(${Pc}${FJ0}:{Pc}{r - 1})),0))') if r > FJ0 else '=0'
-        prior = f'INDEX(${Ic}${FJ0}:{Ic}{r - 1},{c("prev")}-{FJ0 - 1})' if r > FJ0 else '0'
+    blk = (r - FJ0) // BAL_B
+    bs = FJ0 + blk * BAL_B
+    if blk == 0:
+        base = f'N(INDEX(账户期初,{c("ai")}))'
     else:
-        prev = (f'=IF({c("ok")}<>1,0,IFERROR(LOOKUP(2,1/(({Pc}{lo}:{Pc}{r - 1}={c("ai")})*({Yc}{lo}:{Yc}{r - 1}=1)),ROW({Pc}{lo}:{Pc}{r - 1})),'
-                f'IFERROR(LOOKUP(2,1/((${Pc}${FJ0}:{Pc}{lo - 1}={c("ai")})*(${Yc}${FJ0}:{Yc}{lo - 1}=1)),ROW(${Pc}${FJ0}:{Pc}{lo - 1})),0)))')
-        prior = (f'IF({c("prev")}>={lo},INDEX({Ic}{lo}:{Ic}{r - 1},{c("prev")}-{lo - 1}),'
-                 f'INDEX(${Ic}${FJ0}:{Ic}{lo - 1},{c("prev")}-{FJ0 - 1}))')
+        cp = CL(CP_C0 + blk - 1)
+        base = f"N(INDEX('{FL}'!${cp}${CP_R0}:${cp}${CP_R0 + N_ACC - 1},{c('ai')}))"
+    W_, K_ = F('amt'), F('ak')
+    bal_sum = f'SUMIFS(${W_}${bs}:{W_}{r},${K_}${bs}:{K_}{r},{c("ai")})'
     g, h = c('inc'), c('exp')
     lc = f'INDEX(类别项目码,MAX(1,{c("ki")}))'
     q = c('ci')
@@ -185,8 +183,8 @@ def fj_formulas(r):
         'amt': f'=N({g})-N({h})',
         'mo': f'=IF({datev_ok},IF({c("date")}>={OPEN},(YEAR({c("date")})-{Y0})*12+MONTH({c("date")}),0),0)',
         'ok': f'=IF(AND({c("mo")}>0,{c("ai")}>0,{c("ci")}>0,{has},{numok}),1,0)',
-        'prev': prev,
-        'bal': f'=IF({c("ok")}<>1,"",ROUND(IF({c("prev")}=0,N(INDEX(账户期初,{c("ai")})),{prior})+{c("amt")},2))',
+        'ak': f'=IF({c("ok")}=1,{c("ai")},0)',
+        'bal': f'=IF({c("ok")}<>1,"",ROUND({base}+{bal_sum},2))',
         'ka': f'=IF({c("ok")}<>1,0,{c("ai")}*{KM}+{c("mo")})',
         'kc': f'=IF({c("ok")}<>1,0,({kcode})*{KM}+{c("mo")})',
         'kp': (f'=IF(AND({c("ok")}=1,{c("pi")}>0,OR({S}={T_COST},{S}={T_PL}),{lc}>0),({c("pi")}*100+IF({S}={T_COST},{lc},{N_CC + 1}))'
@@ -314,6 +312,18 @@ def build_fl(ws, ctx):
     nm('L_往来', f"OFFSET('{ws.title}'!$D$4,0,0,MAX(1,n_往来),1)", B)
     nm('L_公司', f"OFFSET('{ws.title}'!$A$4,0,0,MAX(1,n_公司),1)", B)
     widths(ws, {'A': 12, 'B': 16, 'D': 16, 'K': 10, 'L': 10, 'M': 10, 'N': 14, 'P': 14, 'Q': 24, 'S': 10, 'T': 12, 'W': 6, 'X': 40})
+    # every account's balance at the end of each block of 资金台帐 rows: a row's 余额 = the balance at the end of the block before
+    # it + the account's rows of its own block up to itself (no formula refers to a whole column: one edit only redoes the rows below)
+    ws.cell(2, CP_C0, f'余额检查点：每个账户（行）在资金台帐每 {BAL_B} 行末的余额（列）').font = F_SECTION
+    W_, K_ = F('amt'), F('ak')
+    for j in range(N_BLK - 1):
+        col_ = CL(CP_C0 + j)
+        a0, a1 = FJ0 + j * BAL_B, min(FJ1, FJ0 + (j + 1) * BAL_B - 1)
+        head(ws, 3, col_, f'第{a1}行', helper=True)
+        for i in range(N_ACC):
+            r = CP_R0 + i
+            prev = f'N(INDEX(账户期初,{i + 1}))' if j == 0 else f'{CL(CP_C0 + j - 1)}{r}'
+            helper(ws, r, col_, f"={prev}+SUMIFS('{FJ}'!${W_}${a0}:${W_}${a1},'{FJ}'!${K_}${a0}:${K_}${a1},{i + 1})", MONEYF)
 
 
 def finish_fl(ws):
