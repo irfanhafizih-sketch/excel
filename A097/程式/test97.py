@@ -56,11 +56,18 @@ def run(recalc, outdir, clean=False, reuse=False):
     return total_bad
 
 
-def pair(recalc, outdir):
-    """the 示范 books: clean test data, the last view (首页 empty)"""
+def pair(recalc, outdir, merged=None):
+    """the 示范 books: clean test data, the last view (首页 empty); the merged copy is compared with the model too"""
+    import tmodel97 as TM
+    import tview97 as V
     D = T.make(True)
     view = T.VIEWS[-1]
-    return build97.main(outdir, recalc, fill=lambda wb: T.fill(wb, D), fill_report=lambda wb: T.fill_view(wb, view))
+    info = build97.main(outdir, recalc, fill=lambda wb: T.fill(wb, D), fill_report=lambda wb: T.fill_view(wb, view), merged_path=merged)
+    ck = V.compare(info['src'], TM.Model(D, view))
+    print(f'示范 merged copy vs model: {ck.ok} ok, {len(ck.bad)} differ')
+    for w in ck.bad[:40]:
+        print('   ✘', w)
+    return len(ck.bad)
 
 
 if __name__ == '__main__':
@@ -72,5 +79,6 @@ if __name__ == '__main__':
     if '--pair-only' not in flags:
         bad = run(recalc, outdir, clean='--clean' in flags, reuse='--reuse' in flags)
     if '--pair' in flags or '--pair-only' in flags:
-        pair(recalc, os.path.join(outdir, '示范'))
+        mg = [a for a in args if a.startswith('--merged=')]
+        bad += pair(recalc, os.path.join(outdir, '示范'), mg[0].split('=', 1)[1] if mg else None)
     sys.exit(1 if bad else 0)

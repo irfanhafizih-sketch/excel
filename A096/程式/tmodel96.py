@@ -404,7 +404,8 @@ class Model:
             self.sd.append(dict(i=i, party=party, p=p, p_t=(self.units[p - 1]['t'] if p else 0), du=du, d1=d1, d2=d2, kwh=kwh, kp=kp, kf=kf, kv=kv,
                                 order=order, fe=fe, fs=fs, pre=pre, recv=recv, bnow=bnow, bprev=bprev, tip=tip, ok=ok, mi=mi, disc=disc,
                                 as_=as_, ae=ae, re=re_, rs=rs, vat=(rnd(N(order) - re_ - rs) if ok else 0),
-                                sk=(serial(du) * 100000 + SK_OFF['sd'] + i if ok else 0), pk=(p * 1000 + mi if ok else 0)))
+                                sk=(serial(du) * 100000 + SK_OFF['sd'] + i if ok else 0), pk=(p * 1000 + mi if ok else 0),
+                                bk=(serial(du) * 100000 + SK_OFF['sd'] + i if ok and isnum(bnow) else 0)))
 
     def _pt(self):
         self.pt = []
@@ -570,7 +571,7 @@ class Model:
             w['revy'] = zm(lambda m: m in yr, self.sd, 'p', 're') + zm(lambda m: m in yr, self.sd, 'p', 'rs')
             w['billm'] = zm(lambda m: m == cur, self.gj, 'p', 'total')
             w['billy'] = zm(lambda m: m in yr, self.gj, 'p', 'total')
-            ks = [r['sk'] for r in self.sd if r['p'] == j and 0 < r['mi'] <= e and r['bnow'] is not None]
+            ks = [r['bk'] for r in self.sd if r['p'] == j and 0 < r['mi'] <= e]
             w['pk'] = max(ks) if ks else 0
             for d_ in (30, 90, 180, 365):
                 w[f'a{d_}'] = self.aging_inc(j, d_)

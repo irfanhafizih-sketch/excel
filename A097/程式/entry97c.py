@@ -344,11 +344,12 @@ def build_tz(ws):
                      '其他方式收款＝合同的钱收到了、但没进这些账户（冲应收，先挂待查）；往来转费用／往来转收入＝往来单位的余额转成费用或收入'
                      '（例如保理、贴现被扣的费用：往来单位填银行或贴现方，计入选财务费用）；抵账＝客户的应收和供应商的应付互相抵（往来单位填供应商）。'
                      '公司（淡绿）＝合同或项目的公司。金额都填正数。',
-                     {'date': 12, 'kind': 11, 'pj': 16, 'party': 16, 'unit': 16, 'co': 9, 'to': 13, 'amt': 13, 'memo': 24, 'tip': 40},
+                     {'date': 12, 'kind': 11, 'pj': 16, 'party': 16, 'no': 12, 'unit': 16, 'co': 9, 'to': 13, 'amt': 13, 'memo': 24,
+                      'tip': 40},
                      TAB_ORANGE, note_h=70)
     for r in range(TZ0, TZ1 + 1):
         c = lambda k: f'{C[k]}{r}'
-        for k in ('date', 'kind', 'pj', 'party', 'unit', 'to', 'amt', 'memo'):
+        for k in ('date', 'kind', 'pj', 'party', 'no', 'unit', 'to', 'amt', 'memo'):
             inp(ws, r, C[k], None, DATE if k == 'date' else (MONEY0 if k == 'amt' else None))
         calc_cell(ws, r, C['co'], (f'=IF({c("hi")}>0,INDEX(公司简称,INDEX(合同_ci,{c("hi")}))&"",IF({c("pi")}<1,"",'
                                    f'IF(INDEX(项目公司序,{c("pi")})>0,INDEX(公司简称,INDEX(项目公司序,{c("pi")}))&"","")))'), GEN)
@@ -358,7 +359,7 @@ def build_tz(ws):
         f = {
             'ki': f'=IF({tr(c("kind"))}="",0,IFERROR(MATCH({tr(c("kind"))},L2_调整类型,0),-1))',
             'pi': f'=IF({tr(c("pj"))}="",0,IFERROR(MATCH({tr(c("pj"))},项目名称,0),-1))',
-            'hi': (f'=IF({needs_h},{contract_of(c, c("pi"), "IF(" + tr(c("party")) + "=\"\",0,IFERROR(MATCH(" + tr(c("party")) + ",往来名称,0),-1))", "\"\"", c("pj"))},0)'),
+            'hi': (f'=IF({needs_h},{contract_of(c, c("pi"), "IF(" + tr(c("party")) + "=\"\",0,IFERROR(MATCH(" + tr(c("party")) + ",往来名称,0),-1))", c("no"), c("pj"))},0)'),
             'ui': f'=IF({tr(c("unit"))}="",0,IFERROR(MATCH({tr(c("unit"))},往来名称,0),-1))',
             'ci': f'=IF({tr(c("co"))}="",0,IFERROR(MATCH({tr(c("co"))},公司简称,0),-1))',
             'ti': (f'=IF({tr(c("to"))}="",IF({k_}=1,4,IF({k_}=3,{PL_ITEM0 + 4},IF({k_}=4,{PL_ITEM0 + 5},0))),'
@@ -390,7 +391,7 @@ def build_tz(ws):
             (f'{k_}=-1', '调整类型不对（这一行不算）'),
             (f'AND({needs_h},{c("pi")}=0)', '这种调整要填项目名称（这一行不算）'),
             (f'{c("pi")}=-1', '项目不在【项目档案】（这一行不算）'),
-            (f'AND({needs_h},{c("hi")}=0)', '找不到合同：合同方填一下（这一行不算）'),
+            (f'AND({needs_h},{c("hi")}=0)', '找不到合同：合同方或合同编号填一下（这一行不算）'),
             (f'AND({needs_h},{c("hi")}>0,{c("ci")}<>INDEX(合同_ci,MAX(1,{c("hi")})))', '公司跟合同的签约公司不一样（这一行不算）'),
             (f'AND({needs_u},{c("ui")}=0)', '这种调整要填往来单位（这一行不算）'),
             (f'{c("ui")}=-1', '往来单位不在【往来单位】（这一行不算）'),

@@ -78,6 +78,7 @@ def build_sd(ws):
             'vat': f'=IF({okr},ROUND(N({c("order")})-{c("re")}-{c("rs")},2),0)',
             'sk': f'=IF({okr},{du}*100000+{SK_OFF["sd"] + r - R0 + 1},0)',
             'pk': f'=IF({okr},{p}*1000+{c("mi")},0)',
+            'bk': f'=IF(AND({okr},ISNUMBER({c("bnow")})),{c("sk")},0)',
         }
         tou = f'OR(ISNUMBER({c("kp")}),ISNUMBER({c("kf")}),ISNUMBER({c("kv")}))'
         bal_ok = f'AND(ISNUMBER({c("bnow")}),ISNUMBER({c("order")}),OR(ISNUMBER({c("pre")}),ISNUMBER({c("bprev")})))'
@@ -102,7 +103,7 @@ def build_sd(ws):
              '注意：上期平台余额＋平台预存－订单总额 跟本期平台余额不一样'),
         ], empty_if=f'NOT({content})')
         f['err'] = err_flag(c('tip'))
-        put(ws, r, C, f, SD_HIDDEN, {'du': DATE, 'ae': MONEY, 'as_': MONEY, 're': MONEY, 'rs': MONEY, 'vat': MONEY, 'sk': '0', 'pk': '0',
+        put(ws, r, C, f, SD_HIDDEN, {'du': DATE, 'ae': MONEY, 'as_': MONEY, 're': MONEY, 'rs': MONEY, 'vat': MONEY, 'sk': '0', 'pk': '0', 'bk': '0',
                                      'ps': GEN, 'pa': GEN, 'pb': GEN})
     finish(ws, C, SD_HIDDEN, C['tip'], SD1, last)
     print_to_last(ws, [C['party'], C['period'], C['order']], C['err'], last, SD1)

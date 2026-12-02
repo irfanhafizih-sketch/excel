@@ -110,17 +110,20 @@ CB_ROWS = [
     (d('2025-09-20'), '前滩项目', '甲材料', None, '原材料', 1313, None, '开账以前', True),
 ]
 
-# 往来调整: date, kind, pj, party, unit, co, to, amt, memo, bad
+# 往来调整: date, kind, pj, party, no, unit, co, to, amt, memo, bad
 TZ_ROWS = [
-    (d('2026-01-25'), '代付劳务', '桐乡项目', None, '乙劳务', None, None, 30000, '城投直接付的劳务费', False),
-    (d('2025-12-20'), '其他方式收款', '前滩项目', '客户A', None, None, None, 10000, '收到但没进账户', False),
-    (d('2026-02-15'), '往来转费用', None, None, '保理银行', '甲建设', '财务费用', 2000, '保理扣的费用', False),
-    (d('2026-03-15'), '往来转收入', None, None, '张三', '甲建设', None, 500, '张三的余额转收入', False),
-    (d('2026-03-20'), '抵账', '燕子矶项目', '客户A', '甲材料', None, None, 20000, '客户A的应收抵甲材料的货款', False),
-    (d('2026-02-20'), '往来转费用', '南通项目', None, '丙五金', None, '辅料', 900, '丙五金余额转项目辅料', False),
-    (d('2026-03-25'), '代付劳务', '桐乡项目', None, '乙劳务', None, '财务费用', 400, '代付劳务计入选错', True),
-    (d('2026-03-25'), '抵账', '燕子矶项目', None, '甲材料', None, None, 500, '燕子矶有两个合同，没填合同方', True),
-    (d('2026-03-25'), '换账', '前滩项目', None, None, None, None, 600, '类型不对', True),
+    (d('2026-01-25'), '代付劳务', '桐乡项目', None, None, '乙劳务', None, None, 30000, '城投直接付的劳务费', False),
+    (d('2025-12-20'), '其他方式收款', '前滩项目', '客户A', None, None, None, None, 10000, '收到但没进账户', False),
+    (d('2026-02-15'), '往来转费用', None, None, None, '保理银行', '甲建设', '财务费用', 2000, '保理扣的费用', False),
+    (d('2026-03-15'), '往来转收入', None, None, None, '张三', '甲建设', None, 500, '张三的余额转收入', False),
+    (d('2026-03-20'), '抵账', '燕子矶项目', '客户A', None, '甲材料', None, None, 20000, '客户A的应收抵甲材料的货款', False),
+    (d('2026-02-20'), '往来转费用', '南通项目', None, None, '丙五金', None, '辅料', 900, '丙五金余额转项目辅料', False),
+    (d('2026-03-26'), '其他方式收款', '前滩项目', None, 'HT-02', None, None, None, 3000, '前滩有两个合同，填了合同编号', False),
+    (d('2026-03-25'), '代付劳务', '桐乡项目', None, None, '乙劳务', None, '财务费用', 400, '代付劳务计入选错', True),
+    (d('2026-03-26'), '其他方式收款', '前滩项目', None, 'HT-98', None, None, None, 700, '合同编号找不到', True),
+    (d('2026-03-26'), '其他方式收款', '前滩项目', '客户A', None, None, '乙装饰', None, 800, '公司跟合同的不一样', True),
+    (d('2026-03-25'), '抵账', '燕子矶项目', None, None, '甲材料', None, None, 500, '燕子矶有两个合同，没填合同方', True),
+    (d('2026-03-25'), '换账', '前滩项目', None, None, None, None, None, 600, '类型不对', True),
 ]
 
 # 期初往来: co, unit, ap, ow, note, bad
@@ -432,7 +435,7 @@ def fill_con(wb, D):
     ws = wb[TZ]
     for i, x in enumerate(D['tz']):
         r = TZ0 + i
-        for k, v in zip(('date', 'kind', 'pj', 'party', 'unit', 'co', 'to', 'amt', 'memo'), x[:9]):
+        for k, v in zip(('date', 'kind', 'pj', 'party', 'no', 'unit', 'co', 'to', 'amt', 'memo'), x[:10]):
             if k == 'co' and v is None:
                 continue
             ws[f'{TZc[k]}{r}'] = _v(v)

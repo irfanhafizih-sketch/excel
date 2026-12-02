@@ -80,7 +80,7 @@ def entry_checks(wb, d, M):
     # 售电登记
     for r in M.sd:
         rr = R0 + r['i'] - 1
-        for k in ('disc', 'mi', 'as_', 'ae', 're', 'rs', 'vat', 'sk', 'pk'):
+        for k in ('disc', 'mi', 'as_', 'ae', 're', 'rs', 'vat', 'sk', 'pk', 'bk'):
             eq(f'{k} 售电{r["i"]}', SD, f'{SDc[k]}{rr}', r[k])
         for k in ('d1', 'd2'):
             eq(f'{k} 售电{r["i"]}', SD, f'{SDc[k]}{rr}', serial(r[k]) if r[k] else '')

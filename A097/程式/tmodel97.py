@@ -410,14 +410,14 @@ class Model:
     # ------------------------------------------------------------------ 往来调整
     def tz_rows(self):
         self.tz = []
-        for (date, kind, pj, party, unit, co, to, amt, memo, _b) in self.D['tz']:
+        for (date, kind, pj, party, no, unit, co, to, amt, memo, _b) in self.D['tz']:
             x = dict(date=date, kind=kind, amt=amt)
             ki = idx(kind, TZ_KINDS)
             x['ki'] = ki
             x['pi'] = self.pi_of(pj)
             needs_h = ki in (1, 2, 5)
             needs_u = ki in (3, 4, 5)
-            x['hi'] = self.contract_of('', x['pi'], self.ui_of(party)) if needs_h else 0
+            x['hi'] = self.contract_of(no, x['pi'], self.ui_of(party)) if needs_h else 0
             x['ui'] = self.ui_of(unit)
             if co is None:
                 if x['hi'] > 0:
@@ -473,7 +473,7 @@ class Model:
             elif x['pi'] == -1:
                 t = '项目不在【项目档案】（这一行不算）'
             elif needs_h and x['hi'] == 0:
-                t = '找不到合同：合同方填一下（这一行不算）'
+                t = '找不到合同：合同方或合同编号填一下（这一行不算）'
             elif needs_h and x['hi'] > 0 and x['ci'] != self.H(x['hi'])['ci']:
                 t = '公司跟合同的签约公司不一样（这一行不算）'
             elif needs_u and x['ui'] == 0:
@@ -902,11 +902,19 @@ class Model:
                 self.open_st.append((x['ci'], sg * N(x['amt'])))
         self.st = [(k, v) for k, v in st if k]
         self.ps = [(k, v) for k, v in ps if k]
+        self.st_ix = {}
+        for k, v in self.st:
+            self.st_ix.setdefault(k // KM, []).append((k % KM, v))
+        self.ps_ix = {}
+        for k, v in self.ps:
+            self.ps_ix.setdefault(k // KM, []).append((k % KM, v))
 
     def S(self, kind, ci, ent, lo, hi):
-        """SUMIFS(流_借, 流_键, >= k0+lo, <= k0+hi)"""
-        k0 = (kind * K_KIND + ci * 1000 + ent) * KM
-        return sum(v for k, v in self.st if k0 + lo <= k <= k0 + hi)
+        """SUMIFS(流_借, 流_键, >= k0+lo, <= k0+hi) (lo, hi within one key's month slots)"""
+        return sum(v for m, v in self.st_ix.get(kind * K_KIND + ci * 1000 + ent, ()) if lo <= m <= hi)
+
+    def P(self, p, k, lo, hi):
+        return sum(v for m, v in self.ps_ix.get(p * 100 + k, ()) if lo <= m <= hi)
 
     # ------------------------------------------------------------------ selections
     def select(self):
@@ -1030,9 +1038,8 @@ class Model:
                             ('r2', 'r2'), ('r0', 'r0'), ('ar2', 'ar2'), ('v0', 'v0'), ('i0', 'i0'), ('c0', 'c0')):
                 r[k_] = sum(h[col] for h in hs)
             for k in range(1, N_CC + 2):
-                k0 = (p * 100 + k) * KM
-                r[f'k{k}'] = sum(v for kk, v in self.ps if k0 + 1 <= kk <= k0 + self.me)
-                r[f'y{k}'] = sum(v for kk, v in self.ps if k0 + 1 <= kk <= k0 + self.yb)
+                r[f'k{k}'] = self.P(p, k, 1, self.me)
+                r[f'y{k}'] = self.P(p, k, 1, self.yb)
             r['cost'] = sum(r[f'k{k}'] for k in range(1, N_CC + 2)) + r['oc']
             r['ycost'] = sum(r[f'k{k}'] - r[f'y{k}'] for k in range(1, N_CC + 2))
             r['yrev'] = r['r2'] - r['r0']

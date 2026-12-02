@@ -16,7 +16,7 @@ def build_zj(ws):
                       '员工＝工资），股东的要自己选（股东投资款或股东借款），别的从下拉选。费用、收入按「归属月份」进利润表（空着＝日期那个月；5 月发生 6 月才付的报销填 5 月），'
                       '钱照日期算。可以按往来单位、收支类别、账户筛选（第 3 行的筛选按钮）。红字的行钱照样算在账户上，分类算「待查」（资产负债表一行，首页有提示）。'
                       '可以在下面接着记，不要在中间插行。',
-                      {'date': 15, 'acct': 13, 'memo': 30, 'inc': 13, 'out': 13, 'bal': 14, 'party': 22, 'cat': 16, 'gm': 12, 'peer': 13,
+                      {'date': 15, 'acct': 13, 'memo': 30, 'inc': 13, 'out': 13, 'bal': 14, 'party': 22, 'cat': 16, 'gm': 14, 'peer': 13,
                        'asset': 11, 'ht': 12, 'inv': 8, 'note': 22, 'tip': 44},
                       'D4', TAB_GREEN, note_h=100, hdr_h=58,
                       fmts={'date': DATE_CN, 'inc': MONEY, 'out': MONEY, 'gm': MONTH_CN, 'asset': TEXT, 'ht': TEXT})

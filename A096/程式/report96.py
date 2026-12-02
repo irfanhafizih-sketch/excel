@@ -93,28 +93,56 @@ def lined(ws, rng_, flag):
 
 
 def cf_first(ws):
-    """LibreOffice applies only one conditional format to a cell (the first block that covers it); Excel and WPS apply all of them.
-    Put each highlight block that lies inside a border-only block ahead of it, give its rules the border too: every app then shows
-    the same thing."""
+    """LibreOffice applies only one conditional format to a cell (the first block that covers it, by priority); Excel and WPS apply all
+    of them. So a highlight (fill / font) added after the list borders (lined) never shows in LibreOffice. Put each highlight block that
+    lies inside a border-only block ahead of it, give its rules the border too, repeat the border rule at the end of the block and number
+    the priorities in the new order: every app then shows the same thing (A109)."""
+    from collections import OrderedDict
+    from openpyxl.formula.translate import Translator
+    from openpyxl.utils.cell import range_boundaries
     items = list(ws.conditional_formatting._cf_rules.items())
     if len(items) < 2:
         return
-    border_only = []
+
+    def border_only(rules):
+        return all(rl.dxf is not None and rl.dxf.border is not None and rl.dxf.fill is None and rl.dxf.font is None for rl in rules)
+
+    def boxes(cf):
+        return [range_boundaries(str(x)) for x in cf.sqref.ranges]
+
+    def inside(h, b):
+        return b[0] <= h[0] and b[1] <= h[1] and h[2] <= b[2] and h[3] <= b[3]
+
+    hosts = [(cf, rules) for cf, rules in items if border_only(rules)]
+    first, rest = [], []
     for cf, rules in items:
-        if all(getattr(x.dxf, 'border', None) is not None and getattr(x.dxf, 'fill', None) is None and
-               getattr(x.dxf, 'font', None) is None for x in rules):
-            border_only.append(cf)
-    if not border_only:
-        return
-    hi = [(cf, rules) for cf, rules in items if cf not in border_only]
-    bo = [(cf, rules) for cf, rules in items if cf in border_only]
-    for cf, rules in hi:
-        for x in rules:
-            if x.dxf is not None and x.dxf.border is None:
-                x.dxf.border = BORDER
-    ws.conditional_formatting._cf_rules.clear()
-    for cf, rules in hi + bo:
-        ws.conditional_formatting._cf_rules[cf] = rules
+        host = None
+        if not border_only(rules):
+            for bcf, brules in hosts:
+                if all(any(inside(h, b) for b in boxes(bcf)) for h in boxes(cf)):
+                    host = (bcf, brules)
+                    break
+        if host is None:
+            rest.append((cf, rules))
+            continue
+        bcf, brules = host
+        for rl in rules:
+            if rl.dxf is not None and rl.dxf.border is None:
+                rl.dxf.border = BORDER
+        b0, h0 = boxes(bcf)[0], boxes(cf)[0]
+        org, dst = f'{CL(b0[0])}{b0[1]}', f'{CL(h0[0])}{h0[1]}'
+        for brl in brules:
+            rules.append(FormulaRule(formula=[Translator('=' + brl.formula[0], origin=org).translate_formula(dst)[1:]], border=BORDER))
+        first.append((cf, rules))
+    new = OrderedDict()
+    pr = 0
+    for cf, rules in first + rest:
+        for rl in rules:
+            pr += 1
+            rl.priority = pr
+        new[cf] = rules
+    ws.conditional_formatting._cf_rules = new
+    ws.conditional_formatting.max_priority = pr
 
 
 def top(ws, text, last, note_text=None, note_h=40):

@@ -224,6 +224,10 @@ def build_kb(ws, r):
     pc.set_categories(Reference(ws, min_col=13, min_row=5, max_row=4 + n_parts))
     pc.dataLabels = DataLabelList()
     pc.dataLabels.showPercent = True
+    pc.dataLabels.showVal = False
+    pc.dataLabels.showCatName = False
+    pc.dataLabels.showSerName = False
+    pc.dataLabels.showLegendKey = False
     pc.height, pc.width = 9, 17
     ws.add_chart(pc, 'A37')
     landscape(ws)
@@ -235,7 +239,7 @@ def build_home(ws, r):
     last = 'H'
     title(ws, '=公司名&" · 首页（"&期间&"）"', last)
     note(ws, '在 B4 填年份、D4 填月份（空着＝最后记账的那个月），所有报表跟着变。数字从录入本取：两本放在同一个文件夹，打开报表本时选「更新链接」。', last, height=30)
-    widths(ws, {'A': 32, 'B': 16, 'C': 14, 'D': 16, 'E': 4, 'F': 30, 'G': 16, 'H': 30})
+    widths(ws, {'A': 32, 'B': 16, 'C': 14, 'D': 16, 'E': 4, 'F': 30, 'G': 20, 'H': 30})
     plain(ws, 4, 'A', '选年份 ／ 月份（空＝最后记账的月份）')
     plain(ws, 4, 'C', '月份')
     auto(ws, 5, 'A', '="报表期间："&期间&"（开账 "&TEXT(开账日期,"yyyy-mm-dd")&"，最后记账 "&TEXT(最后记录日期,"yyyy-mm-dd")&"）"', None)

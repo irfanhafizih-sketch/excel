@@ -210,9 +210,10 @@ if __name__ == '__main__':
     outdir, recalc = args[0], args[1]
     if len(args) > 2:
         import migrate97
-        data = migrate97.load(args[2])
+        import extract97
+        data = extract97.load(args[2])
         info = main(outdir, recalc, fill=lambda wb: migrate97.apply(wb, data), fill_report=migrate97.fill_report,
                     merged_path=merged_path, note=lambda wb: migrate97.note_sheet(wb, data))
-        migrate97.verify(info['src'], data)
+        sys.exit(1 if migrate97.verify(info['src'], data) else 0)
     else:
         main(outdir, recalc, merged_path=merged_path)

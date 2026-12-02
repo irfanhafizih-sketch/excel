@@ -147,7 +147,7 @@ def build_wlg(ws, r):
             'revy': '=' + guard(ok, f'SUMIFS({r.sd("re")},{r.sd("p_i")},{j},{mrange(r.sd("mi"), "年起序", "末序")})'
                                     f'+SUMIFS({r.sd("rs")},{r.sd("p_i")},{j},{mrange(r.sd("mi"), "年起序", "末序")})'),
             'billm': '=' + mon_(r.gj('mi'), r.gj('p_i'), r.gj('total')), 'billy': '=' + yr_(r.gj('mi'), r.gj('p_i'), r.gj('total')),
-            'pk': '=' + guard(ok, f'_xlfn.MAXIFS({r.sd("sk")},{r.sd("p_i")},{j},{r.sd("mi")},">0",{r.sd("mi")},"<="&末序,{r.sd("bnow")},"<>")'),
+            'pk': '=' + guard(ok, f'_xlfn.MAXIFS({r.sd("bk")},{r.sd("p_i")},{j},{r.sd("mi")},">0",{r.sd("mi")},"<="&末序)'),
             'a30': '=' + inc(30), 'a90': '=' + inc(90), 'a180': '=' + inc(180), 'a365': '=' + inc(365), 'aterm': '=' + inc(c('days')),
         }
         f['pbal'] = f'=IF({c("pk")}<=0,"",INDEX({r.sd("bnow")},MATCH({c("pk")},{r.sd("sk")},0)))'

@@ -69,7 +69,7 @@ def build_home(ws, ctx):
     section(ws, 21, '③ 要处理的问题（红字行数、待查的钱；0 才对）', 1)
     fund_code = ctx.rng(FJ, FJh['code'], FJ0, FJ1)
     probs = [
-        ('资金台帐红字行', f'=COUNTIFS({fund_code},">=1",{fund_code},"<200")', CNT),
+        ('资金台帐红字行', f'=SUMPRODUCT(({fund_code}>=1)*({fund_code}<200))', CNT),
         ('待查的钱（全部公司）', f'=INDEX({bdn("2", "待查")},{N_CO + 1})', MONEYF),
         ('内部转账没对平（全部公司）', f'=INDEX({bdn("2", "内部转账未达")},{N_CO + 1})', MONEYF),
         ('公司间往来没对平（全部公司：应收－应付）', f'=INDEX({bdn("2", "内部往来（应收）")},{N_CO + 1})-INDEX({bdn("2", "内部往来（应付）")},{N_CO + 1})', MONEYF),
@@ -80,7 +80,7 @@ def build_home(ws, ctx):
            ('成本登记红字', CB, CBc['code'], CB0, CB1), ('往来调整红字', TZ, TZc['code'], TZ0, TZ1)]
     for label, sheet, col_, a, b in con:
         rng_ = ctx.rng(sheet, col_, a, b)
-        probs.append((label, f'=COUNTIFS({rng_},">=1",{rng_},"<200")', CNT))
+        probs.append((label, f'=SUMPRODUCT(({rng_}>=1)*({rng_}<200))', CNT))
     probs.append(('销项发票红字', f'=SUM({ctx.rng(XX, FPc["err"], XX0, XX1)})', CNT))
     probs.append(('进项发票红字', f'=SUM({ctx.rng(JX, FPc["err"], JX0, JX1)})', CNT))
     for i, (label, f, fmt) in enumerate(probs):
