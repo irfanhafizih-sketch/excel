@@ -139,7 +139,7 @@ def _jc(ws):
     ws[f'B{SET["open"]}'] = _datetime.date(2026, 1, 1)
     b = lambda k: f'$B${SET[k]}'
     dates = [f'_xlfn.MAXIFS({zj_("date_u")},{zj_("mi")},">0")', f'_xlfn.MAXIFS({sd_("du")},{sd_("mi")},">0")',
-             f'_xlfn.MAXIFS({gj_("du")},{gj_("mi")},">0")', f'_xlfn.MAXIFS({zc_("bdu")},{zc_("bi")},">0")',
+             f'_xlfn.MAXIFS({gj_("du")},{gj_("mi")},">0")', f'_xlfn.MAXIFS({zc_("bdu")},{zc_("bi")},">0",{zc_("ok")},1)',
              f'_xlfn.MAXIFS({zc_("disp")},{zc_("gk")},">0")']
     rate = lambda k, d: f'IF({rate_of(b(k))}="",{d},{rate_of(b(k))})'
     num = lambda k: f'IF(ISNUMBER({b(k)}),{b(k)},0)'

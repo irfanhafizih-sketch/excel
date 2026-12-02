@@ -74,7 +74,7 @@ def listing(ws, top, n, fc, cols, total=None, idxcol=IDX, height=30):
 # ───────────────────────────── 首页
 def sheet_home(ws, r):
     ws.sheet_properties.tabColor = TAB_NAVY
-    widths(ws, {'A': 28, 'B': 16, 'C': 16, 'D': 16, 'E': 3, 'F': 26, 'G': 12, 'H': 3, 'I': 34})
+    widths(ws, {'A': 28, 'B': 16, 'C': 16, 'D': 16, 'E': 3, 'F': 26, 'G': 12, 'H': 10, 'I': 30})
     ws.merge_cells('A1:I1')
     t = ws['A1']
     t.value = '=IF(报_店名="","家电",报_店名)&"  财务报表"'

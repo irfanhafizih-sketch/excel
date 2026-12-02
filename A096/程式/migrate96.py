@@ -547,7 +547,7 @@ def fill(wb, d):
     rr = R0
     for x in srows:
         name = next((v for k, v in FLEET.items() if k in x['party']), x['party'])
-        vals = {'party': name, 'period': x['period'], 'd1': D(2026, 10, 1), 'd2': D(2026, 10, 31), 'kwh': x['kwh'], 'order': x['order'],
+        vals = {'party': name, 'period': x['period'], 'kwh': x['kwh'], 'order': x['order'],
                 'fee_e': x['fe'], 'fee_s': x['fs'], 'pre': x['pre'], 'recv': x['recv'], 'bnow': x['bnow'], 'bprev': x['bprev']}
         for k, v in vals.items():
             if v is not None:
@@ -558,7 +558,7 @@ def fill(wb, d):
             ws[f'{C["note"]}{rr}'] = '原表这一行往右错一格，已改'
         _comment(ws[f'{C["note"]}{rr}'], txt)
         rr += 1
-    vals = {'party': lkl['party'], 'period': lkl['period'], 'd1': D(2026, 10, 1), 'd2': D(2026, 10, 31), 'kwh': lkl['kwh'],
+    vals = {'party': lkl['party'], 'period': lkl['period'], 'kwh': lkl['kwh'],
             'order': lkl['order'], 'fee_e': lkl['fe'], 'fee_s': lkl['fs']}
     for k, v in vals.items():
         ws[f'{C[k]}{rr}'] = v

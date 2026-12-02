@@ -75,6 +75,32 @@ def div(a, b):
     return '' if abs(b) < 0.000001 else a / b
 
 
+SEPS = [('～', '~'), ('至', '~'), ('—', '~'), ('－', '~'), ('-', '~'), ('/', '.'), ('年', '.'), ('月', '.'), ('日', '')]
+
+
+def pdate(x):
+    """"2026.10.1" → date (DATE rolls an over-long day into the next month), None when it is not y.m.d"""
+    try:
+        f1 = x.index('.')
+        f2 = x.index('.', f1 + 1)
+        y, m, d = float(x[:f1]), float(x[f1 + 1:f2]), float(x[f2 + 1:f2 + 10])
+    except ValueError:
+        return None
+    if not (2000 <= y <= 2100 and 1 <= m <= 12 and 1 <= d <= 31):
+        return None
+    return D(int(y), int(m), 1) + dt.timedelta(days=int(d) - 1)
+
+
+def parse_period(text):
+    s = tr(text)
+    for a, b in SEPS:
+        s = s.replace(a, b)
+    if '~' not in s:
+        return None, None
+    i = s.index('~')
+    return pdate(s[:i].strip()), pdate(s[i + 1:].strip())
+
+
 GS_CODE = {}
 for k_, v_ in GS_NAMES.items():
     GS_CODE[v_] = k_
@@ -363,6 +389,9 @@ class Model:
         self.sd = []
         for i, x in enumerate(self.d['sd'], 1):
             party, period, d1, d2, kwh, kp, kf, kv, order, fe, fs, pre, recv, bnow, bprev, tip = x
+            pd1, pd2 = parse_period(period) if tr(period) else (None, None)
+            d1 = d1 if d1 is not None else pd1
+            d2 = d2 if d2 is not None else pd2
             p = self.unit_idx(party)
             ok = counts(tip)
             du = d2 if isdate(d2) else 0
@@ -372,7 +401,7 @@ class Model:
             re_ = rnd(ae / (1 + self.tax_e)) if ok else 0
             rs = rnd(as_ / (1 + self.tax_s)) if ok else 0
             mi = self.mon(du) if ok else 0
-            self.sd.append(dict(i=i, party=party, p=p, p_t=(self.units[p - 1]['t'] if p else 0), du=du, kwh=kwh, kp=kp, kf=kf, kv=kv,
+            self.sd.append(dict(i=i, party=party, p=p, p_t=(self.units[p - 1]['t'] if p else 0), du=du, d1=d1, d2=d2, kwh=kwh, kp=kp, kf=kf, kv=kv,
                                 order=order, fe=fe, fs=fs, pre=pre, recv=recv, bnow=bnow, bprev=bprev, tip=tip, ok=ok, mi=mi, disc=disc,
                                 as_=as_, ae=ae, re=re_, rs=rs, vat=(rnd(N(order) - re_ - rs) if ok else 0),
                                 sk=(serial(du) * 100000 + SK_OFF['sd'] + i if ok else 0), pk=(p * 1000 + mi if ok else 0)))

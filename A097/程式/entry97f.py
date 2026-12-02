@@ -49,7 +49,7 @@ def build_fs(ws, ctx):
             (wild(c('name')), WILD_MSG),
             (f'{c("ci")}=0', '没选所属公司（这个账户的流水不算）'),
             (f'{c("ci")}=-1', '所属公司不在【工程合同】的公司设置里'),
-            (f'{c("tc")}=0', '没选账户类型（按银行存款算）'),
+            (f'{c("tc")}=0', '注意：没选账户类型（按银行存款算）'),
             (f'AND({c("open")}<>"",NOT(ISNUMBER({c("open")})))', '开账日余额要填数字'),
         ])
         auto(ws, r, A['tip'], f'=IF({tr(c("name"))}="","",IF({chain}=0,"",INDEX(提示,{chain})&""))')
@@ -126,14 +126,15 @@ def fj_formulas(r):
     lc = f'INDEX(类别项目码,MAX(1,{c("ki")}))'
     q = c('ci')
     S = c('ty')
+    dq = f'{KIND_BS * K_KIND}+{q}*1000+{BS_DQ}'
     kcode = (f'IF({S}={T_REC},IF({c("hi")}>0,{KIND_AR * K_KIND}+{q}*1000+{c("hi")},{KIND_BS * K_KIND}+{q}*1000+{BS_DQ_AR}),'
-             f'IF({S}={T_COST},{KIND_PL * K_KIND}+{q}*1000+{lc},'
+             f'IF({S}={T_COST},IF({lc}>0,{KIND_PL * K_KIND}+{q}*1000+{lc},{dq}),'
              f'IF({S}={T_PAY},IF({c("ui")}>0,{KIND_AP * K_KIND}+{q}*1000+{c("ui")},{KIND_BS * K_KIND}+{q}*1000+{BS_DQ_AP}),'
-             f'IF({S}={T_PL},{KIND_PL * K_KIND}+{q}*1000+{PL_ITEM0}+{lc},'
+             f'IF({S}={T_PL},IF({lc}>0,{KIND_PL * K_KIND}+{q}*1000+{PL_ITEM0}+{lc},{dq}),'
              f'IF({S}={T_WL},IF({c("ui")}>0,{KIND_WL * K_KIND}+{q}*1000+{c("ui")},{KIND_BS * K_KIND}+{q}*1000+{BS_DQ_WL}),'
              f'IF({S}={T_LOAN_S},{KIND_BS * K_KIND}+{q}*1000+{BS_LOAN_S},IF({S}={T_LOAN_L},{KIND_BS * K_KIND}+{q}*1000+{BS_LOAN_L},'
              f'IF({S}={T_CAP},{KIND_BS * K_KIND}+{q}*1000+{BS_CAP},IF({S}={T_TRF},{KIND_BS * K_KIND}+{q}*1000+{BS_TRF},'
-             f'IF({S}={T_FA},{KIND_BS * K_KIND}+{q}*1000+{BS_FA},IF({S}={T_TAX},{KIND_TAX * K_KIND}+{q}*1000+{lc},'
+             f'IF({S}={T_FA},{KIND_BS * K_KIND}+{q}*1000+{BS_FA},IF({S}={T_TAX},IF({lc}>0,{KIND_TAX * K_KIND}+{q}*1000+{lc},{dq}),'
              f'{KIND_BS * K_KIND}+{q}*1000+{BS_DQ})))))))))))')
     # 收工程款 / 付供应商款 / 往来 rows that cannot be placed go to 待查 too (the kcode above does that for missing 合同 / 单位);
     # a category that is missing or has no type (S=0) is 待查
@@ -144,7 +145,8 @@ def fj_formulas(r):
                 f'IF(OR({S}={T_LOAN_S},{S}={T_LOAN_L}),IF({w}>0,10,11),IF({S}={T_CAP},IF({w}>0,9,12),IF({S}={T_TRF},16,'
                 f'IF({S}={T_FA},IF({w}>0,7,8),IF({S}={T_TAX},5,15)))))))))')
     cfo = f'INDEX(类别现金流码,MAX(1,{c("ki")}))'
-    cfl = f'IF(AND({c("ki")}>0,{S}<>{T_TRF},{cfo}>0,NOT(AND({S}={T_WL},{uc}={q}))),{cfo},{cfl_type})'
+    nolc = f'AND(OR({S}={T_COST},{S}={T_PL},{S}={T_TAX}),{lc}=0)'
+    cfl = f'IF({nolc},15,IF(AND({c("ki")}>0,{S}<>{T_TRF},{cfo}>0,NOT(AND({S}={T_WL},{uc}={q}))),{cfo},{cfl_type}))'
     datev_ok = f'AND(ISNUMBER({c("date")}),{c("date")}>=36526,{c("date")}<73051)'
     has = f'OR({tr(g)}<>"",{tr(h)}<>"")'
     content = f'OR({tr(c("acc"))}<>"",{has},{tr(c("cat"))}<>"")'
@@ -161,6 +163,7 @@ def fj_formulas(r):
         (f'AND({c("ok")}=1,{c("ki")}=0)', '没填明细科目（钱照样算在账户上，分类算待查）'),
         (f'AND({c("ok")}=1,{c("ki")}=-1)', '明细科目不在【账户设置】的收支类别里（钱照样算，分类算待查）'),
         (f'AND({c("ok")}=1,{S}=0)', '这个明细科目在【账户设置】没选类型（钱照样算，分类算待查）'),
+        (f'AND({c("ok")}=1,{nolc})', '这个明细科目在【账户设置】没选成本分类／利润表项目／税种（钱照样算，分类算待查）'),
         (f'AND({c("ok")}=1,{S}={T_REC},{c("pi")}=0)', '收工程款要填项目名称（分类算待查）'),
         (f'AND({c("ok")}=1,{S}={T_REC},{c("pi")}=-1)', '项目不在【工程合同】的项目档案里（分类算待查）'),
         (f'AND({c("ok")}=1,{S}={T_REC},{c("hi")}=0)', '这家公司在这个项目没有对上合同：对方名称填合同方，或者这家公司在这个项目只登记一个合同（分类算待查）'),
@@ -186,8 +189,8 @@ def fj_formulas(r):
         'bal': f'=IF({c("ok")}<>1,"",ROUND(IF({c("prev")}=0,N(INDEX(账户期初,{c("ai")})),{prior})+{c("amt")},2))',
         'ka': f'=IF({c("ok")}<>1,0,{c("ai")}*{KM}+{c("mo")})',
         'kc': f'=IF({c("ok")}<>1,0,({kcode})*{KM}+{c("mo")})',
-        'kp': (f'=IF(AND({c("ok")}=1,{c("pi")}>0,OR({S}={T_COST},{S}={T_PL})),({c("pi")}*100+IF({S}={T_COST},{lc},{N_CC + 1}))*{KM}'
-               f'+{c("mo")},0)'),
+        'kp': (f'=IF(AND({c("ok")}=1,{c("pi")}>0,OR({S}={T_COST},{S}={T_PL}),{lc}>0),({c("pi")}*100+IF({S}={T_COST},{lc},{N_CC + 1}))'
+               f'*{KM}+{c("mo")},0)'),
         'kf': (f'=IF(OR({c("ok")}<>1,INDEX(账户类型码,MAX(1,{c("ai")}))>4),0,({q}*100+{cfl})*{KM}+{c("mo")})'),
         'kr': f'=IF(AND({c("ok")}=1,{S}={T_REC},{c("hi")}>0),IF(INDEX(清单合同口径,MAX(1,{c("hi")}))=3,{q}*{KM}+{c("mo")},0),0)',
         'code': '=' + chain,

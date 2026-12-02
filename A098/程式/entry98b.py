@@ -45,8 +45,8 @@ def sheet_xs(ws):
                       '出库位置空着＝【基础资料】的销货默认位置（门店）。国补选「是」：国补补贴（淡绿＝金额×国补比例，单件封顶）记在「国补补贴」的应收，'
                       '客户实付＝金额－补贴记在这个客户。钱不记在这里：当场收的、后来收的、国补到账都记【资金台帐】（收货款、收国补补贴）。'
                       '红字的行不算，改好就算。不要在中间插行，在下面空行接着填。',
-                      {'date': 12, 'no': 17, 'cust': 16, 'type': 8, 'code': 20, 'name': 14, 'cat': 8, 'brand': 8, 'loc': 8, 'qty': 7,
-                       'price': 10, 'amt': 12, 'gb': 7, 'sub': 11, 'pay': 12, 'note': 20, 'tip': 44, **{k: 8 for k in XS_HIDDEN}},
+                      {'date': 12, 'no': 17, 'cust': 16, 'type': 8, 'code': 20, 'name': 14, 'cat': 8, 'brand': 8, 'loc': 9, 'qty': 8,
+                       'price': 10, 'amt': 12, 'gb': 10, 'sub': 11, 'pay': 12, 'note': 20, 'tip': 44, **{k: 8 for k in XS_HIDDEN}},
                       'D4', TAB_ORANGE, note_h=74, hdr_h=62)
     B = lambda k, r: f'{c[k]}{r}'
     fm = {'date': DATE, 'code': TEXT, 'qty': NUM}
@@ -114,7 +114,7 @@ def sheet_jh(ws):
                       '自动带品名、单价，金额＝数量×单价，淡绿格都可以直接改）。类型（空着＝进货）决定正负，数量、金额都填正数：退货（退给供应商）、退款'
                       '（供应商退钱、让价）自动算负的；补差价、退款只填金额。入库位置空着＝【基础资料】的进货默认位置。付给供应商的钱记【资金台帐】（付货款），'
                       '厂家返利、价保抵货款的记【往来调整】。红字的行不算，改好就算。',
-                      {'date': 12, 'no': 17, 'sup': 18, 'type': 8, 'code': 20, 'name': 14, 'cat': 8, 'brand': 8, 'loc': 8, 'qty': 7,
+                      {'date': 12, 'no': 17, 'sup': 18, 'type': 8, 'code': 20, 'name': 14, 'cat': 8, 'brand': 8, 'loc': 9, 'qty': 8,
                        'price': 10, 'amt': 12, 'note': 20, 'tip': 44, **{k: 8 for k in JH_HIDDEN}},
                       'D4', TAB_ORANGE, note_h=62, hdr_h=62)
     B = lambda k, r: f'{c[k]}{r}'

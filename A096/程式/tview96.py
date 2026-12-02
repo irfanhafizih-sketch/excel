@@ -128,7 +128,7 @@ def checks(wb, M):
                 want = div(g('gp'), g('rev'))
             else:
                 want = div(g('np'), g('rev'))
-            C.eq(f'{k}', LR, f'{col_}{rr}', want, tol=0.0006 if k in ('kout', 'kbuy') else 0.000002 if fmt != KWH else 0.005)
+            C.eq(f'{k}', LR, f'{col_}{rr}', want, tol=0.0006 if k in ('kout', 'kbuy') else 0.000002)
     # ---------------------------------------------------------------- 资产负债表
     bsv = {}
     for col_, n, which in (('B', M.e, 'e'), ('C', M.s, 's'), ('D', 0, '0')):

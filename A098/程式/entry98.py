@@ -36,6 +36,7 @@ def sheet_jc(ws):
     head(ws, 4, 'U', '品类')
     head(ws, 4, 'W', '品牌')
     head(ws, 4, 'Y', '单位')
+    ws.row_dimensions[4].height = 46                   # 几块共用第 4 列表头，取最高的（③ 收支类别的表头三行）
     for k, r in SET.items():
         plain(ws, r, 'A', SET_LABELS[k], wrap=True)
         fmt = DATE if k == 'open' else ('0%' if k in PCT_KEYS else ('#,##0' if k in ('gb_cap', 'life', 'term') else None))
@@ -108,8 +109,8 @@ def sheet_jc(ws):
             inp(ws, r0 + i, c0, vals[i] if i < len(vals) else None).alignment = MID
     for r in range(5, max(ACC1, CAT1) + 1):
         ws.row_dimensions[r].height = 30 if r <= SET[SET_KEYS[-1]] else 18
-    widths(ws, {'A': 34, 'B': 22, 'C': 2, 'D': 16, 'E': 8, 'F': 12, 'G': 14, 'H': 18, 'I': 30, 'J': 2, 'K': 12, 'L': 9, 'M': 14,
-                'N': 12, 'O': 30, 'P': 34, 'Q': 2, 'R': 8, 'S': 12, 'T': 2, 'U': 9, 'V': 2, 'W': 9, 'X': 2, 'Y': 7})
+    widths(ws, {'A': 34, 'B': 22, 'C': 2, 'D': 16, 'E': 8, 'F': 12, 'G': 14, 'H': 18, 'I': 30, 'J': 2, 'K': 12, 'L': 9, 'M': 16,
+                'N': 14, 'O': 60, 'P': 34, 'Q': 2, 'R': 8, 'S': 12, 'T': 2, 'U': 9, 'V': 2, 'W': 9, 'X': 2, 'Y': 7})
     ws.freeze_panes = 'A5'
     # 隐藏的类型清单（下拉用）
     for key, vals, label_ in (('xs', XS_TYPES, '销货类型'), ('jh', JH_TYPES, '进货类型'), ('tz', TZ_TYPES, '调整类型'),

@@ -14,22 +14,47 @@ def _sum_if_any(cells):
 
 
 # ===================================================================== 售电登记
+SEPS = [('～', '~'), ('至', '~'), ('—', '~'), ('－', '~'), ('-', '~'), ('/', '.'), ('年', '.'), ('月', '.'), ('日', '')]
+
+
+def _pnorm(x):
+    """对账期间 → "2026.10.1~2026.10.31" (2026/10/1～…, 2026年10月1日-… too)"""
+    f = f'TRIM({x}&"")'
+    for a, b in SEPS:
+        f = f'SUBSTITUTE({f},"{a}","{b}")'
+    return f
+
+
+def _pdate(x):
+    """"2026.10.1" → the date ("" when it is not y.m.d)"""
+    f1 = f'FIND(".",{x})'
+    f2 = f'FIND(".",{x},{f1}+1)'
+    y = f'VALUE(LEFT({x},{f1}-1))'
+    m = f'VALUE(MID({x},{f1}+1,{f2}-{f1}-1))'
+    d = f'VALUE(MID({x},{f2}+1,9))'
+    return f'IFERROR(IF(AND({y}>=2000,{y}<=2100,{m}>=1,{m}<=12,{d}>=1,{d}<=31),DATE({y},{m},{d}),""),"")'
+
+
 def build_sd(ws):
     C = SDc
     fm = {k: MONEY for k in ('order', 'fee_e', 'fee_s', 'pre', 'recv', 'bnow', 'bprev')}
-    fm.update({'d1': DATE_CN, 'd2': DATE_CN, 'kwh': KWH, 'kp': KWH, 'kf': KWH, 'kv': KWH})
+    fm.update({'kwh': KWH, 'kp': KWH, 'kf': KWH, 'kv': KWH})
     last = list_sheet(ws, SD_SPEC, C, SD_INPUT + SD_CALC, SD_HIDDEN, SD1, f'{CO} 宁夏鸿途充电站 · 售电登记（照充电系统导出的格式：一个车队一个对账期间一行）',
-                      '充电系统导出的车队充电汇总直接照填（车队、对账期间、充电量、订单总额、充电电费、充电服务费、平台预存、公户收款、本期／上期平台余额、备注）；起始、截止'
-                      '日期从对账期间拆出来填（收入记在截止日期那个月）。拉卡拉、散客没有车队的，一个月一行（车队填「拉卡拉」这种散客渠道），订单总额填平台的实收。'
-                      '优惠（淡绿）＝充电电费＋充电服务费－订单总额（先冲服务费）。收入不含税：电费实收÷(1＋电费税率)＋服务费实收÷(1＋服务费税率)。车队的钱以资金台帐为准'
-                      '（收车队的钱记「收充电款」），这里的公户收款只是对账用。上期平台余额＋平台预存－订单总额 应该等于本期平台余额（不等有橙色提示）。',
-                      {'party': 26, 'period': 18, 'd1': 15, 'd2': 15, 'kwh': 14, 'kp': 12, 'kf': 12, 'kv': 12, 'order': 14, 'fee_e': 14,
-                       'fee_s': 14, 'disc': 13, 'pre': 13, 'recv': 14, 'bnow': 13, 'bprev': 13, 'note': 20, 'tip': 40},
-                      'B4', TAB_BLUE, note_h=86, hdr_h=72, fmts=fm)
+                      'A～K 跟充电系统导出的车队充电汇总一样（车队、对账期间、充电量、订单总额、充电电费、充电服务费、平台预存、公户收款、本期／上期平台余额、备注），'
+                      '导出的可以整块贴到 A4 起（接着上次的往下贴）。起始、截止日期（淡绿）从对账期间拆出来（2026.10.1-2026.10.31、2026/10/1～2026/10/31、'
+                      '2026年10月1日-2026年10月31日 都认得；拆不出来的自己填），收入记在截止日期那个月。拉卡拉、散客没有车队的，一个月一行（车队填「拉卡拉」这种散客渠道），'
+                      '订单总额填平台的实收。峰平谷电量有就填（右边）。优惠（淡绿）＝充电电费＋充电服务费－订单总额（先冲服务费）。收入不含税：电费实收÷(1＋电费税率)＋'
+                      '服务费实收÷(1＋服务费税率)。车队的钱以资金台帐为准（收车队的钱记「收充电款」），这里的公户收款只是对账用。上期平台余额＋平台预存－订单总额 应该等于'
+                      '本期平台余额（不等有橙色提示）。',
+                      {'party': 26, 'period': 20, 'kwh': 14, 'order': 14, 'fee_e': 14, 'fee_s': 14, 'pre': 13, 'recv': 14, 'bnow': 13, 'bprev': 13,
+                       'note': 20, 'd1': 15, 'd2': 16, 'kp': 12, 'kf': 12, 'kv': 12, 'disc': 13, 'tip': 40},
+                      'B4', TAB_BLUE, note_h=100, hdr_h=72, fmts=fm)
     for r in range(R0, SD1 + 1):
         c = lambda k: f'{C[k]}{r}'
         p, du = c('p_i'), c('du')
-        content = _content(c('party'), c('d2'), c('order'), c('kwh'), c('fee_e'), c('fee_s'))
+        calc_cell(ws, r, C['d1'], f'=IF({tr(c("period"))}="","",{_pdate(c("pa"))})', DATE_CN)
+        calc_cell(ws, r, C['d2'], f'=IF({tr(c("period"))}="","",{_pdate(c("pb"))})', DATE_CN)
+        content = _content(c('party'), c('period'), c('order'), c('kwh'), c('fee_e'), c('fee_s'))
         calc_cell(ws, r, C['disc'], (f'=IF(AND(ISNUMBER({c("order")}),OR(ISNUMBER({c("fee_e")}),ISNUMBER({c("fee_s")}))),'
                                      f'ROUND(N({c("fee_e")})+N({c("fee_s")})-{c("order")},2),"")'), MONEY)
         md = mon(du)
@@ -38,6 +63,9 @@ def build_sd(ws):
                f'OR({tr(c("d1"))}="",AND(ISNUMBER({c("d1")}),INT(N({c("d1")}))<={du})))')
         okr = f'{c("ok")}=1'
         f = {
+            'ps': '=' + _pnorm(c('period')),
+            'pa': f'=IFERROR(TRIM(LEFT({c("ps")},FIND("~",{c("ps")})-1)),"")',
+            'pb': f'=IFERROR(TRIM(MID({c("ps")},FIND("~",{c("ps")})+1,99)),"")',
             'du': '=' + dval(c('d2')),
             'p_i': '=' + idx(c('party'), '单位'),
             'p_t': f'=IF({p}=0,0,INDEX(单位类型码,{p}))',
@@ -58,7 +86,7 @@ def build_sd(ws):
             (f'{p}=0', '车队不在【往来单位】表'),
             (f'NOT({pv(p)})', '【往来单位】表这个单位那一行有问题'),
             (f'AND({tr(c("d2"))}<>"",{du}=0)', DATE_BAD),
-            (f'{du}=0', '没填截止日期（收入记在截止日期那个月）'),
+            (f'{du}=0', '没填截止日期（对账期间拆不出来的要自己填；收入记在截止日期那个月）'),
             (f'{du}<开账日', '（开账以前的，不算：开账那天的车队余额填在【往来单位】期初）'),
             (f'{md}>{N_MON}', MON_MSG),
             (f'AND({tr(c("d1"))}<>"",NOT(ISNUMBER({c("d1")})))', '起始日期要填日期'),
@@ -74,9 +102,10 @@ def build_sd(ws):
              '注意：上期平台余额＋平台预存－订单总额 跟本期平台余额不一样'),
         ], empty_if=f'NOT({content})')
         f['err'] = err_flag(c('tip'))
-        put(ws, r, C, f, SD_HIDDEN, {'du': DATE, 'ae': MONEY, 'as_': MONEY, 're': MONEY, 'rs': MONEY, 'vat': MONEY, 'sk': '0', 'pk': '0'})
+        put(ws, r, C, f, SD_HIDDEN, {'du': DATE, 'ae': MONEY, 'as_': MONEY, 're': MONEY, 'rs': MONEY, 'vat': MONEY, 'sk': '0', 'pk': '0',
+                                     'ps': GEN, 'pa': GEN, 'pb': GEN})
     finish(ws, C, SD_HIDDEN, C['tip'], SD1, last)
-    print_to_last(ws, [C['party'], C['d2'], C['order']], C['err'], last, SD1)
+    print_to_last(ws, [C['party'], C['period'], C['order']], C['err'], last, SD1)
     dv(ws, '=L_单位', f'{C["party"]}{R0}:{C["party"]}{SD1}', warn=True)
 
 

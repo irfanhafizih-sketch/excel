@@ -109,16 +109,22 @@ def build_mc(ws, ctx):
     ws.sheet_properties.tabColor = TAB_GRAY
     ws.cell(1, 1, '合同镜像（产值确认、销项发票、进项发票、成本登记、往来调整每一行的键和金额）').font = F_SECTION
     blocks = [
-        ('镜产', CZ, CZ0, N_CZ, CZc, [('kv', 'kv'), ('rk', 'rk'), ('amt', 'amt')], 1),
+        ('镜产', CZ, CZ0, N_CZ, CZc, [('kv', 'kv'), ('rk', 'rk'), ('amt', 'amt')], 2),
         ('镜销', XX, XX0, N_XX, FPc, [('kt', 'kt'), ('kh', 'kh'), ('kpj', 'kpj'), ('rk', 'rk'), ('amt', 'amt'), ('tax', 'tax'),
-                                       ('total', 'total'), ('use', 'use')], 5),
+                                       ('total', 'total'), ('use', 'use')], 0),
         ('镜进', JX, JX0, N_JX, FPc, [('kt', 'kt'), ('kpj', 'kpj'), ('amt', 'amt'), ('tax', 'tax'), ('ded', 'ded'), ('total', 'total'),
-                                       ('use', 'use'), ('ci', 'ci'), ('ui', 'ui')], 15),
-        ('镜本', CB, CB0, N_CB, CBc, [('kcr', 'kcr'), ('amt', 'amt')], 26),
-        ('镜调', TZ, TZ0, N_TZ, TZc, [('kd', 'kd'), ('kcr', 'kcr'), ('rk', 'rk'), ('amt', 'amt')], 30),
+                                       ('use', 'use'), ('ci', 'ci'), ('ui', 'ui')], 1),
+        ('镜本', CB, CB0, N_CB, CBc, [('kcr', 'kcr'), ('amt', 'amt')], 1),
+        ('镜调', TZ, TZ0, N_TZ, TZc, [('kd', 'kd'), ('kcr', 'kcr'), ('rk', 'rk'), ('amt', 'amt')], 2),
     ]
     out = {}
-    for prefix, sheet, r0, n, cmap, cols, c0 in blocks:
+    c0 = 1
+    starts = {}
+    for prefix, sheet, r0, n, cmap, cols, extra in blocks:
+        starts[prefix] = c0
+        c0 += len(cols) + extra + 1                  # extra columns added below, then one empty column
+    for prefix, sheet, r0, n, cmap, cols, extra in blocks:
+        c0 = starts[prefix]
         keys = [k for k, _ in cols]
         src = dict(cols)
 
@@ -230,8 +236,11 @@ def build_zd(ws, ctx):
     def row(i, rr, c):
         a = i
         return {
-            'name': f'=IF({E("name", i)}="","",{E("name", i)}&"")',
-            'ci': f'=N({E("ci", i)})', 'tc': f'=MAX(1,N({E("tc", i)}))', 'open': f'=N({E("open", i)})',
+            'name': (f'=IF({E("name", i)}="","",{E("name", i)}&"")' if i == 1 else
+                     f'=IF({E("name", i)}="","",IF(COUNTIF(${c("name")[0]}${D0}:{c("name")[0]}{rr - 1},{E("name", i)}&"")>0,"",'
+                     f'{E("name", i)}&""))'),
+            'ci': f'=IF({c("name")}="",0,N({E("ci", i)}))', 'tc': f'=MAX(1,N({E("tc", i)}))',
+            'open': f'=IF({c("name")}="",0,N({E("open", i)}))',
             'state': f'=IF({E("state", i)}="","",{E("state", i)}&"")',
             'y0': f'=IF({c("name")}="",0,{c("open")}+{rng(1, "年初序", a)})',
             'pm': f'=IF({c("name")}="",0,{c("open")}+{rng(1, "上月序", a)})',
@@ -368,7 +377,7 @@ def build_wd(ws, ctx):
         r = D0 + i
         u = i + 1
         helper(ws, r, cols['name'], f'=IF({E("name", i)}="","",{E("name", i)}&"")')
-        helper(ws, r, cols['oi'], f'=N({E("oi", i)})', INTF)
+        helper(ws, r, cols['oi'], f'=MAX(0,N({E("oi", i)}))', INTF)
         helper(ws, r, cols['type'], f'=IF({E("type", i)}="","",{E("type", i)}&"")')
         for tag, kind, t, sgn in WD_BLOCKS:
             for j in range(1, N_CO + 1):
@@ -519,7 +528,7 @@ def build_yd(ws, ctx):
                     f = '=' + yd_formula(c, line, col_, lo, hi, s)
                 ws[f'{col_}{r}'] = f
                 ws[f'{col_}{r}'].number_format = MONEYF
-            ws[f'O{r}'] = f'=SUM(C{r}:N{r})' if line != '累计利润总额' else f'=N{r}'
+            ws[f'O{r}'] = (f'=SUMIFS(C{r}:N{r},$C$4:$N$4,"<="&月末序)' if line != '累计利润总额' else f'=INDEX(C{r}:N{r},选月)')
             ws[f'O{r}'].number_format = MONEYF
     nm('月度_表', f"'{ws.title}'!$A${YD_R0}:$O${YD_R0 + (N_CO + 1) * YD_H}", B)
     widths(ws, {'A': 26})

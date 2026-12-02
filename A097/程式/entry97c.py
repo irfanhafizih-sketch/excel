@@ -366,7 +366,8 @@ def build_tz(ws):
             'mo': '=' + mo2(c('date')),
         }
         ok = (f'AND({c("mo")}>0,{k_}>0,{c("ci")}>0,ISNUMBER({c("amt")}),OR(NOT({needs_h}),{c("hi")}>0),OR(NOT({needs_u}),{c("ui")}>0),'
-              f'OR({k_}=2,{k_}=5,{c("ti")}>0),OR({k_}<>1,AND({c("ti")}>=1,{c("ti")}<={N_CC})))')
+              f'OR({k_}=2,{k_}=5,{c("ti")}>0),OR({k_}<>1,AND({c("ti")}>=1,{c("ti")}<={N_CC})),'
+              f'OR(NOT({needs_h}),{c("ci")}=INDEX(合同_ci,MAX(1,{c("hi")}))))')
         f['ok'] = f'=IF({ok},1,0)'
         ci, mo = c('ci'), c('mo')
         ar = kkey(KIND_AR, ci, c('hi'), mo)
@@ -390,6 +391,7 @@ def build_tz(ws):
             (f'AND({needs_h},{c("pi")}=0)', '这种调整要填项目名称（这一行不算）'),
             (f'{c("pi")}=-1', '项目不在【项目档案】（这一行不算）'),
             (f'AND({needs_h},{c("hi")}=0)', '找不到合同：合同方填一下（这一行不算）'),
+            (f'AND({needs_h},{c("hi")}>0,{c("ci")}<>INDEX(合同_ci,MAX(1,{c("hi")})))', '公司跟合同的签约公司不一样（这一行不算）'),
             (f'AND({needs_u},{c("ui")}=0)', '这种调整要填往来单位（这一行不算）'),
             (f'{c("ui")}=-1', '往来单位不在【往来单位】（这一行不算）'),
             (f'AND({content},{c("ci")}<1)', '没有公司（这一行不算）'),

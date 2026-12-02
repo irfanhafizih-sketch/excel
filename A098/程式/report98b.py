@@ -338,7 +338,7 @@ def sheet_jy(ws, r):
     bar.add_data(Reference(xs_ws, min_col=9, min_row=xf['pc_first'], max_row=xf['pc_first'] + 11))
     bar.set_categories(Reference(xs_ws, min_col=1, min_row=xf['pc_first'], max_row=xf['pc_first'] + 11))
     bar.legend = None
-    bar.height, bar.width = 8, 12
+    bar.height, bar.width = 11, 12                    # 12 个品类的名字都要放得下
     ws.add_chart(bar, 'J41')
     widths(ws, {'A': 26, 'B': 14, 'C': 14, 'D': 13, 'E': 13, 'F': 9, 'G': 14, 'H': 13})
     ws.freeze_panes = 'A5'

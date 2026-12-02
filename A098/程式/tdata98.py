@@ -126,6 +126,10 @@ def data(clean=False):
          dict(date=D(2025, 12, 31), type='盘亏', code='BD/BC-203', qty=1, loc='仓库'),
          dict(date=D(2026, 1, 31), type='盘盈', code='40E2S', qty=1, amt=850),
          dict(date=D(2026, 2, 28), type='调拨', code='BCD-566V5', qty=2, loc='仓库', loc2='门店')]
+    for day, code, q in ((D(2025, 10, 16), 'KFRD-120F1W', 3), (D(2025, 11, 1), '75A50Q', 1), (D(2025, 11, 3), '40E2S', 3),   # 进货进仓库、
+                         (D(2025, 12, 2), '98A5S', 1), (D(2025, 12, 6), 'JSQ30-X', 1), (D(2026, 1, 6), 'BCD-603P60', 2),       # 门店卖的先调过去
+                         (D(2026, 2, 1), 'KFRD-120F1W', 1), (D(2026, 2, 11), 'XQB100-V359D', 1)):
+        T.append(dict(date=day, type='调拨', code=code, qty=q, loc='仓库', loc2='门店'))
     if not clean:
         T += [dict(date=D(2026, 3, 1), code='WD100I3', qty=1), dict(date=D(2026, 3, 2), type='调拨', code='WD100I3', qty=1),
               dict(date=D(2026, 3, 3), type='调拨', code='WD100I3', qty=1, loc='门店', loc2='门店'),

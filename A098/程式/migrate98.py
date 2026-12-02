@@ -98,12 +98,12 @@ def note_sheet(wb, X):
     r += 1
     section(ws, r, '二、每个型号（照她【商品库存】的顺序）')
     r += 1
-    for i, h in enumerate(['序号', '品类', '品牌', '', '型号', '门店（期初）', '仓库（期初）', '明细行数', '', '']):
+    for i, h in enumerate(['序号', '', '品类', '品牌', '型号', '门店（期初）', '仓库（期初）', '明细行数', '', '']):   # 品类、品牌、型号跟第三段同一栏
         if h:
             head(ws, r, i + 1, h)
     r += 1
     for i, p in enumerate(X['prods'], 1):
-        for c, v in ((1, i), (2, p['cat']), (3, p['brand']), (5, p['code']), (6, p['q_s']), (7, p['q_w']), (8, p['n'])):
+        for c, v in ((1, i), (3, p['cat']), (4, p['brand']), (5, p['code']), (6, p['q_s']), (7, p['q_w']), (8, p['n'])):
             plain(ws, r, c, v)
         r += 1
     r += 1
