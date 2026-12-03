@@ -7,9 +7,11 @@ from calc96 import esc, tr, chooser, check_name, rate_of
 HOME, LR, ZCB, KB, CD, DJS, DS, DC, ZL, YC, GD_, HTR, FYM, ZJH, ZJM, SM = (
     '首页', '利润表', '资产负债表', '经营看板', '车队对账', '电价计算', '电损分析', '度电成本', '往来账龄', '资金预测', '股东投入', '合同汇总',
     '费用明细', '资金汇总', '折旧摊销', '使用说明')
+KMB, MXZ, PZL, PZ, DKM = ('科目余额表', '明细账', '凭证列表', '记账凭证', '贷款明细')
 YDD, WLG, ZCD, ZHD, LBD = ('月度底稿', '往来底稿', '资产底稿', '账户底稿', '类别底稿')
-VISIBLE = [HOME, LR, ZCB, KB, CD, DJS, DS, DC, ZL, YC, GD_, HTR, FYM, ZJH, ZJM, SM]
-HIDDEN = [YDD, WLG, ZCD, ZHD, LBD]
+DKD, QCD, KMD, PZD, MXD = ('贷款底稿', '期初底稿', '科目底稿', '凭证底稿', '明细底稿')
+VISIBLE = [HOME, LR, ZCB, KMB, MXZ, PZL, PZ, KB, CD, DJS, DS, DC, ZL, DKM, YC, GD_, HTR, FYM, ZJH, ZJM, SM]
+HIDDEN = [YDD, WLG, ZCD, ZHD, LBD, DKD, QCD, KMD, PZD, MXD]
 REPORT_SHEETS = VISIBLE + HIDDEN
 assert not set(REPORT_SHEETS) & set(ENTRY_SHEETS)
 D0 = 6                   # first data row of the hidden 底稿 sheets (header on row 5)
@@ -23,13 +25,14 @@ UPRICE = '#,##0.0000;[Red]-#,##0.0000;"-"'
 PRICE6 = '0.000000;[Red]-0.000000;"-"'
 GEN = 'General'
 
-# 利润表（不含税）
-PL_LINES = [('re', '售电收入—电费（不含税）'), ('rs', '售电收入—服务费（不含税）'), ('ro', '其他业务收入（场地租金、服务管理费）'), ('rev', '一、营业收入'),
-            ('ce', '购电成本—电度电费（不含税）'), ('cb', '购电成本—基本电费（不含税）'), ('cd', '折旧摊销（计入营业成本）'),
+# 利润表（含税：收入、成本都按含税金额，交的增值税记税金及附加）
+PL_LINES = [('re', '售电收入—电费'), ('rs', '售电收入—服务费'), ('rm', '主营业务收入—其他（手工凭证）'), ('ro', '其他业务收入（场地租金、服务管理费）'),
+            ('rev', '一、营业收入'),
+            ('ce', '购电成本—电度电费'), ('cb', '购电成本—基本电费'), ('cd', '折旧摊销（计入营业成本）'),
             ('co', '其他营业成本（运维、高压线路租金、平台软件…）'), ('cogs', '二、营业成本'), ('gp', '三、毛利'),
-            ('et', '税金及附加'), ('es', '销售费用'), ('ea', '管理费用'), ('ef', '财务费用（手续费－利息收入）'), ('op', '四、营业利润'),
+            ('et', '税金及附加（含交的增值税）'), ('es', '销售费用'), ('ea', '管理费用'), ('ef', '财务费用（手续费、借款利息－利息收入）'), ('op', '四、营业利润'),
             ('o1', '加：其他收益（补贴）'), ('o2', '加：营业外收入'), ('o3', '加：资产处置收益（损失为负）'), ('o5', '减：营业外支出'),
-            ('pbt', '五、利润总额'), ('it', '减：所得税'), ('np', '六、净利润')]
+            ('pbt', '五、利润总额'), ('it', '减：所得税费用'), ('np', '六、净利润')]
 PLK = [k for k, _ in PL_LINES]
 SUBT = {'rev', 'cogs', 'gp', 'op', 'pbt', 'np'}
 
@@ -77,8 +80,18 @@ class R:
     def ht(self, k): return self.n('ht', HT, HTc, k, R0, HT1)
     def qc(self, k): return self.n('qc', QC, QCc, k, R0, QC1)
     def dw(self, k): return self.n('dw', DW, DWc, k, R0, DW1)
-    def acc(self, k): return self.n('acc', JC, dict(ACCc, type_i=JCh['acctype'], first=JCh['accfirst']), k, ACC0, ACC1)
-    def cat(self, k): return self.n('cat', JC, dict(CATc, type_i=JCh['cattype'], first=JCh['catfirst'], lf=JCh['catlf']), k, CAT0, CAT1)
+    def km(self, k): return self.n('km', KM, KMc, k, R0, KM1)
+    def ln(self, k): return self.n('ln', LN, LNc, k, R0, LN1)
+    def sg(self, k): return self.n('sg', SG, SGc, k, R0, SG1)
+    def acc(self, k): return self.n('acc', JC, dict(ACCc, type_i=JCh['acctype'], first=JCh['accfirst'], km=JCh['acckm']), k, ACC0, ACC1)
+    def cat(self, k): return self.n('cat', JC, dict(CATc, type_i=JCh['cattype'], first=JCh['catfirst'], lf=JCh['catlf'], kmi=JCh['catkm'],
+                                                    pl=JCh['catpl'], gsi=JCh['catgs']), k, CAT0, CAT1)
+
+    def blk(self, sheet, cols, keys, r0, r1, name):
+        """a block of adjacent columns (the voucher slots k1..k3 / v1..v3 / m1..m3) under one short name"""
+        a, b = cols[keys[0]], cols[keys[-1]]
+        assert col_no(b) - col_no(a) == len(keys) - 1, (name, keys)
+        return nm(name, f"{self.X(sheet)}${a}${r0}:${b}${r1}")
 
     def setting(self, k):
         return self.cell(JC, 'B', SET[k])
@@ -106,9 +119,6 @@ def home_names(ws, r):
     s = lambda k: r.setting(k)
     items = [
         ('开账日期', f'=N({r.helper("开账日")})', DATE),
-        ('报_电费税率', f'=N({r.helper("电费税率")})', '0.0000'),
-        ('报_服务费税率', f'=N({r.helper("服务费税率")})', '0.0000'),
-        ('报_购电税率', f'=N({r.helper("购电税率")})', '0.0000'),
         ('报_总功率', f'=N({r.helper("总功率")})', INT),
         ('报_电损提醒', f'=N({r.helper("电损提醒")})', '0.0000'),
         ('报_桩数', f'=N({s("nf")})+N({s("ns")})', INT),
@@ -198,3 +208,30 @@ def listing(ws, r0, n, cum, hc, specs):
         for col_, fn, fmt in specs:
             auto(ws, x, col_, f'=IF({i}=0,"",{fn(i)})', fmt)
     ws.column_dimensions[hc].hidden = True
+
+
+SRC = ('zj', 'sd', 'gj', 'zc', 'sg')       # sources of voucher lines (slot blocks in the entry book)
+
+
+def src_blocks(r):
+    """short names of the voucher slot blocks: kz_xx (科目序×1000＋辅助序), mz_xx (月序), vz_xx (金额, 借正贷负)"""
+    out = []
+    for s_, sheet, cols, slots, r1 in (('zj', ZJ, ZJc, ZJ_SLOTS, ZJ1), ('sd', SD, SDc, SD_SLOTS, SD1), ('gj', GJ, GJc, GJ_SLOTS, GJ1),
+                                       ('zc', ZC, ZCc, ZC_SLOTS, ZC1)):
+        k = r.blk(sheet, cols, [f'k{x}' for x in slots], R0, r1, f'kz_{s_}')
+        m = r.blk(sheet, cols, [f'm{x}' for x in slots], R0, r1, f'mz_{s_}')
+        v = r.blk(sheet, cols, [f'v{x}' for x in slots], R0, r1, f'vz_{s_}')
+        out.append((k, m, v))
+    out.append((nm('kz_sg', r.c(SG, SGc['lk'], R0, SG1)), nm('mz_sg', r.c(SG, SGc['m'], R0, SG1)), nm('vz_sg', r.c(SG, SGc['val'], R0, SG1))))
+    return out
+
+
+def lsum(blocks, lo, hi, mcrit, vcrit=None):
+    """sum of the voucher lines whose key is lo..hi and month meets mcrit (one criterion '"<="&n' / 'n', or a list of them),
+    optionally only debits (vcrit '>0') / credits ('<0')"""
+    mc = mcrit if isinstance(mcrit, (list, tuple)) else [mcrit]
+    out = []
+    for k, m, v in blocks:
+        crit = ''.join(f',{m},{x}' for x in mc) + (f',{v},"{vcrit}"' if vcrit else '')
+        out.append(f'SUMIFS({v},{k},">="&{lo},{k},"<="&{hi}{crit})')
+    return '+'.join(out)

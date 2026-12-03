@@ -74,3 +74,11 @@ def skey(x):
 
 def gfloor(x):
     return f'MAX(0,{x})'
+
+
+def km_of(x):
+    """会计科目 position of a typed 科目 (code 1002 / 222106, "1002 银行存款" from the dropdown, or the name): 0 blank, −1 not there"""
+    t = tr(x)
+    lead = f'LEFT({t},FIND(" ",{t}&" ")-1)'
+    code = f'IF(AND(ISNUMBER(--{lead}),OR(LEN({lead})=4,LEN({lead})=6)),--{lead}*IF(LEN({lead})=4,100,1),-1)'
+    return f'IF({t}="",0,IFERROR(MATCH({code},科目代码用,0),IFERROR(MATCH({esc(t)},科目名称,0),-1)))'

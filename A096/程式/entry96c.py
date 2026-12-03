@@ -43,8 +43,8 @@ def build_sd(ws):
                       'A～K 跟充电系统导出的车队充电汇总一样（车队、对账期间、充电量、订单总额、充电电费、充电服务费、平台预存、公户收款、本期／上期平台余额、备注），'
                       '导出的可以整块贴到 A4 起（接着上次的往下贴）。起始、截止日期（淡绿）从对账期间拆出来（2026.10.1-2026.10.31、2026/10/1～2026/10/31、'
                       '2026年10月1日-2026年10月31日 都认得；拆不出来的自己填），收入记在截止日期那个月。拉卡拉、散客没有车队的，一个月一行（车队填「拉卡拉」这种散客渠道），'
-                      '订单总额填平台的实收。峰平谷电量有就填（右边）。优惠（淡绿）＝充电电费＋充电服务费－订单总额（先冲服务费）。收入不含税：电费实收÷(1＋电费税率)＋'
-                      '服务费实收÷(1＋服务费税率)。车队的钱以资金台帐为准（收车队的钱记「收充电款」），这里的公户收款只是对账用。上期平台余额＋平台预存－订单总额 应该等于'
+                      '订单总额填平台的实收。峰平谷电量有就填（右边）。优惠（淡绿）＝充电电费＋充电服务费－订单总额（先冲服务费）。收入按订单总额（含税）记，'
+                      '分电费实收、服务费实收两项（每一行是一张转账凭证：借车队、贷主营业务收入）。车队的钱以资金台帐为准（收车队的钱记「收充电款」），这里的公户收款只是对账用。上期平台余额＋平台预存－订单总额 应该等于'
                       '本期平台余额（不等有橙色提示）。',
                       {'party': 26, 'period': 20, 'kwh': 14, 'order': 14, 'fee_e': 14, 'fee_s': 14, 'pre': 13, 'recv': 14, 'bnow': 13, 'bprev': 13,
                        'note': 20, 'd1': 15, 'd2': 16, 'kp': 12, 'kf': 12, 'kv': 12, 'disc': 13, 'tip': 40},
@@ -73,12 +73,16 @@ def build_sd(ws):
             'mi': f'=IF({okr},{md},0)',
             'as_': f'=IF(AND({okr},ISNUMBER({c("fee_s")})),MAX(0,ROUND({c("fee_s")}-N({c("disc")}),2)),0)',
             'ae': f'=IF({okr},ROUND(N({c("order")})-{c("as_")},2),0)',
-            're': f'=IF({okr},ROUND({c("ae")}/(1+电费税率),2),0)',
-            'rs': f'=IF({okr},ROUND({c("as_")}/(1+服务费税率),2),0)',
-            'vat': f'=IF({okr},ROUND(N({c("order")})-{c("re")}-{c("rs")},2),0)',
             'sk': f'=IF({okr},{du}*100000+{SK_OFF["sd"] + r - R0 + 1},0)',
             'pk': f'=IF({okr},{p}*1000+{c("mi")},0)',
             'bk': f'=IF(AND({okr},ISNUMBER({c("bnow")})),{c("sk")},0)',
+            'vk': f'=IF({okr},{c("mi")}*100000+{r - R0 + 1},0)',
+            'k1': f'=IF({okr},N(INDEX(单位科目,MAX(1,{p})))*1000+{p},0)',
+            'k2': f'=IF({okr},{SYS["rev"] * 1000 + 1},0)',
+            'k3': f'=IF({okr},{SYS["rev"] * 1000 + 2},0)',
+            'm1': f'=IF({okr},{c("mi")},0)', 'm2': f'=IF({okr},{c("mi")},0)', 'm3': f'=IF({okr},{c("mi")},0)',
+            'v1': f'=IF({okr},ROUND(N({c("order")}),2),0)', 'v2': f'=-{c("ae")}', 'v3': f'=-{c("as_")}',
+            'wk': f'=IF(AND({okr},N(INDEX(单位组,MAX(1,{p})))>0),N(INDEX(单位组,MAX(1,{p})))*1000+{p},0)',
         }
         tou = f'OR(ISNUMBER({c("kp")}),ISNUMBER({c("kf")}),ISNUMBER({c("kv")}))'
         bal_ok = f'AND(ISNUMBER({c("bnow")}),ISNUMBER({c("order")}),OR(ISNUMBER({c("pre")}),ISNUMBER({c("bprev")})))'
@@ -95,7 +99,7 @@ def build_sd(ws):
             (f'NOT(ISNUMBER({c("order")}))', '没填订单总额（实收）'),
             (f'NOT({numok(*nums)})', '电量、金额要填数字'),
             (f'AND({p}>0,{c("p_t")}>3)', '注意：这个单位不是客户类型（车队客户、散客渠道、其他客户）'),
-            (f'AND(NOT(ISNUMBER({c("fee_e")})),NOT(ISNUMBER({c("fee_s")})))', '注意：没拆充电电费、服务费（订单总额全部按电费税率算）'),
+            (f'AND(NOT(ISNUMBER({c("fee_e")})),NOT(ISNUMBER({c("fee_s")})))', '注意：没拆充电电费、服务费（订单总额全部算电费收入）'),
             (f'N({c("disc")})<-0.005', '注意：优惠是负数（电费＋服务费比订单总额少）'),
             (f'AND(ISNUMBER({c("fee_s")}),N({c("disc")})>N({c("fee_s")})+0.005)', '注意：优惠比服务费多（多的部分冲电费）'),
             (f'AND({tou},ISNUMBER({c("kwh")}),ABS(N({c("kp")})+N({c("kf")})+N({c("kv")})-{c("kwh")})>0.01)', '注意：峰平谷电量加起来跟充电量不一样'),
@@ -103,8 +107,8 @@ def build_sd(ws):
              '注意：上期平台余额＋平台预存－订单总额 跟本期平台余额不一样'),
         ], empty_if=f'NOT({content})')
         f['err'] = err_flag(c('tip'))
-        put(ws, r, C, f, SD_HIDDEN, {'du': DATE, 'ae': MONEY, 'as_': MONEY, 're': MONEY, 'rs': MONEY, 'vat': MONEY, 'sk': '0', 'pk': '0', 'bk': '0',
-                                     'ps': GEN, 'pa': GEN, 'pb': GEN})
+        put(ws, r, C, f, SD_HIDDEN, {'du': DATE, 'ae': MONEY, 'as_': MONEY, 'sk': '0', 'pk': '0', 'bk': '0', 'vk': '0',
+                                     'v1': MONEY, 'v2': MONEY, 'v3': MONEY, 'ps': GEN, 'pa': GEN, 'pb': GEN})
     finish(ws, C, SD_HIDDEN, C['tip'], SD1, last)
     print_to_last(ws, [C['party'], C['period'], C['order']], C['err'], last, SD1)
     dv(ws, '=L_单位', f'{C["party"]}{R0}:{C["party"]}{SD1}', warn=True)
@@ -162,8 +166,8 @@ def build_gj(ws):
                'pfv': GEN})
     last = list_sheet(ws, GJ_SPEC, C, GJ_INPUT + GJ_CALC, GJ_HIDDEN, GJ1, f'{CO} 宁夏鸿途充电站 · 购电登记（供电局电费账单：一个月一行）',
                       '供电局的电费账单照填：用电月份、峰平谷计费电量（本期电量淡绿＝加起来）、电费明细 (1)～(7)（系统运行费填五个小项）、基本电费（两部制按需量或容量，'
-                      '账单上没有就空着）。本期电费合计（淡绿）＝各项加起来，跟账单上的合计不一样有提示。成本记在用电月份：电度电费（合计－基本电费）、基本电费各自÷(1＋购电税率)'
-                      '＝不含税成本。向供电局预存电费在资金台帐记「付电费（预存）」选供电局，账单冲预存（往来单位：预付电费）。供电局空着＝往来单位里第一个供电局。',
+                      '账单上没有就空着）。本期电费合计（淡绿）＝各项加起来，跟账单上的合计不一样有提示。成本记在用电月份：电度电费（合计－基本电费）、基本电费，'
+                      '都按含税金额（每一张账单是一张转账凭证：借主营业务成本、贷供电局）。向供电局预存电费在资金台帐记「付电费（预存）」选供电局，账单冲预存（往来单位：预付电费）。供电局空着＝往来单位里第一个供电局。',
                       {'month': 13, 'd1': 15, 'd2': 15, 'party': 18, 'kp': 13, 'kf': 13, 'kv': 13, 'kwh': 14, 'agent': 13, 'loss': 12,
                        'trans': 12, 's1': 12, 's2': 12, 's3': 12, 's4': 12, 's5': 12, 'fund': 12, 'other': 11, 'pf': 12, 'basic': 12,
                        'demand': 12, 'total': 14, 'btotal': 14, 'prebal': 13, 'maxd': 10, 'pfv': 9, 'note': 20, 'tip': 36},
@@ -190,9 +194,14 @@ def build_gj(ws):
             'mi': f'=IF({okr},{md},0)',
             'sys': f'=IF({okr},ROUND({"+".join(f"N({c(k)})" for k in ("s1", "s2", "s3", "s4", "s5"))},2),0)',
             'energy': f'=IF({okr},ROUND(N({c("total")})-N({c("basic")}),2),0)',
-            'ce': f'=IF({okr},ROUND({c("energy")}/(1+购电税率),2),0)',
-            'cb': f'=IF({okr},ROUND(N({c("basic")})/(1+购电税率),2),0)',
-            'vat': f'=IF({okr},ROUND(N({c("total")})-{c("ce")}-{c("cb")},2),0)',
+            'vk': f'=IF({okr},{c("mi")}*100000+{r - R0 + 1},0)',
+            'k1': f'=IF({okr},{SYS["cogs"] * 1000 + 3},0)',
+            'k2': f'=IF({okr},{SYS["cogs"] * 1000 + 4},0)',
+            'k3': f'=IF({okr},N(INDEX(单位科目,MAX(1,{p})))*1000+{p},0)',
+            'm1': f'=IF({okr},{c("mi")},0)', 'm2': f'=IF({okr},{c("mi")},0)', 'm3': f'=IF({okr},{c("mi")},0)',
+            'v1': f'={c("energy")}', 'v2': f'=IF({okr},ROUND(N({c("basic")}),2),0)',
+            'v3': f'=IF({okr},-ROUND(N({c("total")}),2),0)',
+            'wk': f'=IF(AND({okr},N(INDEX(单位组,MAX(1,{p})))>0),N(INDEX(单位组,MAX(1,{p})))*1000+{p},0)',
             'first': f'=IF({mi}=0,0,IF(COUNTIF(${C["mi"]}${R0}:{C["mi"]}{r},{mi})=1,1,0))',
             'du': f'=IF({okr},IF(ISNUMBER({c("d2")}),INT({c("d2")}),EOMONTH({mu},0)),0)',
         }
@@ -216,7 +225,8 @@ def build_gj(ws):
             (f'{c("first")}=0', '注意：这个月已经有一张账单了（都算）'),
         ], empty_if=f'NOT({content})')
         f['err'] = err_flag(c('tip'))
-        put(ws, r, C, f, GJ_HIDDEN, {'mu': DATE, 'du': DATE, 'sys': MONEY, 'energy': MONEY, 'ce': MONEY, 'cb': MONEY, 'vat': MONEY, 'sk': '0'})
+        put(ws, r, C, f, GJ_HIDDEN, {'mu': DATE, 'du': DATE, 'sys': MONEY, 'energy': MONEY, 'sk': '0', 'vk': '0', 'v1': MONEY, 'v2': MONEY,
+                                     'v3': MONEY})
     finish(ws, C, GJ_HIDDEN, C['tip'], GJ1, last)
     dv(ws, '=L_单位', f'{C["party"]}{R0}:{C["party"]}{GJ1}', warn=True)
 

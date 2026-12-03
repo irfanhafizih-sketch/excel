@@ -3,7 +3,7 @@ from openpyxl.utils import get_column_letter as CL, column_index_from_string as 
 from openpyxl.worksheet.datavalidation import DataValidation
 from common import *
 from layout96 import *
-from calc96 import esc, tr, idx, rate_of, mon, numok, skey, code_of, chooser
+from calc96 import esc, tr, idx, rate_of, mon, numok, skey, code_of, chooser, km_of
 
 DATE_CN = 'yyyy"年"m"月"d"日"'
 MONTH_CN = 'yyyy"年"m"月"'
@@ -162,6 +162,30 @@ def av(a):
     return f'AND({a}>0,INDEX(资产有效,MAX(1,{a}))=1)'
 
 
+def kv(j):
+    """科目序 j is a valid 会计科目 row"""
+    return f'AND({j}>0,INDEX(科目有效,MAX(1,{j}))=1)'
+
+
+def kx(name, j):
+    """a column of the 会计科目 row j (0 when j is not a row)"""
+    return f'IF({j}>0,N(INDEX({name},{j})),0)'
+
+
+def S(key):
+    """科目序 of a system 科目 (fixed position in 会计科目)"""
+    return SYS[key]
+
+
+def lnv(j):
+    return f'AND({j}>0,INDEX(贷款有效,MAX(1,{j}))=1)'
+
+
+def loan_of(x):
+    """贷款登记 position (0 blank, −1 not there)"""
+    return f'IF({tr(x)}="",0,IFERROR(MATCH({esc(skey(x))},贷款键,0),-1))'
+
+
 def asset_of(x):
     """资产登记 position (0 blank, −1 not there)"""
     return f'IF({tr(x)}="",0,IFERROR(MATCH({esc(skey(x))},资产键,0),-1))'
@@ -176,3 +200,6 @@ def dj_(k): return rng(DJ, DJc[k], R0, DJ1)
 def zc_(k): return rng(ZC, ZCc[k], R0, ZC1)
 def ht_(k): return rng(HT, HTc[k], R0, HT1)
 def qc_(k): return rng(QC, QCc[k], R0, QC1)
+def km_(k): return rng(KM, KMc[k], R0, KM1)
+def ln_(k): return rng(LN, LNc[k], R0, LN1)
+def sg_(k): return rng(SG, SGc[k], R0, SG1)
