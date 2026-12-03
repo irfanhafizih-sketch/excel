@@ -24,7 +24,7 @@ YKEYS = (['m', 'md', 'cm', 'ksd', 'kpt', 'kpp', 'kpf', 'kpv', 'kout', 'kbuy', 'k
          + [f'g{g}' for g in range(1, N_CG + 1)]
          + ['gain', 'intx', 'dep', 'amo', 'ppd', 'rm', 'ro', 'rev', 'cd', 'co', 'cogs', 'gp', 'et', 'es', 'ea', 'ef', 'op', 'o1', 'o2', 'o3', 'o5',
             'pbt', 'it', 'np', 'cnp', 'fix', 'zexp', 'plnet', 'plchk', 'dist', 'ytdpl', 'ytddist', 'b3103', 'l3101', 'l3102', 'd3103', 'c3103',
-            'cdep', 'camo', 'cppd'] + [f'cdk{k}' for k in ZC_FA] + ['c3101', 'c3102'])
+            'cdep', 'camo', 'cppd'] + [f'cdk{k}' for k in ZC_FA] + ['c3101', 'c3102', 'pld', 'plc', 'yt', 'yd'])
 YC = cols_of([(k, k) for k in YKEYS])
 
 
@@ -108,6 +108,12 @@ def build_ydd(ws, r, blocks):
         f['cppd'] = f'={Y("ppd")}{prev("cppd")}'
         for k in ZC_FA:
             f[f'cdk{k}'] = f'={Y("dk" + str(k))}{prev("cdk" + str(k))}'
+        # 结转损益凭证有没有：损益科目这个月的借方、贷方合计（含折旧摊销、计提利息）
+        f['pld'] = f'=ROUND({lsum(blocks, PL_LO, PL_HI, m, ">0")}+{Y("dep")}+{Y("amo")}+{Y("ppd")}+{Y("intx")},2)'
+        f['plc'] = f'=ROUND(-({lsum(blocks, PL_LO, PL_HI, m, "<0")}),2)'
+        # 年末结转的两笔：本年利润转未分配利润（yt＝本年利润借方余额）、股东取款分红转未分配利润（yd＝310402 借方余额）
+        f['yt'] = f'=IF({dec},{Y("ytdpl")},0)'
+        f['yd'] = f'=IF({dec},{Y("ytddist")},0)'
         f['c3101'] = f'={Y("l3101")}{prev("c3101")}'
         f['c3102'] = f'={Y("l3102")}{prev("c3102")}'
         assert set(f) == set(YKEYS), set(YKEYS) ^ set(f)
@@ -187,6 +193,8 @@ def build_dkd(ws, r):
         helper(ws, 4, DKC[f'a{m}'], m, INT)
     for k in DKEYS:
         nm(f'dkd_{k}', loc(ws.title, DKC[k], D0, D0 + N_LN - 1))
+    nm('dkd_ablk', f"'{ws.title}'!${DKC['a1']}${D0}:${DKC['a' + str(N_MON)]}${D0 + N_LN - 1}")   # 贷款 × 月：计提的利息
+    nm('dkd_bblk', f"'{ws.title}'!${DKC['b1']}${D0}:${DKC['b' + str(N_MON)]}${D0 + N_LN - 1}")   # 贷款 × 月：月末本金
 
 
 # ===================================================================== 往来底稿

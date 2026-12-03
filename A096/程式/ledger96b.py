@@ -88,7 +88,8 @@ C3_PAIRS = [('rev', 1), ('rev', 2), ('cogs', 3), ('cogs', 4), ('cogs', 5), ('cog
 K_BLOCKS = [(1, N_KM), (2, N_ACC), (3, len(C3_PAIRS)), (4, N_CAT), (5, 2 * len(ZC_FA)), (6, 2 * N_LN)]
 N_KMD = sum(n for _, n in K_BLOCKS)
 KKEYS = ['typ', 'n', 'j', 'a', 'act', 'lo', 'hi', 'cn', 'code', 'name', 'lvl', 'par', 'dr', 'bsi', 'sys', 'grp', 'pl', 'sk',
-         'o0', 'os', 'ob', 'odm', 'ocm', 'ody', 'ocy', 'oe', 't0', 'ts', 'tb', 'tdm', 'tcm', 'tdy', 'tcy', 'te', 'shw', 'ks']
+         'o0', 'os', 'ob', 'odm', 'ocm', 'ody', 'ocy', 'oe', 't0', 'ts', 'tb', 'tdm', 'tcm', 'tdy', 'tcy', 'te', 'net', 'mxm', 'mxy',
+         'xdm', 'xcm', 'xdy', 'xcy', 'shw', 'ks']
 KC = cols_of([(k, k) for k in KKEYS])
 # 折旧摊销的损益科目（计入 1 营业成本 2 管理费用 3 销售费用）× 大类（1 折旧 2 长期待摊 3 待摊）→ 辅助 5 6 7
 DEP_PL = {'cogs': 1, 'adm': 2, 'sell': 3}
@@ -206,14 +207,18 @@ def build_kmd(ws, r, blocks):
                 cm_x.append(at_now('ydd_c3103'))
                 dy_x.append(year_sum('ydd_d3103'))
                 cy_x.append(year_sum('ydd_c3103'))
-            elif sys_key in ('re', 'div'):
-                col = 'l3101' if sys_key == 're' else 'l3102'
-                ccol = 'c3101' if sys_key == 're' else 'c3102'
-                bal_x.append(lambda n, ccol=ccol: at_pt(ccol, n))
-                dm_x.append(f'MAX(0,{at_now("ydd_" + col)})')
-                cm_x.append(f'MAX(0,-{at_now("ydd_" + col)})')
-                dy_x.append(f'MAX(0,{year_sum("ydd_" + col)})')
-                cy_x.append(f'MAX(0,-{year_sum("ydd_" + col)})')
+            elif sys_key == 're':           # 年末两笔：本年利润转入（yt）、股东取款分红转入（yd）
+                bal_x.append(lambda n: at_pt('c3101', n))
+                dm_x.append(f'MAX(0,{at_now("ydd_yt")})+MAX(0,{at_now("ydd_yd")})')
+                cm_x.append(f'MAX(0,-{at_now("ydd_yt")})+MAX(0,-{at_now("ydd_yd")})')
+                dy_x.append(f'MAX(0,{year_sum("ydd_yt")})+MAX(0,{year_sum("ydd_yd")})')
+                cy_x.append(f'MAX(0,-{year_sum("ydd_yt")})+MAX(0,-{year_sum("ydd_yd")})')
+            elif sys_key == 'div':
+                bal_x.append(lambda n: at_pt('c3102', n))
+                dm_x.append(f'MAX(0,-{at_now("ydd_yd")})')
+                cm_x.append(f'MAX(0,{at_now("ydd_yd")})')
+                dy_x.append(f'MAX(0,-{year_sum("ydd_yd")})')
+                cy_x.append(f'MAX(0,{year_sum("ydd_yd")})')
             elif sys_key in DEP_PL:
                 pl = DEP_PL[sys_key]
                 cols_ = [f'ydd_d{g}{pl}' for g in (1, 2, 3)]
@@ -271,18 +276,40 @@ def build_kmd(ws, r, blocks):
                     f[t] = f'={c(o)}+SUMIF({c1("par")},{i},{c1(o)})'
                 else:
                     f[t] = f'={c(o)}'
-            vals = [c(x) for x in ('tb', 'tdm', 'tcm', 'tdy', 'tcy', 'te')]
+            # 损益科目：每月末按「科目＋辅助项」结转本年利润，所以本月（本年）借方＝贷方＝每一组 MAX(借方, 贷方)；
+            # 科目那一行＝下面明细行的加起来＋没有明细行的那一部分（手工凭证没选收支类别的…）
+            f['net'] = f'=IF({c("pl")}=0,0,ROUND({c("odm")}-{c("ocm")},2))'
+            if pl_row and typ != 1:
+                f['mxm'] = f'=MAX({c("odm")},{c("ocm")})'
+                f['mxy'] = f'=MAX({c("ody")},{c("ocy")})'
+            else:
+                f['mxm'] = f['mxy'] = '=0'
+            if pl_row and typ == 1:
+                det = lambda col: f'SUMIFS(kmd_{col},kmd_j,{i},kmd_typ,">1",kmd_pl,1)'
+                xm = f'ROUND({det("mxm")}+MAX({c("odm")}-{det("odm")},{c("ocm")}-{det("ocm")}),2)'
+                xy = f'ROUND({det("mxy")}+MAX({c("ody")}-{det("ody")},{c("ocy")}-{det("ocy")}),2)'
+                f['xdm'] = f['xcm'] = '=' + guard(act, xm)
+                f['xdy'] = f['xcy'] = '=' + guard(act, xy)
+            elif pl_row:
+                f['xdm'] = f['xcm'] = f'={c("mxm")}'
+                f['xdy'] = f['xcy'] = f'={c("mxy")}'
+            else:
+                for x, t in (('xdm', 'tdm'), ('xcm', 'tcm'), ('xdy', 'tdy'), ('xcy', 'tcy')):
+                    f[x] = f'={c(t)}'
+            vals = [c(x) for x in ('tb', 'xdm', 'xcm', 'xdy', 'xcy', 'te')]
             f['shw'] = f'=IF(AND({act}=1,OR({",".join(f"ABS({v})>0.005" for v in vals)})),1,0)'
             f['ks'] = f'=IF({c("shw")}=1,{c("sk")},"")'
             assert set(f) == set(KKEYS), set(KKEYS) ^ set(f)
             for k, v in f.items():
                 fmt = (None if k in ('code', 'name') else '0' if k in ('sk', 'ks', 'lo', 'hi') else
-                       MONEY if k[0] in 'ot' and k != 'typ' else INT)
+                       MONEY if (k[0] in 'otx' and k != 'typ') or k in ('net', 'mxm', 'mxy') else INT)
                 helper(ws, row, KC[k], v, fmt)
             row += 1
     assert row == D0 + N_KMD
     for k in KKEYS:
         nm(f'kmd_{k}', loc(ws.title, KC[k], D0, D0 + N_KMD - 1))
+    for k in ('cn', 'code', 'name', 'par', 'act'):                 # 前 N_KM 行＝会计科目表一行对一行
+        nm(f'kmc_{k}', loc(ws.title, KC[k], D0, c1_end))
     ROWS['kmd'] = dict(c1_end=c1_end, n=N_KMD)
 
 
@@ -292,8 +319,8 @@ def kmd_total(key, point):
     return f'INDEX(kmd_{col},{SYS[key]})'
 
 
-def kmd_bs(bsi, point, own_only=True):
-    """sum of the 科目 rows (一级、自己加的、不是往来组) whose 资产负债表项目 is bsi, at a point"""
+def kmd_bs(bsi, point):
+    """sum of the 一级科目 rows (not the 往来组 ones: those go through 往来底稿 by party) whose 资产负债表项目 is bsi, at a point
+    ('0' 开账, 's' 年初, 'e' 月末); balances are 借为正"""
     col = {'0': 't0', 's': 'ts', 'e': 'te'}[point]
-    cond = f'(kmd_typ=1)*(kmd_lvl=1)*(kmd_act=1)*(kmd_bsi={bsi})*(kmd_grp=0)' + ('*(kmd_sys=0)' if own_only else '')
-    return f'SUMPRODUCT({cond}*kmd_{col})'
+    return f'SUMPRODUCT((kmd_typ=1)*(kmd_lvl=1)*(kmd_act=1)*(kmd_bsi={bsi})*(kmd_grp=0)*kmd_{col})'

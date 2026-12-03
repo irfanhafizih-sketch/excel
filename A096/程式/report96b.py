@@ -12,7 +12,7 @@ def build_cd(ws, r):
     top(ws, '车队对账（预存余额、平台余额、充电量、收入）', last,
         '每个车队（和拉卡拉、散客）：月初预存＋本月收款－本月消费（售电登记的订单总额）＝月末预存（正数＝车队预存在我们这里的钱；负数＝车队欠我们）。'
         '平台余额＝售电登记里这个车队到选的月份最后一行的本期平台余额；差额＝月末预存－平台余额（钱到了还没充到平台、平台先充了钱还没到…）。'
-        '收入是不含税的。', note_h=58)
+        '收入是含税的（订单总额拆成电费实收、服务费实收）。', note_h=58)
     widths(ws, {'A': 30, 'B': 10, 'C': 14, 'D': 14, 'E': 14, 'F': 14, 'G': 14, 'H': 14, 'I': 14, 'J': 14, 'K': 14, 'L': 14, 'M': 14, 'N': 14,
                 'O': 14})
     W = lambda k: lambda i: f'INDEX(wlg_{k},{i})'
@@ -23,9 +23,9 @@ def build_cd(ws, r):
             ('F', '月末预存', lambda i: f'-INDEX(wlg_he,{i})', MONEY, True),
             ('G', '平台余额\n（售电登记）', lambda i: f'IF(INDEX(wlg_pbal,{i})="","",INDEX(wlg_pbal,{i}))', MONEY, True),
             ('H', '差额\n（月末预存－\n平台余额）', lambda i: f'IF(INDEX(wlg_pbal,{i})="","",-INDEX(wlg_he,{i})-INDEX(wlg_pbal,{i}))', MONEY, True),
-            ('I', '本月充电量\n（度）', W('kwm'), KWH, True), ('J', '本月收入\n（不含税）', W('revm'), MONEY, True),
+            ('I', '本月充电量\n（度）', W('kwm'), KWH, True), ('J', '本月收入\n（含税）', W('revm'), MONEY, True),
             ('K', '本年收款', W('rcvy'), MONEY, True), ('L', '本年消费', W('cony'), MONEY, True), ('M', '本年充电量\n（度）', W('kwy'), KWH, True),
-            ('N', '本年收入\n（不含税）', W('revy'), MONEY, True),
+            ('N', '本年收入\n（含税）', W('revy'), MONEY, True),
             ('O', '平均单价\n（本年，含税\n元/度）', lambda i: div(f'INDEX(wlg_cony,{i})', f'INDEX(wlg_kwy,{i})'), UPRICE, False)]
     first, end = table(ws, 4, cols, N_LIST, 'wlg_cc', 'Q')
     ws.row_dimensions[4].height = 50
@@ -133,11 +133,9 @@ def build_djs(ws, r):
     total(ws, rr, 'E', '=' + M('bill'), MONEY)
     total(ws, rr, 'F', f'=E{rr}-D{rr}', MONEY)
     ROWS['djs_bill'] = rr
-    tp = '(1+报_购电税率)'
     avg = [('每度平均购电价（含税）＝合计÷本期电量', div(M('bill'), M('kbuy')), UPRICE),
-           ('每度平均购电价（不含税）', div(M('bill'), M('kbuy') + '*' + tp), UPRICE),
-           ('其中电度电费（不含税，元/度）', div(M('ce'), M('kbuy')), UPRICE),
-           ('其中基本电费（不含税，元/度）', div(M('cb'), M('kbuy')), UPRICE),
+           ('其中电度电费（含税，元/度）', div(M('ce'), M('kbuy')), UPRICE),
+           ('其中基本电费（含税，元/度）', div(M('cb'), M('kbuy')), UPRICE),
            ('按分时电度电价算的电度电费（峰×峰价＋平×平价＋谷×谷价）', f'ROUND({M("kbp")}*价_tp+{M("kbf")}*价_tf+{M("kbv")}*价_tv,2)', MONEY)]
     for i, (lab, f, fmt) in enumerate(avg):
         plain(ws, rr + 1 + i, 'A', lab)
@@ -172,11 +170,11 @@ def build_djs(ws, r):
     ROWS['djs_plat'] = rr
     # ④ 每度电
     x = rr + len(plat) + 2
-    section(ws, x, '④ 每度电的售价、成本、价差（不含税，元/度，按电站输出电量）', 'A')
+    section(ws, x, '④ 每度电的售价、成本、价差（含税，元/度，按电站输出电量）', 'A')
     per = [('电站输出电量（度）', M('kout'), KWH),
-           ('平均售价（不含税）＝售电收入÷输出电量', div(M('re') + '+' + M('rs'), M('kout')), UPRICE),
+           ('平均售价（含税）＝售电收入÷输出电量', div(M('re') + '+' + M('rs'), M('kout')), UPRICE),
            ('　其中电费部分', div(M('re'), M('kout')), UPRICE), ('　其中服务费部分', div(M('rs'), M('kout')), UPRICE),
-           ('平均购电成本（不含税，含电损）＝购电成本÷输出电量', div(M('ce') + '+' + M('cb'), M('kout')), UPRICE),
+           ('平均购电成本（含税，含电损）＝购电成本÷输出电量', div(M('ce') + '+' + M('cb'), M('kout')), UPRICE),
            ('每度价差（售价－购电成本）', f'IF(OR(B{x + 2}="",B{x + 5}=""),"",B{x + 2}-B{x + 5})', UPRICE)]
     for i, (lab, f, fmt) in enumerate(per):
         plain(ws, x + 1 + i, 'A', lab)
@@ -192,10 +190,10 @@ def build_ds(ws, r):
     top(ws, '电损分析（供电局电量－电站总输出电量）', last,
         '电损量＝供电局电量（购电登记的本期电量）－电站总输出电量（平台统计的充电量；没填按售电登记）；电损率＝电损量÷供电局电量×100%。'
         '例：供电局电量 69,300 度、电站总输出 65,379.0764 度，电损 3,920.9236 度，电损率 3,920.9236÷69,300×100%＝5.66%。'
-        '电损成本＝电损量×每度电度电费（不含税）。电损率超过基础资料的提醒值标橙色。', note_h=58)
+        '电损成本＝电损量×每度电度电费（含税）。电损率超过基础资料的提醒值标橙色。', note_h=58)
     widths(ws, {'A': 10, 'B': 16, 'C': 16, 'D': 16, 'E': 12, 'F': 16, 'G': 16, 'H': 16, 'I': 24})
-    heads(ws, 4, 'A', ['月份', '供电局电量\n（度）', '电站输出电量\n（度）', '电损量（度）', '电损率', '每度电度电费\n（不含税）', '电损成本\n（不含税）',
-                       '电度电费\n（不含税）', '说明'], height=44)
+    heads(ws, 4, 'A', ['月份', '供电局电量\n（度）', '电站输出电量\n（度）', '电损量（度）', '电损率', '每度电度电费\n（含税）', '电损成本\n（含税）',
+                       '电度电费\n（含税）', '说明'], height=44)
     for j in range(13):
         rr = 5 + j
         if j < 12:
@@ -239,16 +237,16 @@ def build_ds(ws, r):
 def build_dc(ws, r):
     last = 'G'
     top(ws, '度电成本（变动成本、基本电费、固定成本摊到每一度；量本利）', last,
-        '按电站输出电量（售出的度数）算，都不含税。变动成本＝电度电费（含电损，跟售电量一起变）；基本电费（需量／容量）不随电量变；固定成本＝折旧、长期待摊、'
-        '待摊（租金、暖气）、人工、运维、水电、租金、平台软件和其他费用（利润表里营业成本、期间费用中除了购电以外的）。电量越大，基本电费和固定成本摊得越薄。'
+        '按电站输出电量（售出的度数）算，都是含税金额。变动成本＝电度电费（含电损，跟售电量一起变）；基本电费（需量／容量）不随电量变；固定成本＝折旧、长期待摊、'
+        '待摊（租金、暖气）、人工、运维、水电、租金、平台软件、交的税和其他费用、借款利息（利润表里营业成本、期间费用中除了购电以外的）。电量越大，基本电费和固定成本摊得越薄。'
         '保本电量＝（基本电费＋固定成本）÷（每度售价－每度变动成本）。利用率＝售电量÷（总功率×24 小时×当月天数），总功率按基础资料的桩数×单桩功率。', note_h=72)
     widths(ws, {'A': 52, 'B': 16, 'C': 14, 'D': 16, 'E': 14, 'F': 4, 'G': 40})
     heads(ws, 4, 'A', ['项目', '本月金额', '本月每度', '本年金额', '本年每度', '', '说明'], height=30)
     M = lambda k: at_now(f'ydd_{k}')
     Yy = lambda k: year_sum(f'ydd_{k}')
     rows = [('售电量（电站输出，度）', 'kout', KWH, ''), ('购电量（供电局，度）', 'kbuy', KWH, ''),
-            ('售电收入（不含税）', 'REV', MONEY, '电费＋服务费'),
-            ('变动成本：电度电费（不含税）', 'ce', MONEY, '含电损'),
+            ('售电收入（含税）', 'REV', MONEY, '电费＋服务费'),
+            ('变动成本：电度电费（含税）', 'ce', MONEY, '含电损'),
             ('　其中电损成本', 'LOSS', MONEY, '电损量×每度电度电费'),
             ('基本电费（需量／容量）', 'cb', MONEY, '两部制，不随电量变'),
             ('固定成本：折旧', 'dep', MONEY, '固定资产（充电设备、办公设备…）'),
@@ -256,8 +254,9 @@ def build_dc(ws, r):
             ('　待摊（租金、暖气）', 'ppd', MONEY, '年租金、暖气费按月摊'),
             ('　人工', 'g1', MONEY, '工资、社保、福利'),
             ('　运维维修', 'g2', MONEY, ''), ('　水电暖', 'g3', MONEY, '办公楼的水电、暖气（直接付的）'),
-            ('　租金', 'g4', MONEY, '高压线路租金等（直接付的）'), ('　平台软件', 'g5', MONEY, ''), ('　其他费用', 'g6', MONEY, '办公、招待、差旅…'),
-            ('　利息收入（冲减）', 'INT', MONEY, '银行结息'),
+            ('　租金', 'g4', MONEY, '高压线路租金等（直接付的）'), ('　平台软件', 'g5', MONEY, ''), ('　其他费用', 'g6', MONEY, '办公、招待、差旅、交的税…'),
+            ('　借款利息（按月计提）', 'intx', MONEY, '贷款登记按月计提的'),
+            ('　其他（利息收入冲减等）', 'INT', MONEY, '银行结息；手工凭证没选收支类别的'),
             ('固定成本合计', 'fix', MONEY, ''),
             ('总成本＝电度电费＋基本电费＋固定成本', 'TOT', MONEY, ''),
             ('利润（售电收入＋其他业务收入－总成本）', 'PROFIT', MONEY, '＝营业利润')]
@@ -296,12 +295,11 @@ def build_dc(ws, r):
     p_ = lambda col_: f'{col_}{rowof["REV"]}'
     q_ = lambda col_: f'{col_}{rowof["kout"]}'
     cbf = lambda col_: f'({col_}{rowof["cb"]}+{col_}{rowof["fix"]})'
-    lines = [('每度售价（不含税）', lambda c: div(p_(c), q_(c)), UPRICE, ''),
+    lines = [('每度售价（含税）', lambda c: div(p_(c), q_(c)), UPRICE, ''),
              ('每度变动成本（电度电费）', lambda c: div(f'{c}{rowof["ce"]}', q_(c)), UPRICE, ''),
              ('每度边际贡献＝售价－变动成本', lambda c: f'IF(OR({c}{x + 2}="",{c}{x + 3}=""),"",{c}{x + 2}-{c}{x + 3})', UPRICE, ''),
              ('保本电量（度）＝（基本电费＋固定成本）÷边际贡献', lambda c: f'IF(N({c}{x + 4})<=0,"",{cbf(c)}/{c}{x + 4})', KWH, '边际贡献是负数就保不了本'),
-             ('保本售价（不含税）＝总成本÷售电量', lambda c: div(f'{c}{rowof["TOT"]}', q_(c)), UPRICE, ''),
-             ('保本售价（含税，按实际税负）', lambda c: f'IF({c}{x + 6}="","",{c}{x + 6}*IF({p_(c)}=0,1,{"(" + at_now("ydd_order") + ")" if c == "B" else "(" + year_sum("ydd_order") + ")"}/{p_(c)}))', UPRICE, '用订单总额÷不含税收入换算'),
+             ('保本售价（含税）＝总成本÷售电量', lambda c: div(f'{c}{rowof["TOT"]}', q_(c)), UPRICE, ''),
              ('安全边际率＝（售电量－保本电量）÷售电量', lambda c: f'IF(OR({c}{x + 5}="",N({q_(c)})=0),"",({q_(c)}-{c}{x + 5})/{q_(c)})', RATE, '负数＝还没到保本')]
     for i, (lab, fn, fmt, txt) in enumerate(lines):
         rr = x + 2 + i
@@ -336,16 +334,14 @@ def build_dc(ws, r):
     # 保本定价
     w = z + 2 + 7 + 1
     section(ws, w, '保本定价（黄格可以改）', 'A')
-    plain(ws, w + 1, 'A', '目标利润率（占不含税收入）')
+    plain(ws, w + 1, 'A', '目标利润率（占收入）')
     inp(ws, w + 1, 'B', 0.2, RATE)
-    plain(ws, w + 2, 'A', '建议售价（不含税）＝每度总成本÷(1－目标利润率)')
+    plain(ws, w + 2, 'A', '建议售价（含税）＝每度总成本÷(1－目标利润率)')
     auto(ws, w + 2, 'B', f'=IF(OR(C{rowof["TOT"]}="",B{w + 1}>=1),"",C{rowof["TOT"]}/(1-B{w + 1}))', UPRICE)
-    plain(ws, w + 3, 'A', '建议售价（含税）')
-    auto(ws, w + 3, 'B', f'=IF(B{w + 2}="","",B{w + 2}*IF(B{rowof["REV"]}=0,1,{at_now("ydd_order")}/B{rowof["REV"]}))', UPRICE)
-    plain(ws, w + 4, 'A', '其中电费（按本月每度电度电费，含税）')
-    auto(ws, w + 4, 'B', f'=IF(B{rowof["kout"]}=0,"",B{rowof["ce"]}/B{rowof["kout"]}*(1+报_购电税率))', UPRICE)
-    plain(ws, w + 5, 'A', '其中服务费＝建议售价－电费')
-    auto(ws, w + 5, 'B', f'=IF(OR(B{w + 3}="",B{w + 4}=""),"",B{w + 3}-B{w + 4})', UPRICE)
+    plain(ws, w + 3, 'A', '其中电费（按本月每度电度电费）')
+    auto(ws, w + 3, 'B', f'=IF(B{rowof["kout"]}=0,"",B{rowof["ce"]}/B{rowof["kout"]})', UPRICE)
+    plain(ws, w + 4, 'A', '其中服务费＝建议售价－电费')
+    auto(ws, w + 4, 'B', f'=IF(OR(B{w + 2}="",B{w + 3}=""),"",B{w + 2}-B{w + 3})', UPRICE)
     ROWS['dc_price'] = w + 1
     landscape(ws, portrait=True)
-    ws.print_area = f'A1:{last}{w + 5}'
+    ws.print_area = f'A1:{last}{w + 4}'

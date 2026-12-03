@@ -6,14 +6,18 @@ from openpyxl.formatting.rule import FormulaRule
 from rbase96 import *
 import ledger96 as LG
 
-TABS = {HOME: TAB_NAVY, LR: TAB_BLUE, ZCB: TAB_BLUE, KB: TAB_BLUE, CD: TAB_GREEN, DJS: TAB_GREEN, DS: TAB_GREEN, DC: TAB_GREEN,
-        ZL: TAB_PURPLE, YC: TAB_PURPLE, GD_: TAB_PURPLE, HTR: TAB_PURPLE, FYM: TAB_ORANGE, ZJH: TAB_ORANGE, ZJM: TAB_ORANGE, SM: TAB_GRAY}
+TABS = {HOME: TAB_NAVY, LR: TAB_BLUE, ZCB: TAB_BLUE, KMB: TAB_BLUE, MXZ: TAB_BLUE, PZL: TAB_BLUE, PZ: TAB_BLUE, KB: TAB_BLUE,
+        CD: TAB_GREEN, DJS: TAB_GREEN, DS: TAB_GREEN, DC: TAB_GREEN, ZL: TAB_PURPLE, DKM: TAB_PURPLE, YC: TAB_PURPLE, GD_: TAB_PURPLE,
+        HTR: TAB_PURPLE, FYM: TAB_ORANGE, ZJH: TAB_ORANGE, ZJM: TAB_ORANGE, SM: TAB_GRAY}
 
 
 def build_report(wb, ext=True):
     import report96a as A
     import report96b as B
     import report96c as C_
+    import report96d as D_
+    import ledger96b as LB
+    import ledger96c as LC
     NAMES.clear()
     ROWS.clear()
     PRINT.clear()
@@ -24,13 +28,24 @@ def build_report(wb, ext=True):
         if n in TABS:
             s[n].sheet_properties.tabColor = TABS[n]
     home_names(s[HOME], r)
-    LG.build_ydd(s[YDD], r)
+    blocks = src_blocks(r)
+    LG.build_dkd(s[DKD], r)
+    LB.build_qcd(s[QCD], r)
+    LG.build_ydd(s[YDD], r, blocks)
     LG.build_wlg(s[WLG], r)
     LG.build_zcd(s[ZCD], r)
     LG.build_zhd(s[ZHD], r)
     LG.build_lbd(s[LBD], r)
+    LB.build_kmd(s[KMD], r, blocks)
+    LC.build_pzd(s[PZD], r)
+    LC.build_mxd(s[MXD], r)
     A.build_lr(s[LR], r)
     A.build_zc(s[ZCB], r)
+    D_.build_kmb(s[KMB], r)
+    D_.build_mxz(s[MXZ], r)
+    D_.build_pzl(s[PZL], r)
+    D_.build_pz(s[PZ], r)
+    D_.build_dkm(s[DKM], r)
     B.build_cd(s[CD], r)
     B.build_djs(s[DJS], r)
     B.build_ds(s[DS], r)
@@ -46,7 +61,7 @@ def build_report(wb, ext=True):
     A.build_kb(s[KB], r)
     A.build_home(s[HOME], r)
     for n in VISIBLE:
-        if n not in (HOME, SM):
+        if n not in (HOME, SM, PZ):
             widen(s[n])
     for n in REPORT_SHEETS:
         cf_first(s[n])

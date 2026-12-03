@@ -110,6 +110,7 @@ def build_zj(ws):
         f['vprev'] = f'=IF({mi}=0,0,{_prev(C["mi"], r, mi)})'
         vn_above = f'${C["vn"]}${R0}:{C["vn"]}{max(R0, r - 1)}'
         f['vn'] = f'=IF({mi}=0,0,IF({c("vprev")}=0,1,N(INDEX({vn_above},{c("vprev")}-{R0 - 1}))+1))' if r > R0 else f'=IF({mi}=0,0,1)'
+        f['vk'] = f'=IF({mi}=0,0,{mi}*100000+{j})'
         f['cross'] = f'=IF(AND({plx},{gi}<>{mi}),1,0)'
         catpl = f'N(INDEX(类别损益科目,MAX(1,{cat_i})))'
         cross_side = f'IF({gi}>{mi},{SYS["ppx"]},{SYS["acr"]})'
@@ -185,7 +186,7 @@ def build_zj(ws):
             (f'AND({c("ok")}=1,N({K_}{r})<-0.005,{c("acc_t")}<>6)', '注意：这个账户的余额是负数'),
         ], empty_if=f'NOT({content})')
         f['err'] = err_flag(c('tip'))
-        fm = {'date_u': DATE, 'net': MONEY, 'amt': MONEY, 'bal': MONEY, 'pbal': MONEY, 'sk': '0', 'vno': None, 'vkC': '0'}
+        fm = {'date_u': DATE, 'net': MONEY, 'amt': MONEY, 'bal': MONEY, 'pbal': MONEY, 'sk': '0', 'vno': None, 'vkC': '0', 'vk': '0'}
         fm.update({f'v{s}': MONEY for s in ZJ_SLOTS})
         put(ws, r, C, f, ZJ_HIDDEN, fm)
     finish(ws, C, ZJ_HIDDEN, C['tip'], ZJ1, last)

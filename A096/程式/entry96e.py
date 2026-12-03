@@ -251,6 +251,7 @@ def build_sg(ws):
         f['ck'] = f'=IF(AND({gs}>=1,{gs}<=10,{ci}>0),{ci}*1000+{mi},0)'
         f['cgk'] = f'=IF(AND({gs}>=1,{gs}<=5,{ci}>0),IF(N(INDEX(类别分组码,MAX(1,{ci})))>0,N(INDEX(类别分组码,MAX(1,{ci})))*1000+{mi},0),0)'
         f['vk'] = f'=IF(AND({okr},{c("gfirst")}=1),{mi}*100000+{nn},0)'
+        f['vl'] = f'=IF({okr},{gk}*10000+{j},0)'
         f['sk'] = f'=IF(AND({okr},{ax}={AX["往来单位"]},{p}>0),{du}*100000+{SK_OFF["sg"] + j},0)'
         f['tip'] = codechain(datechk(c('date'), du, '没填日期', '（开账以前的，不算：开账那天的余额填【期初余额】）') + [
             (f'{nn}=0', '凭证号要填 1～999 的整数'),
@@ -274,7 +275,7 @@ def build_sg(ws):
             (f'N(INDEX(科目有明细,MAX(1,{ki})))=1', '注意：这个科目有明细科目，最好记到明细'),
         ], empty_if=f'NOT({content})')
         f['err'] = err_flag(c('tip'))
-        put(ws, r, C, f, SG_HIDDEN, {'du': DATE, 'v': MONEY, 'val': MONEY, 'gsum': MONEY, 'amt': MONEY, 'vk': '0', 'sk': '0'})
+        put(ws, r, C, f, SG_HIDDEN, {'du': DATE, 'v': MONEY, 'val': MONEY, 'gsum': MONEY, 'amt': MONEY, 'vk': '0', 'vl': '0', 'sk': '0'})
     finish(ws, C, SG_HIDDEN, C['tip'], SG1, last)
     print_to_last(ws, [C['date'], C['km'], C['dr'], C['cr']], C['err'], last, SG1)
     dv(ws, '=L_手工科目', f'{C["km"]}{R0}:{C["km"]}{SG1}', warn=True)
