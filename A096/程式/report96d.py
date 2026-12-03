@@ -1,6 +1,6 @@
 """Report book, part D: 科目余额表, 明细账（按起止日期查询）, 凭证列表（首页选的月份的全部凭证）, 记账凭证（一张一张看、打印）, 贷款明细."""
 from openpyxl.formatting.rule import FormulaRule
-from openpyxl.styles import Font, Alignment, Border, Side
+from openpyxl.styles import Font, Alignment, Border, Side, PatternFill
 from rbase96 import *
 from report96 import top, lined
 from ledger96c import vline, VL_KEYS, kcode, kname, N_HDR, HDR, SEQ, VT_MEMO, E5, MX_SRC, N_AUXL
@@ -134,12 +134,13 @@ def build_pzl(ws, r):
     ws.freeze_panes = 'A5'
     landscape(ws)
     PRINT[ws.title] = f"'{ws.title}'!$A$1:INDEX('{ws.title}'!$G$1:$G${r1},4+MIN({N_PZL},凭行数))"
+    ROWS['pzl_r0'] = r0
 
 
 # ===================================================================== 记账凭证
 def build_pz(ws, r):
     last = 'E'
-    widths(ws, {'A': 30, 'B': 11, 'C': 36, 'D': 16, 'E': 16, 'F': 3, 'G': 30, 'H': 14})
+    widths(ws, {'A': 40, 'B': 11, 'C': 36, 'D': 16, 'E': 16, 'F': 3, 'G': 32, 'H': 14})
     ws.merge_cells('A1:E1')
     c = ws['A1']
     c.value = '=IF(凭选=0,"记 账 凭 证",IF(INDEX(pzh_zi,凭选)=1,"记 账 凭 证","转 账 凭 证"))'
@@ -147,7 +148,7 @@ def build_pz(ws, r):
     c.alignment = Alignment(horizontal='center', vertical='center')
     ws.row_dimensions[1].height = 34
     # 选凭证号（右边，不印）
-    plain(ws, 2, 'G', '选凭证号（从下拉选；空着＝本月第一张）：')
+    plain(ws, 2, 'G', '选凭证号（空着＝本月第一张）：')
     _sel(ws, 'H2')
     ws['H2'].number_format = '@'
     dv_list(ws, f"='{PZD}'!$" + _lst_col() + f"${D0}:$" + _lst_col() + f"${D0 + N_HDR - 1}", 'H2')
@@ -193,18 +194,20 @@ def build_pz(ws, r):
             'E': f'=CHOOSE({seg}+1,"",IF({vv}<0,-{vv},""),{csum},"")',
         }
         for col_, f in cells.items():
-            auto(ws, x, col_, f, MONEY if col_ in 'DE' else None)
-            ws[f'{col_}{x}'].alignment = A_WRAP
-        ws.row_dimensions[x].height = 22
+            c_ = auto(ws, x, col_, f, MONEY if col_ in 'DE' else None)
+            c_.alignment = A_WRAP
+            c_.fill, c_.border = PatternFill(fill_type=None), Border()     # 框线、底色只画用到的行（下面的条件格式）
+        ws.row_dimensions[x].height = 26
     for k in hk:
         ws.column_dimensions[HCs[k]].hidden = True
     for k in ('J', 'K'):
         ws.column_dimensions[k].hidden = True
     sg = HCs['seg']
-    ws.conditional_formatting.add(f'A{r0}:E{r1}', FormulaRule(formula=[f'${sg}{r0}=2'], font=Font(bold=True), border=BORDER))
-    ws.conditional_formatting.add(f'A{r0}:E{r1}', FormulaRule(formula=[f'${sg}{r0}=1'], border=BORDER))
+    ws.conditional_formatting.add(f'A{r0}:E{r1}', FormulaRule(formula=[f'${sg}{r0}=2'], font=Font(bold=True), border=BORDER, fill=FILL_AUTO))
+    ws.conditional_formatting.add(f'A{r0}:E{r1}', FormulaRule(formula=[f'${sg}{r0}=1'], border=BORDER, fill=FILL_AUTO))
     landscape(ws)
     PRINT[ws.title] = f"'{ws.title}'!$A$1:INDEX('{ws.title}'!$E$1:$E${r1},3+MIN(凭选行,{N_PZV})+2)"
+    ROWS['pz_r0'] = r0
 
 
 def _lst_col():
@@ -218,7 +221,7 @@ def build_mxz(ws, r):
     top(ws, '明细账', last, 'B3 选科目（从下拉选，或填代码，例如 1002、2203、5602；一级科目含下面的明细科目），D3 选辅助项（往来单位、资金账户、收支类别、'
                        '资产类别、贷款，空着＝全部），F3、H3 填起止日期（空着＝首页选的年份 1 月 1 日到选的月底）。期初余额＝起始日期以前的余额；'
                        '月底的计提折旧摊销、计提利息、结转损益是系统自动的分录。余额借方为正：方向「借」「贷」。', note_h=58)
-    widths(ws, {'A': 12, 'B': 10, 'C': 34, 'D': 30, 'E': 15, 'F': 15, 'G': 6, 'H': 16})
+    widths(ws, {'A': 12, 'B': 10, 'C': 36, 'D': 40, 'E': 15, 'F': 15, 'G': 6, 'H': 16})
     for col_, text in (('A', '科目'), ('C', '辅助项'), ('E', '起始日期'), ('G', '截止')):
         plain(ws, 3, col_, text)
         ws[f'{col_}3'].alignment = Alignment(horizontal='right', vertical='center')
@@ -369,7 +372,7 @@ def build_dkm(ws, r):
     x = end + 2
     section(ws, x, '② 选的贷款每个月（选的年份）', 'A')
     auto(ws, x + 1, 'A', ('=IF(贷选=0,"没有这个贷款编号（B3 从下拉选）",INDEX(dkd_no,贷选)&"　"&IF(INDEX(dkd_p,贷选)>0,INDEX(wlg_name,'
-                          'INDEX(dkd_p,贷选)),"")&"　年利率 "&TEXT(INDEX(dkd_rate,贷选),"0.00%")&"　"&IF(INDEX(dkd_how,贷选)=1,"按月计提利息",'
+                          'INDEX(dkd_p,贷选)),"")&"　"&IF(N(INDEX(dkd_rate,贷选))=0,"不计息","年利率 "&TEXT(INDEX(dkd_rate,贷选),"0.00%"))&"　"&IF(INDEX(dkd_how,贷选)=1,"按月计提利息",'
                           '"付息时记费用"))'), None)
     ws.merge_cells(f'A{x + 1}:J{x + 1}')
     heads(ws, x + 2, 'A', ['月份', '借入', '还本金', '月末本金', '计提的利息', '付的利息', '月末应付利息'], height=24)
@@ -392,6 +395,7 @@ def build_dkm(ws, r):
         total(ws, rr, col_, f'=SUM({col_}{r0}:{col_}{rr - 1})', MONEY)
     total(ws, rr, 'D', None)
     total(ws, rr, 'G', None)
+    ROWS.update(dkm_first=first, dkm_msg=x + 1, dkm_m0=r0)
     ws.freeze_panes = 'C6'
     landscape(ws)
     ws.print_area = f'A1:{last}{rr}'

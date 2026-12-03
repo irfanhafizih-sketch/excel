@@ -27,7 +27,7 @@ def build_km(ws):
                       '可以在下面自己加：4 位是一级科目，6 位是明细（例如 222101 应交税费—应交增值税，前 4 位 2221 要在表里）。自己加的只能是资产、负债、'
                       '所有者权益类（代码 1、2、3 开头），损益类用【基础资料】的收支类别分；辅助核算选「无」或「往来单位」（往来科目下面的明细也是往来单位）；'
                       '资产负债表项目从下拉选（明细空着＝上级的）。往来单位的「记账科目」、收支类别的「对应科目」、手工凭证、期初余额都从这里选。',
-                      {'code': 11, 'name': 30, 'cls': 9, 'dir': 6, 'aux': 13, 'bs': 20, 'note': 44, 'tip': 44}, 'C4', TAB_GRAY,
+                      {'code': 11, 'name': 30, 'cls': 11, 'dir': 6, 'aux': 13, 'bs': 20, 'note': 44, 'tip': 44}, 'C4', TAB_GRAY,
                       note_h=72, hdr_h=58, fmts={'code': TEXT})
     rows = [('sys',) + x for x in SYS_KM] + [('own', None) + x for x in KM_PRESET]
     for r in range(R0, KM1 + 1):
@@ -65,7 +65,7 @@ def build_km(ws):
             'ci': f'=IF({cn}=0,0,INT({cn}/100000))',
             'dr': f'=IF({ci}=1,1,IF(OR({ci}=2,{ci}=3),-1,IF({ci}=5,IF(INT({cn}/10000)<=53,-1,1),0)))',
             'sys': j if is_sys else 0,
-            'hasch': f'=IF({cn}=0,0,IF(COUNTIF({rng_("par")},{j})>0,1,0))',
+            'hasch': f'=IF({cn}=0,0,IF(COUNTIFS({rng_("par")},{j},{rng_("ok")},1)>0,1,0))',     # 有能用的明细科目
             'full': f'=IF({c("ok")}=1,{t}&" "&TRIM({name}&""),"")',
         }
         if is_sys:
@@ -78,7 +78,7 @@ def build_km(ws):
             f['bsi'] = f'=IF({tr(bs)}="",IF({par}>0,INDEX({rng_("bsi")},{par}),0),{code_of(bs, BS_ITEMS)})'
             f['ok'] = (f'=IF(AND(TRIM({name}&"")<>"",NOT({wild(name)}),{cn}>0,{first}=1,OR({ci}=1,{ci}=2,{ci}=3),'
                        f'OR({lvl}=1,AND({par}>0,MOD({cn},100)<>0,INDEX({rng_("kid")},MAX(1,{par}))=1)),OR({ax}=0,{ax}=1),'
-                       f'OR({lvl}=1,INDEX({rng_("ax")},MAX(1,{par}))<>1,{ax}=1),{bs_ok}),1,0)')
+                       f'OR({lvl}=1,{ax}=INDEX({rng_("ax")},MAX(1,{par}))),{bs_ok}),1,0)')
         f['grp'] = f'=IF({ax}=1,IF({g1},1,IF({g2},2,0)),0)'
         sysj = c('sys')
         okr = f'{c("ok")}=1'
@@ -104,6 +104,7 @@ def build_km(ws):
                      (f'{ax}<0', '辅助核算只选 无、往来单位'),
                      (f'AND({ax}<>0,{ax}<>1)', '辅助核算只选 无、往来单位'),
                      (f'AND({lvl}=2,INDEX({rng_("ax")},MAX(1,{par}))=1,{ax}<>1)', '往来科目的明细，辅助核算也要选往来单位'),
+                     (f'AND({lvl}=2,INDEX({rng_("ax")},MAX(1,{par}))<>1,{ax}=1)', '上级科目没有往来单位辅助核算，明细也不能选往来单位'),
                      (f'AND({tr(bs)}="",{bsi}=0)', '没选资产负债表项目'),
                      (f'NOT({bs_ok})', '资产负债表项目只选 ' + '、'.join(BS_CUSTOM))]
         f['tip'] = codechain(tips, empty_if=f'NOT({content})')
@@ -206,7 +207,7 @@ def build_sg(ws):
                       '往来单位（科目是往来科目的要填）、收支类别（损益科目可以选，费用明细按它分）、借方或贷方（一行只填一边）。一张凭证借方合计要等于贷方合计，'
                       '不平的整张不算（红字）。资金账户、资产、贷款、跨月、本年利润这些系统自动记的科目不能用（钱的进出记资金台帐）。例：计提企业所得税：借 5801 '
                       '所得税费用、贷 222106 应交税费—应交企业所得税；交税的时候资金台帐记「缴已计提的所得税」。报表本的记账凭证里是「转」字，排在系统的转账凭证后面。',
-                      {'date': 15, 'no': 8, 'memo': 30, 'km': 28, 'party': 22, 'cat': 14, 'dr': 14, 'cr': 14, 'note': 20, 'tip': 44},
+                      {'date': 15, 'no': 10, 'memo': 30, 'km': 28, 'party': 22, 'cat': 14, 'dr': 14, 'cr': 14, 'note': 20, 'tip': 44},
                       'D4', TAB_ORANGE, note_h=86, hdr_h=58, fmts=fm)
     rng_ = lambda k: f'${C[k]}${R0}:${C[k]}${SG1}'
     pl0 = SYS['rev']

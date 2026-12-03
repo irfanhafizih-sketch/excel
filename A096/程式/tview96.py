@@ -1,12 +1,17 @@
-"""Expected values of the report book (from tmodel96.Model) put on the cells they belong to: checks(wb, M) yields (label, got, want, tol)
+"""Expected values of the report book (from tmodel96b.Model) put on the cells they belong to: checks(wb, M) yields (label, got, want, tol)
 for every report cell and every 底稿 cell the tests compare."""
 import datetime as dt
 from openpyxl.utils import get_column_letter as CL
 from layout96 import *
-from rbase96 import PL_LINES, PLK, ROWS, HOME, LR, ZCB, KB, CD, DJS, DS, DC, ZL, YC as YCS, GD_, HTR, FYM, ZJH, ZJM, YDD, WLG, ZCD, ZHD, LBD
+from rbase96 import (PLK, ROWS, HOME, LR, ZCB, KB, CD, DJS, DS, DC, ZL, YC as YCS, GD_, HTR, FYM, ZJH, ZJM, YDD, WLG, ZCD, ZHD, LBD, DKD, QCD,
+                     KMD, PZD, MXD, KMB, MXZ, PZL, PZ, DKM)
 import ledger96 as LG
+import ledger96b as LB
+import ledger96c as LC
 import report96a as RA
-from tmodel96 import rnd, div, serial, N, tr, isnum
+from report96d import N_PZL, N_PZV, N_MXL
+from tmodel96 import rnd, div, serial, N, tr, isnum, from_serial
+from tmodel96b import cn_upper
 
 EPOCH = dt.datetime(1899, 12, 30)
 
@@ -20,6 +25,12 @@ def val(ws, ref):
     if isinstance(v, dt.time):
         return 0
     return v
+
+
+def name_ref(wb, name):
+    t = wb.defined_names[name].attr_text
+    sh, ref = t.rsplit('!', 1)
+    return sh.strip("'"), ref.replace('$', '')
 
 
 def same(got, want, tol=0.005):
@@ -51,6 +62,10 @@ def num4(x):
     return f'{x4:,.0f}' if x4 == int(x4) else f'{x:,.4f}'
 
 
+def dirn(b):
+    return '平' if abs(b) < 0.005 else '借' if b > 0 else '贷'
+
+
 class Checker:
     def __init__(self, wb):
         self.wb = wb
@@ -59,49 +74,137 @@ class Checker:
     def eq(self, label, sheet, ref, want, tol=0.005):
         self.out.append((f'{sheet}!{ref} {label}', val(self.wb[sheet], ref), want, tol))
 
+    def nm(self, label, name, want, tol=0.005):
+        sh, ref = name_ref(self.wb, name)
+        self.eq(f'{label} ({name})', sh, ref, want, tol)
+
+
+def qcd_rows(M):
+    """期初底稿 every row (k, v, pk) in sheet order"""
+    out = []
+    for i in range(1, N_ACC + 1):
+        a = M.accounts[i - 1] if i <= len(M.accounts) else None
+        out.append((a['km'] * 1000 + i, a['open'], 0) if a else (0, 0, 0))
+    for j in range(1, N_DW + 1):
+        u = M.units[j - 1] if j <= len(M.units) else None
+        out.append((u['km'] * 1000 + j, rnd(u['ar0'] - u['ap0']), u['kgrp'] * 1000 + j) if u and u['ok'] else (0, 0, 0))
+    for j in range(1, N_DW + 1):
+        u = M.units[j - 1] if j <= len(M.units) else None
+        out.append((SYS['oar'] * 1000 + j, rnd(u['o0']), 2000 + j) if u and u['ok'] else (0, 0, 0))
+    for blk in ('a', 'b'):
+        for i in range(1, N_ZC + 1):
+            a = M.zca[i - 1] if i <= len(M.zca) else None
+            in0 = a and a['ok'] and a['bi'] <= 0 and a['di'] > 0
+            if blk == 'a':
+                out.append((a['akm'], rnd(a['cost'] - (0 if a['grp'] == 1 else a['base'])), 0) if in0 else (0, 0, 0))
+            else:
+                out.append((SYS['accd'] * 1000 + a['kind_i'], -rnd(a['base']), 0) if in0 and a['grp'] == 1 else (0, 0, 0))
+    for blk in ('p', 'i'):
+        for i in range(1, N_LN + 1):
+            x = M.ln[i - 1] if i <= len(M.ln) else None
+            if x and x['ok']:
+                out.append((x['km'] * 1000 + i, -rnd(x['p0']), 0) if blk == 'p' else (SYS['int'] * 1000 + i, -rnd(x['i0']), 0))
+            else:
+                out.append((0, 0, 0))
+    for i in range(1, N_QC + 1):
+        q = M.qc[i - 1] if i <= len(M.qc) else None
+        out.append((q['lk'], q['v'], q['pk']) if q and q['ok'] else (0, 0, 0))
+    out.append((SYS['re'] * 1000, M.re_open, 0))
+    return out
+
 
 def checks(wb, M):
     C = Checker(wb)
-    W = M.wlg_all()
-    Z = M.zcd_all()
-    A = M.zhd_all()
-    L = M.lbd_all()
-    Y = M.Y
-    # ---------------------------------------------------------------- 底稿
+    W, Z, A, L, Y = M.W, M.Z, M.A, M.LB, M.Y
+    MN, YS = M.at_now, M.year_sum
+    # ---------------------------------------------------------------- 月度底稿
     for m in range(1, N_MON + 1):
         rr = LG.D0 + m - 1
         for k in LG.YKEYS:
             if k == 'md':
                 continue
             C.eq(f'ydd {k} m={m}', YDD, f'{LG.YC[k]}{rr}', Y[m][k], tol=0.0006 if k.startswith('k') else 0.005)
-    for w in W + [None]:
-        j = w['j'] if w else len(W) + 1
-        rr = LG.D0 + j - 1
-        for k in LG.WKEYS:
-            want = w[k] if w else ('' if k in ('name', 'pbal') else j if k == 'j' else W[-1][k] if k in ('cc', 'arc', 'apc', 'sc', 'oc') else 0)
-            C.eq(f'wlg {k} j={j}', WLG, f'{LG.WC[k]}{rr}', want, tol=0.0006 if k in ('kwm', 'kwy') else 0.005)
-    for z in Z + [None]:
-        i = z['i'] if z else len(Z) + 1
+    # ---------------------------------------------------------------- 贷款底稿
+    for i in range(1, N_LN + 1):
         rr = LG.D0 + i - 1
-        for k in LG.ZKEYS:
-            if z:
-                want = z[k]
+        dk = M.DK[i - 1] if i <= len(M.DK) else None
+        for k in LG.DKEYS:
+            if dk is None:
+                want = i if k == 'i' else '' if k == 'no' else FAR if k == 's' else M.DK[-1]['kk'] if k == 'kk' else 0
+            elif k[0] in 'fba' and k[1:].isdigit() and int(k[1:]) >= 1:
+                want = dk[k[0]][int(k[1:])]
             else:
-                want = ('' if k in ('no', 'name', 'kind', 'state') else i if k == 'i' else LG.FAR if k in ('s1', 'di') else Z[-1]['kk'] if k == 'kk'
-                        else 0)
-            C.eq(f'zcd {k} i={i}', ZCD, f'{LG.ZK_[k]}{rr}', want)
-    for a in A + [None]:
-        i = a['i'] if a else len(A) + 1
-        rr = LG.D0 + i - 1
+                want = dk.get(k, None)
+                if k == 'i':
+                    want = i
+            C.eq(f'dkd {k} i={i}', DKD, f'{LG.DKC[k]}{rr}', want, tol=0.00001 if k == 'rate' else 0.005)
+    # ---------------------------------------------------------------- 期初底稿
+    for n_, (k, v, pk) in enumerate(qcd_rows(M)):
+        rr = LG.D0 + n_
+        C.eq(f'qcd k #{n_}', QCD, f'{LB.QC_["k"]}{rr}', k)
+        C.eq(f'qcd v #{n_}', QCD, f'{LB.QC_["v"]}{rr}', v)
+        C.eq(f'qcd pk #{n_}', QCD, f'{LB.QC_["pk"]}{rr}', pk)
+    # ---------------------------------------------------------------- 往来、资产、账户、类别底稿
+    for w in W:
+        rr = LG.D0 + w['j'] - 1
+        for k in LG.WKEYS:
+            C.eq(f'wlg {k} j={w["j"]}', WLG, f'{LG.WC[k]}{rr}', w[k], tol=0.0006 if k in ('kwm', 'kwy') else 0.00001 if k == 'share' else 0.005)
+    for z in Z:
+        rr = LG.D0 + z['i'] - 1
+        for k in LG.ZKEYS:
+            C.eq(f'zcd {k} i={z["i"]}', ZCD, f'{LG.ZK_[k]}{rr}', z[k])
+    for a in A:
+        rr = LG.D0 + a['i'] - 1
         for k in LG.AKEYS:
-            want = a[k] if a else ('' if k in ('name', 'tname') else i if k == 'i' else A[-1]['kk'] if k == 'kk' else 0)
-            C.eq(f'zhd {k} i={i}', ZHD, f'{LG.AC_[k]}{rr}', want)
-    for c in L + [None]:
-        i = c['i'] if c else len(L) + 1
-        rr = LG.D0 + i - 1
+            C.eq(f'zhd {k} i={a["i"]}', ZHD, f'{LG.AC_[k]}{rr}', a[k])
+    for c in L:
+        rr = LG.D0 + c['i'] - 1
         for k in LG.LKEYS:
-            want = c[k] if c else ('' if k in ('name', 'gname') else i if k == 'i' else L[-1]['kk'] if k == 'kk' else 0)
-            C.eq(f'lbd {k} i={i}', LBD, f'{LG.LC_[k]}{rr}', want)
+            C.eq(f'lbd {k} i={c["i"]}', LBD, f'{LG.LC_[k]}{rr}', c[k])
+    # ---------------------------------------------------------------- 科目底稿
+    for n_, r in enumerate(M.KD):
+        rr = LG.D0 + n_
+        for k in LB.KKEYS:
+            if k in ('j', 'lo', 'hi', 'pl') and not r['act'] and r['typ'] in (2, 4, 6):
+                continue
+            want = r.get(k)
+            if k == 'name' and r['typ'] in (3, 5):
+                want = r['name']
+            if k == 'ks':
+                want = r['sk'] if r['shw'] else ''
+            C.eq(f'kmd {k} #{n_ + 1} typ{r["typ"]}.{r["n"]}', KMD, f'{LB.KC[k]}{rr}', want)
+    # ---------------------------------------------------------------- 凭证底稿 ① ② ③
+    for m in range(1, N_MON + 1):
+        rr = LG.D0 + m - 1
+        for k in LC.MKEYS:
+            C.eq(f'pzm {k} m={m}', PZD, f'{LC.MC[k]}{rr}', M.PM[m][k])
+    for n_, p in enumerate(M.PS):
+        rr = LG.D0 + n_
+        for k in LC.SKEYS:
+            C.eq(f'pzs {k} #{n_ + 1}', PZD, f'{LC.SC_[k]}{rr}', p[k])
+    for n_, h in enumerate(M.H):
+        rr = LG.D0 + n_
+        for k in LC.HKEYS:
+            C.eq(f'pzh {k} t{h["t"]}.{h["k"]}', PZD, f'{LC.HC_[k]}{rr}', h[k])
+    C.nm('凭月', '凭月', M.vm)
+    # ---------------------------------------------------------------- 明细底稿
+    mx = M.mx
+    for k in ('km', 'ax', 'aux', 'pl', 's', 'e', 'ok', 'ms', 'me', 'mst'):
+        C.nm(f'明细 {k}', f'mx_{k}', mx[k])
+    keyof = {(x['src'], x['row'], x['q']): key_ for key_, x in M.mx_src}
+    for x in M.L:
+        if x['src'] == 'sg' and x['row'] > len(M.sg):
+            continue
+        col_ = CL(LC.MX_COL[x['src']] + x['q'] - 1)
+        C.eq(f'mxd {x["src"]}{x["row"]}.{x["q"]}', MXD, f'{col_}{LG.D0 + x["row"] - 1}', keyof.get((x['src'], x['row'], x['q']), ''))
+    for m in range(1, N_MON + 1):
+        rr = LG.D0 + m - 1
+        v = M.mxv[m]
+        C.eq(f'mxv srcm m={m}', MXD, f'{LC.MV_["srcm"]}{rr}', v['srcm'])
+        for vt in range(1, LC.VT_N + 1):
+            C.eq(f'mxv v{vt} m={m}', MXD, f'{LC.MV_["v" + str(vt)]}{rr}', v['v'][vt - 1])
+            want = v['me'] * 100000 + 90000 + vt if abs(v['v'][vt - 1]) > 0.005 else ''
+            C.eq(f'mxv key{vt} m={m}', MXD, f'{CL(LC.MX_COL["vt"] + vt - 1)}{rr}', want)
     # ---------------------------------------------------------------- 利润表
     cols3 = [('B', M.at_now), ('C', M.year_sum), ('D', M.cum_sum)]
     for k in PLK:
@@ -130,19 +233,15 @@ def checks(wb, M):
                 want = div(g('np'), g('rev'))
             C.eq(f'{k}', LR, f'{col_}{rr}', want, tol=0.0006 if k in ('kout', 'kbuy') else 0.000002)
     # ---------------------------------------------------------------- 资产负债表
-    bsv = {}
-    for col_, n, which in (('B', M.e, 'e'), ('C', M.s, 's'), ('D', 0, '0')):
-        v = M.bs(n, which, W, Z, A)
-        bsv[which] = v
+    for col_, which in (('B', 'e'), ('C', 's'), ('D', '0')):
+        v = M.BSV[which]
         for k, _ in RA.BS_ROWS:
             if k in v:
-                C.eq(f'{k} n={n}', ZCB, f'{col_}{ROWS["zc_" + k]}', v[k])
-    BE = bsv['e']
+                C.eq(f'{k} {which}', ZCB, f'{col_}{ROWS["zc_" + k]}', v[k])
+    BE = M.BSV['e']
     # ---------------------------------------------------------------- 经营看板
-    kpi = [M.at_now('kout'), M.at_now('rev'), M.at_now('gp'), M.at_now('np'), M.year_sum('rev'), M.year_sum('np'),
-           div(M.at_now('re') + M.at_now('rs'), M.at_now('kout')),
-           div(M.at_now('ce') + M.at_now('cb') + M.at_now('fix'), M.at_now('kout')),
-           div(M.at_now('kbuy') - M.at_now('kout'), M.at_now('kbuy')), div(M.at_now('kout'), M.power * 24 * M.days_in)]
+    kpi = [MN('kout'), MN('rev'), MN('gp'), MN('np'), YS('rev'), YS('np'), div(MN('re') + MN('rs'), MN('kout')),
+           div(MN('ce') + MN('cb') + MN('fix'), MN('kout')), div(MN('kbuy') - MN('kout'), MN('kbuy')), div(MN('kout'), M.power * 24 * M.days_in)]
     for i, wv in enumerate(kpi):
         C.eq(f'kpi{i}', KB, f'B{ROWS[f"kb_kpi{i}"]}', wv, tol=0.000002 if i >= 6 else 0.005)
     for j in range(12):
@@ -151,23 +250,22 @@ def checks(wb, M):
         for col_, wv in (('D', f'{j + 1}月'), ('E', e_), ('F', f_), ('G', M.at_m('rev', j + 1)), ('H', M.at_m('cogs', j + 1)),
                          ('I', M.at_m('gp', j + 1)), ('J', M.at_m('np', j + 1)), ('K', 0 if f_ <= 0 else (f_ - e_) / f_)):
             C.eq(f'看板 {j + 1}月', KB, f'{col_}{rr}', wv, tol=0.000002 if col_ == 'K' else 0.005)
-    parts = [M.year_sum('ce'), M.year_sum('cb'), M.year_sum('dep'), M.year_sum('amo'), M.year_sum('ppd')] + \
-        [M.year_sum(f'g{g}') for g in range(1, N_CG + 1)]
+    parts = [YS('ce'), YS('cb'), YS('dep'), YS('amo'), YS('ppd')] + [YS(f'g{g}') for g in range(1, N_CG + 1)]
     for i, wv in enumerate(parts):
         C.eq(f'成本结构{i}', KB, f'N{ROWS["kb_c0"] + i}', max(0, wv))
     # ---------------------------------------------------------------- 首页
     for nmk in ('kout', 'rev', 'gp', 'np', 'kbuy'):
         rr = ROWS[f'home_ydd_{nmk}']
-        C.eq(f'首页 {nmk}', HOME, f'B{rr}', M.at_now(nmk))
-        C.eq(f'首页 {nmk} 本年', HOME, f'C{rr}', M.year_sum(nmk))
-    loss_b = div(M.at_now('kbuy') - M.at_now('kout'), M.at_now('kbuy'))
+        C.eq(f'首页 {nmk}', HOME, f'B{rr}', MN(nmk), tol=0.0006)
+        C.eq(f'首页 {nmk} 本年', HOME, f'C{rr}', YS(nmk), tol=0.0006)
+    loss_b = div(MN('kbuy') - MN('kout'), MN('kbuy'))
     C.eq('首页 电损', HOME, f'B{ROWS["home_loss"]}', loss_b, tol=0.000002)
-    C.eq('首页 电损 本年', HOME, f'C{ROWS["home_loss"]}', div(M.year_sum('kbuy') - M.year_sum('kout'), M.year_sum('kbuy')), tol=0.000002)
-    bal = [BE['cash'], BE['adv'], BE['pre'], BE['ap'], BE['loan_s'] + BE['loan_o'], BE['fa_n'], BE['chk']]
+    C.eq('首页 电损 本年', HOME, f'C{ROWS["home_loss"]}', div(YS('kbuy') - YS('kout'), YS('kbuy')), tol=0.000002)
+    bal = [BE['cash'], BE['adv'], BE['pre'], BE['ap'], BE['loan_s'] + BE['loan_h'] + BE['loan_l'], BE['fa_n'], BE['chk']]
     for i, wv in enumerate(bal):
         C.eq(f'首页 余额{i}', HOME, f'G{ROWS[f"home_bal{i}"]}', wv)
     reds = []
-    for key in ('zj', 'sd', 'pt', 'gj', 'dj', 'zc', 'ht', 'units', 'qc'):
+    for key in ('zj', 'sd', 'pt', 'gj', 'dj', 'zc', 'ht', 'units', 'qc', 'km', 'ln', 'sg'):
         rows = M.d[key]
         tips = [x['tip'] if isinstance(x, dict) else x[-1] for x in rows]
         reds.append(sum(1 for t in tips if t and not t.startswith('注意') and not t.startswith('（')))
@@ -176,7 +274,8 @@ def checks(wb, M):
     pdj = 1 if M.cur >= 1 and not any(r['ok'] and r['mi'] == M.cur for r in M.dj) else 0
     ppt = 1 if M.cur >= 1 and not any(r['ok'] and r['mi'] == M.cur for r in M.pt) else 0
     pgj = 1 if M.cur >= 1 and not any(g['mi'] == M.cur for g in M.gj) else 0
-    rem = [BE['chk_a'] + BE['chk_l'], pdj, ppt, pgj, 1 if isnum(loss_b) and loss_b > M.loss_alert else 0]
+    rem = [BE['chk_a'] + BE['chk_l'], pdj, ppt, pgj, 1 if isnum(loss_b) and loss_b > M.loss_alert else 0,
+           1 if M.KB_a3.startswith('借贷不平') else 0, MN('plchk')]
     for i, wv in enumerate(rem):
         C.eq(f'首页 提醒{i}', HOME, f'B{ROWS["home_rem0"] + i}', wv)
     period = f'{M.y}年{M.mo}月'
@@ -191,12 +290,12 @@ def checks(wb, M):
                'H': '' if w['pbal'] == '' else -w['he'] - w['pbal'], 'I': w['kwm'], 'J': w['revm'], 'K': w['rcvy'], 'L': w['cony'],
                'M': w['kwy'], 'N': w['revy'], 'O': div(w['cony'], w['kwy'])}
         for col_, wv in row.items():
-            C.eq(f'车队 {w["name"]}', CD, f'{col_}{rr}', wv, tol=0.000002 if col_ == 'O' else 0.005)
+            C.eq(f'车队 {w["name"]}', CD, f'{col_}{rr}', wv, tol=0.000002 if col_ == 'O' else 0.0006 if col_ in 'IM' else 0.005)
             if col_ not in ('A', 'B', 'O'):
                 tot[col_] = tot.get(col_, 0) + (wv if isnum(wv) else 0)
     C.eq('车队 空行', CD, f'A{f1 + len(fc)}', '')
     for col_, wv in tot.items():
-        C.eq('车队 合计', CD, f'{col_}{f1 - 1}', wv)
+        C.eq('车队 合计', CD, f'{col_}{f1 - 1}', wv, tol=0.0006 if col_ in 'IM' else 0.005)
     C.eq('车队 合计单价', CD, f'O{f1 - 1}', div(tot.get('L', 0), tot.get('M', 0)), tol=0.000002)
     # ---------------------------------------------------------------- 电价计算
     pr, before = M.price_row()
@@ -222,48 +321,47 @@ def checks(wb, M):
     C.eq('电价 需量', DJS, f'B{t0 + 1}', P['pd'], tol=1e-7)
     C.eq('电价 容量', DJS, f'D{t0 + 1}', P['pc'], tol=1e-7)
     r0 = ROWS['djs_bill'] - 11
-    Mn = M.at_now
     dd = {}
     for i, (q_, pk) in enumerate((('kbp', 'p1'), ('kbf', 'p2'), ('kbv', 'p3'))):
         rr = r0 + i
-        C.eq('电价② 电量', DJS, f'B{rr}', Mn(q_), tol=0.0006)
+        C.eq('电价② 电量', DJS, f'B{rr}', MN(q_), tol=0.0006)
         C.eq('电价② 单价', DJS, f'C{rr}', P[pk], tol=1e-7)
-        dd[rr] = rnd(Mn(q_) * P[pk])
+        dd[rr] = rnd(MN(q_) * P[pk])
         C.eq('电价② 按单价', DJS, f'D{rr}', dd[rr])
     rr = r0 + 3
     dd[rr] = dd[r0] + dd[r0 + 1] + dd[r0 + 2]
     C.eq('电价② (1)', DJS, f'D{rr}', dd[rr])
-    C.eq('电价② (1) 账单', DJS, f'E{rr}', Mn('agent'))
-    C.eq('电价② (1) 差', DJS, f'F{rr}', Mn('agent') - dd[rr])
+    C.eq('电价② (1) 账单', DJS, f'E{rr}', MN('agent'))
+    C.eq('电价② (1) 差', DJS, f'F{rr}', MN('agent') - dd[rr])
     for i, (pk, bk) in enumerate((('p4', 'lossf'), ('p5', 'trans'), ('p7', 'sys'), ('p6', 'fund'))):
         rr = r0 + 4 + i
-        dd[rr] = rnd(Mn('kbuy') * P[pk])
-        C.eq('电价② 电量', DJS, f'B{rr}', Mn('kbuy'), tol=0.0006)
+        dd[rr] = rnd(MN('kbuy') * P[pk])
+        C.eq('电价② 电量', DJS, f'B{rr}', MN('kbuy'), tol=0.0006)
         C.eq('电价② 单价', DJS, f'C{rr}', P[pk], tol=1e-7)
         C.eq('电价② 按单价', DJS, f'D{rr}', dd[rr])
-        C.eq('电价② 账单', DJS, f'E{rr}', Mn(bk))
-        C.eq('电价② 差', DJS, f'F{rr}', Mn(bk) - dd[rr])
+        C.eq('电价② 账单', DJS, f'E{rr}', MN(bk))
+        C.eq('电价② 差', DJS, f'F{rr}', MN(bk) - dd[rr])
     for i, bk in enumerate(('other', 'pf', 'basic')):
         rr = r0 + 8 + i
-        dd[rr] = Mn(bk)
+        dd[rr] = MN(bk)
         C.eq('电价② 按单价', DJS, f'D{rr}', dd[rr])
-        C.eq('电价② 账单', DJS, f'E{rr}', Mn(bk))
+        C.eq('电价② 账单', DJS, f'E{rr}', MN(bk))
         C.eq('电价② 差', DJS, f'F{rr}', 0)
     C.eq('电价② 需量单价', DJS, f'C{r0 + 10}', P['pd'], tol=1e-7)
     rr = r0 + 11
     dt_ = sum(dd[k] for k in range(r0 + 3, r0 + 11))
     C.eq('电价② 合计', DJS, f'D{rr}', dt_)
-    C.eq('电价② 合计账单', DJS, f'E{rr}', Mn('bill'))
-    C.eq('电价② 合计差', DJS, f'F{rr}', Mn('bill') - dt_)
-    avg = [div(Mn('bill'), Mn('kbuy')), div(Mn('bill'), Mn('kbuy') * (1 + M.tax_p)), div(Mn('ce'), Mn('kbuy')), div(Mn('cb'), Mn('kbuy')),
-           rnd(Mn('kbp') * P['tp'] + Mn('kbf') * P['tf'] + Mn('kbv') * P['tv'])]
+    C.eq('电价② 合计账单', DJS, f'E{rr}', MN('bill'))
+    C.eq('电价② 合计差', DJS, f'F{rr}', MN('bill') - dt_)
+    avg = [div(MN('bill'), MN('kbuy')), div(MN('ce'), MN('kbuy')), div(MN('cb'), MN('kbuy')),
+           rnd(MN('kbp') * P['tp'] + MN('kbf') * P['tf'] + MN('kbv') * P['tv'])]
     for i, wv in enumerate(avg):
-        C.eq(f'电价② 平均{i}', DJS, f'D{ROWS["djs_avg"] + i}', wv, tol=0.000002 if i < 4 else 0.005)
+        C.eq(f'电价② 平均{i}', DJS, f'D{ROWS["djs_avg"] + i}', wv, tol=0.000002 if i < 3 else 0.005)
     p0 = ROWS['djs_plat']
     sb = se = sf = 0
     for i, (q_, pe, ps) in enumerate((('kpp', 'ep', 'sp'), ('kpf', 'ef', 'sf'), ('kpv', 'ev', 'sv'))):
         rr = p0 - 3 + i
-        b_ = Mn(q_)
+        b_ = MN(q_)
         e_, f_ = rnd(b_ * P[pe]), rnd(b_ * P[ps])
         for col_, wv in (('B', b_), ('C', P[pe]), ('D', P[ps]), ('E', e_), ('F', f_)):
             C.eq('电价③', DJS, f'{col_}{rr}', wv, tol=1e-7 if col_ in 'CD' else 0.0006 if col_ == 'B' else 0.005)
@@ -271,14 +369,14 @@ def checks(wb, M):
     C.eq('电价③ 合计电量', DJS, f'B{p0}', sb, tol=0.0006)
     C.eq('电价③ 合计电费', DJS, f'E{p0}', se)
     C.eq('电价③ 合计服务费', DJS, f'F{p0}', sf)
-    plat = [(Mn('pfe'), Mn('pfs')), (Mn('pcp') + Mn('pdo'), None), (Mn('ppaid'), None), (Mn('order'), None), (Mn('ksd'), None)]
+    plat = [(MN('pfe'), MN('pfs')), (MN('pcp') + MN('pdo'), None), (MN('ppaid'), None), (MN('order'), None), (MN('ksd'), None)]
     for i, (a_, b_) in enumerate(plat):
         C.eq(f'电价③ 平台{i}', DJS, f'E{p0 + 1 + i}', a_, tol=0.0006)
         if b_ is not None:
             C.eq(f'电价③ 平台{i}F', DJS, f'F{p0 + 1 + i}', b_)
     q0 = ROWS['djs_per']
-    kout = Mn('kout')
-    per = [kout, div(Mn('re') + Mn('rs'), kout), div(Mn('re'), kout), div(Mn('rs'), kout), div(Mn('ce') + Mn('cb'), kout)]
+    kout = MN('kout')
+    per = [kout, div(MN('re') + MN('rs'), kout), div(MN('re'), kout), div(MN('rs'), kout), div(MN('ce') + MN('cb'), kout)]
     per.append('' if per[1] == '' or per[4] == '' else per[1] - per[4])
     for i, wv in enumerate(per):
         C.eq(f'电价④ {i}', DJS, f'B{q0 + i}', wv, tol=0.0006 if i == 0 else 0.000002)
@@ -289,7 +387,7 @@ def checks(wb, M):
         if j < 12:
             b_, c_, h_ = M.at_m('kbuy', j + 1), M.at_m('kout', j + 1), M.at_m('ce', j + 1)
         else:
-            b_, c_, h_ = M.year_sum('kbuy'), M.year_sum('kout'), M.year_sum('ce')
+            b_, c_, h_ = YS('kbuy'), YS('kout'), YS('ce')
         d_ = 0 if b_ <= 0 else b_ - c_
         e_ = '' if b_ <= 0 else d_ / b_
         f_ = '' if b_ <= 0 else h_ / b_
@@ -298,7 +396,7 @@ def checks(wb, M):
         for col_, wv in (('B', b_), ('C', c_), ('D', d_), ('E', e_), ('F', f_), ('G', g_), ('H', h_), ('I', i_)):
             C.eq(f'电损 {j + 1}', DS, f'{col_}{rr}', wv, tol=0.0006 if col_ in 'BCD' else 0.000002 if col_ in 'EF' else 0.005)
     c0 = ROWS['ds_calc']
-    b20, b21 = Mn('kbuy'), Mn('kout')
+    b20, b21 = MN('kbuy'), MN('kout')
     b23 = '' if b20 <= 0 else (b20 - b21) / b20
     for i, wv in enumerate((b20, b21, b20 - b21, b23)):
         C.eq(f'电损算法{i}', DS, f'B{c0 + i}', wv, tol=0.0006 if i < 3 else 0.000002)
@@ -306,16 +404,15 @@ def checks(wb, M):
     # ---------------------------------------------------------------- 度电成本
     ro = ROWS['dc_rows']
     blocks = {}
-    for col_, F in (('B', M.at_now), ('D', M.year_sum)):
+    for col_, F in (('B', MN), ('D', YS)):
         v = {}
-        for k in ('kout', 'kbuy', 'ce', 'cb', 'dep', 'amo', 'ppd', 'fix') + tuple(f'g{g}' for g in range(1, N_CG + 1)):
+        for k in ('kout', 'kbuy', 'ce', 'cb', 'dep', 'amo', 'ppd', 'fix', 'intx') + tuple(f'g{g}' for g in range(1, N_CG + 1)):
             v[k] = F(k)
         v['REV'] = F('re') + F('rs')
         v['LOSS'] = 0 if F('kbuy') <= 0 else max(0, F('kbuy') - F('kout')) * F('ce') / F('kbuy')
         v['INT'] = sum(F(f'z{g}') for g in range(1, 6)) - sum(F(f'g{g}') for g in range(1, N_CG + 1))
         v['TOT'] = v['ce'] + v['cb'] + v['fix']
         v['PROFIT'] = v['REV'] + F('ro') - v['TOT']
-        v['order'] = F('order')
         blocks[col_] = v
         pcol = 'C' if col_ == 'B' else 'E'
         for k, rr in ro.items():
@@ -332,9 +429,8 @@ def checks(wb, M):
         p29 = '' if p27 == '' or p28 == '' else p27 - p28
         p30 = '' if N(p29) <= 0 else (v['cb'] + v['fix']) / p29
         p31 = div(v['TOT'], v['kout'])
-        p32 = '' if p31 == '' else p31 * (1 if v['REV'] == 0 else v['order'] / v['REV'])
         p33 = '' if p30 == '' or N(v['kout']) == 0 else (v['kout'] - p30) / v['kout']
-        for i, wv in enumerate((p27, p28, p29, p30, p31, p32, p33)):
+        for i, wv in enumerate((p27, p28, p29, p30, p31, p33)):
             C.eq(f'量本利 {col_}{i}', DC, f'{col_}{x0 + i}', wv, tol=0.0006 if i == 3 else 0.000002)
         v['p28'], v['p29'], v['p30'] = p28, p29, p30
     vb = blocks['B']
@@ -352,10 +448,9 @@ def checks(wb, M):
         C.eq('规模利润', DC, f'D{rr}', '' if b_ <= 0 else b_ * N(vb['p29']) - (vb['cb'] + vb['fix']))
     ctot = div(vb['TOT'], vb['kout'])
     b55 = '' if ctot == '' else ctot / (1 - 0.2)
-    b56 = '' if b55 == '' else b55 * (1 if vb['REV'] == 0 else vb['order'] / vb['REV'])
-    b57 = '' if vb['kout'] == 0 else vb['ce'] / vb['kout'] * (1 + M.tax_p)
-    b58 = '' if b56 == '' or b57 == '' else b56 - b57
-    for i, wv in enumerate((0.2, b55, b56, b57, b58)):
+    b56 = '' if vb['kout'] == 0 else vb['ce'] / vb['kout']
+    b57 = '' if b55 == '' or b56 == '' else b55 - b56
+    for i, wv in enumerate((0.2, b55, b56, b57)):
         C.eq(f'定价{i}', DC, f'B{pr0 + i}', wv, tol=0.000002)
     # ---------------------------------------------------------------- 往来账龄
     def aging(rows_, first, sign, label):
@@ -390,8 +485,8 @@ def checks(wb, M):
     yr = ROWS['yc_rows']
     e = M.e
     zexp = 0 if e < 1 else (Y[e]['zexp'] + (Y[e - 1]['zexp'] if e >= 2 else 0) + (Y[e - 2]['zexp'] if e >= 3 else 0)) / min(3, e)
-    base = dict(kwh=Mn('kout'), price=div(Mn('order'), Mn('ksd')), loss=div(Mn('kbuy') - Mn('kout'), Mn('kbuy')),
-                bprice=div(Mn('bill'), Mn('kbuy')), fixed=zexp)
+    base = dict(kwh=MN('kout'), price=div(MN('order'), MN('ksd')), loss=div(MN('kbuy') - MN('kout'), MN('kbuy')),
+                bprice=div(MN('bill'), MN('kbuy')), fixed=zexp)
     beg = BE['cash']
     for i in range(6):
         col_ = CL(2 + i)
@@ -405,7 +500,7 @@ def checks(wb, M):
         for k, wv in vals.items():
             C.eq(f'预测 {k} {i}', YCS, f'{col_}{yr[k]}', wv, tol=0.0006 if k == 'kwh' else 0.000002 if k in ('price', 'loss', 'bprice') else 0.005)
         beg = beg + net
-    ref = [BE['cash'], BE['adv'], BE['ap'], BE['pre'], BE['loan_s'] + BE['loan_o']]
+    ref = [BE['cash'], BE['adv'], BE['ap'], BE['pre'], BE['loan_s'] + BE['loan_h'] + BE['loan_l'], BE['int']]
     for i, wv in enumerate(ref):
         C.eq(f'预测 参考{i}', YCS, f'B{yr["end"] + 3 + i}', wv)
     # ---------------------------------------------------------------- 股东投入
@@ -440,11 +535,11 @@ def checks(wb, M):
     for col_ in 'EGHIJ':
         C.eq('合同 合计', HTR, f'{col_}{ROWS["htr_first"] - 1}', tot.get(col_, 0))
     # ---------------------------------------------------------------- 费用明细
-    auto_k = ['ce', 'cb', 'd11', 'd12', 'd13', 'd21', 'd22', 'd23', 'd31', 'd32', 'd33', 'gain']
+    auto_k = ['ce', 'cb', 'd11', 'd12', 'd13', 'd21', 'd22', 'd23', 'd31', 'd32', 'd33', 'gain', 'intx']
     for i, k in enumerate(auto_k):
         rr = 5 + i
-        C.eq(f'费用 {k}', FYM, f'C{rr}', M.at_now(k))
-        C.eq(f'费用 {k} 本年', FYM, f'D{rr}', M.year_sum(k))
+        C.eq(f'费用 {k}', FYM, f'C{rr}', MN(k))
+        C.eq(f'费用 {k} 本年', FYM, f'D{rr}', YS(k))
         for j in range(12):
             C.eq(f'费用 {k} {j + 1}月', FYM, f'{CL(5 + j)}{rr}', M.at_m(k, j + 1))
     act = [c for c in L if c['act']]
@@ -481,4 +576,173 @@ def checks(wb, M):
                 tot[col_] = tot.get(col_, 0) + wv
     for col_ in 'DGHIJ':
         C.eq('折旧 合计', ZJM, f'{col_}{ROWS["zjm_first"] - 1}', tot.get(col_, 0))
+    # ---------------------------------------------------------------- 科目余额表
+    C.eq('余额表 A3', KMB, 'A3', M.KB_a3)
+    for col_, wv in M.KB_tot.items():
+        C.eq('余额表 合计', KMB, f'{col_}6', wv)
+    k0 = ROWS['kmb_r0']
+    for k_, r in enumerate(M.KB_rows):
+        rr = k0 + k_
+        row = {'A': r['code'], 'B': r['name'], 'C': max(0, r['tb']), 'D': max(0, -r['tb']), 'E': r['xdm'], 'F': r['xcm'], 'G': r['xdy'],
+               'H': r['xcy'], 'I': max(0, r['te']), 'J': max(0, -r['te'])}
+        for col_, wv in row.items():
+            C.eq(f'余额表 {r["code"] or r["name"]}', KMB, f'{col_}{rr}', wv)
+    C.eq('余额表 空行', KMB, f'B{k0 + len(M.KB_rows)}', '')
+    # ---------------------------------------------------------------- 明细账
+    mx = M.mx
+    t = mx['t']
+    if t == '':
+        a4 = '先在 B3 选科目'
+    elif mx['km'] < 0:
+        a4 = 'B3 的科目不在【会计科目】表'
+    elif mx['aux'] < 0:
+        a4 = '这个科目没有辅助核算，D3 要空着' if mx['ax'] == 0 else 'D3 的辅助项对不上（从下拉选）'
+    elif mx['s'] > mx['e']:
+        a4 = '起始日期晚于截止日期'
+    else:
+        kr = M.KD[mx['km'] - 1]
+        a4 = (f'{kr["code"]} {kr["name"]}' + ('' if mx['d3'] == '' else '—' + mx['d3']) + f'　{from_serial(mx["s"]):%Y-%m-%d} 至 '
+              f'{from_serial(mx["e"]):%Y-%m-%d}　共 {mx["n"]} 行' + (f'（只列前 {N_MXL} 行，缩短日期范围看后面的）' if mx['n'] > N_MXL else ''))
+    C.eq('明细 A4', MXZ, 'A4', a4)
+    okm = mx['ok'] == 1
+    C.eq('明细 期初日期', MXZ, 'A6', mx['s'] if okm else '')
+    sd_ = from_serial(mx['s'])
+    C.eq('明细 期初', MXZ, 'C6', ('上年结转' if sd_.month == 1 and sd_.day == 1 else '期初余额') if okm else '')
+    C.eq('明细 期初方向', MXZ, 'G6', dirn(mx['op']) if okm else '')
+    C.eq('明细 期初余额', MXZ, 'H6', abs(mx['op']) if okm else '')
+    m0 = ROWS['mxz_r0']
+    for k_, x in enumerate(M.mx_rows):
+        rr = m0 + k_
+        row = {'A': x['dt'], 'B': x['vno'], 'C': x['memo'], 'D': M.kname(x['kk']), 'E': x['amt'] if x['amt'] > 0 else '',
+               'F': -x['amt'] if x['amt'] < 0 else '', 'G': dirn(x['bal']), 'H': abs(x['bal'])}
+        for col_, wv in row.items():
+            C.eq(f'明细 {k_ + 1}', MXZ, f'{col_}{rr}', wv)
+    if okm:
+        rr = m0 + len(M.mx_rows)
+        endb = mx['op'] + mx['dr'] - mx['cr']
+        for col_, wv in (('C', '本期合计'), ('E', mx['dr']), ('F', mx['cr'])):
+            C.eq('明细 本期合计', MXZ, f'{col_}{rr}', wv)
+        for col_, wv in (('C', '期末余额'), ('G', dirn(endb)), ('H', abs(endb))):
+            C.eq('明细 期末余额', MXZ, f'{col_}{rr + 1}', wv)
+        C.eq('明细 空行', MXZ, f'C{rr + 2}', '')
+    else:
+        C.eq('明细 空', MXZ, f'C{m0}', '')
+    # ---------------------------------------------------------------- 凭证列表
+    VL = M.voucher_lines()
+    nvz = M.pm('nzh')
+    nl = len(VL)
+    caps = ''
+    for t_, s_, n in LC.HDR:
+        if t_ <= 7 and M.vc[s_] > n:
+            caps += f'；{ {1: "记账凭证", 2: "售电", 3: "购电", 4: "资产入账", 5: "资产处置", 6: "跨月费用", 7: "手工凭证"}[t_] }超过 {n} 张，只列前 {n} 张'
+    if M.vm == 0:
+        a3 = '首页选的月份不在这套账的期间里'
+    else:
+        a3 = (f'{M.y}年{M.mo}月：记账凭证 {M.vc["zj"]} 张，转账凭证 {nvz} 张，分录 {nl} 行' + (f'（只列前 {N_PZL} 行）' if nl > N_PZL else '')
+              + caps)
+    C.eq('凭证列表 A3', PZL, 'A3', a3)
+    lst = VL[:N_PZL]
+    C.eq('凭证列表 借方合计', PZL, 'F3', sum(x['vv'] for x in lst if x['vv'] > 0))
+    C.eq('凭证列表 贷方合计', PZL, 'G3', sum(-x['vv'] for x in lst if x['vv'] < 0))
+    p0 = ROWS['pzl_r0']
+    for i, x in enumerate(lst):
+        rr = p0 + i
+        h = M.H[x['h']]
+        row = {'A': h['vno'] if x['l'] == 1 else '', 'B': h['dt'] if x['l'] == 1 else '', 'C': x['memo'], 'D': M.kcode(x['kk']),
+               'E': M.kname(x['kk']), 'F': x['vv'] if x['vv'] > 0 else '', 'G': -x['vv'] if x['vv'] < 0 else ''}
+        for col_, wv in row.items():
+            C.eq(f'凭证列表 {i + 1}', PZL, f'{col_}{rr}', wv)
+    if len(lst) < N_PZL:
+        C.eq('凭证列表 空行', PZL, f'C{p0 + len(lst)}', '')
+    # ---------------------------------------------------------------- 记账凭证
+    pick = M.pz_pick()
+    th2 = tr(M.sel.get('h2'))
+    if pick is None:
+        C.eq('凭证 抬头', PZ, 'A1', '记 账 凭 证')
+    else:
+        h = M.H[pick]
+        C.eq('凭证 抬头', PZ, 'A1', '记 账 凭 证' if h['zi'] == 1 else '转 账 凭 证')
+        C.eq('凭证 日期', PZ, 'C2', '日期：' + (lambda d: f'{d.year}年{d.month}月{d.day}日')(from_serial(h['dt'])))
+        C.eq('凭证 凭证号', PZ, 'E2', '凭证号：' + h['vno'])
+    if M.vm == 0:
+        g3 = '首页选的月份不在这套账的期间里'
+    elif pick is None:
+        g3 = '这个月没有凭证' if th2 == '' else '这个月没有这个凭证号：' + th2
+    else:
+        g3 = f'{M.y}年{M.mo}月共 {M.vc["zj"] + nvz} 张凭证（记 {M.vc["zj"]} 张、转 {nvz} 张），这是第 {M.H[pick]["cum"]} 张'
+    C.eq('凭证 G3', PZ, 'G3', g3)
+    z0 = ROWS['pz_r0']
+    lines = M.H[pick]['lines'] if pick is not None else []
+    nshow = min(len(lines), N_PZV)
+    dsum = sum(v for _k, v, _m in lines[:nshow] if v > 0)
+    csum = -sum(v for _k, v, _m in lines[:nshow] if v < 0)
+    for l in range(1, N_PZV + 3):
+        rr = z0 + l - 1
+        if pick is not None and l <= nshow:
+            kk, vv, memo = lines[l - 1]
+            row = {'A': memo, 'B': M.kcode(kk), 'C': M.kname(kk), 'D': vv if vv > 0 else '', 'E': -vv if vv < 0 else ''}
+        elif pick is not None and l == nshow + 1:
+            row = {'A': '合　计', 'B': '', 'C': '人民币（大写）：' + cn_upper(dsum), 'D': dsum, 'E': csum}
+        elif pick is not None and l == nshow + 2:
+            row = {'A': '会计主管：', 'B': '记账：', 'C': '审核：　　　　　　出纳：', 'D': '制单：', 'E': ''}
+        else:
+            row = {'A': '', 'B': '', 'C': '', 'D': '', 'E': ''}
+        for col_, wv in row.items():
+            C.eq(f'凭证 {l}', PZ, f'{col_}{rr}', wv)
+    # ---------------------------------------------------------------- 贷款明细
+    dks = [dk for dk in M.DK if dk['act']]
+    f0 = ROWS['dkm_first']
+    tot = {}
+    for k_, dk in enumerate(dks):
+        rr = f0 + k_
+        x = M.ln[dk['i'] - 1]
+        km = M.KD[dk['km'] - 1] if dk['km'] > 0 else None
+        row = {'A': dk['no'], 'B': W[dk['p'] - 1]['name'] if dk['p'] > 0 else '', 'C': tr(x['type']),
+               'D': f'{km["code"]} {km["name"]}' if km else '', 'E': dk['rate'], 'F': '按月计提' if dk['how'] == 1 else '付息时记费用',
+               'G': dk['bs'], 'H': dk['gy'], 'I': dk['ry'], 'J': dk['be'], 'K': dk['ay'], 'L': dk['py'], 'M': dk['ie'],
+               'N': x['d2u'] if x['d2u'] else '', 'O': x['state']}
+        for col_, wv in row.items():
+            C.eq(f'贷款 {dk["no"]}', DKM, f'{col_}{rr}', wv, tol=0.00001 if col_ == 'E' else 0.005)
+            if col_ in 'GHIJKLM':
+                tot[col_] = tot.get(col_, 0) + wv
+    C.eq('贷款 空行', DKM, f'A{f0 + len(dks)}', '')
+    for col_ in 'GHIJKLM':
+        C.eq('贷款 合计', DKM, f'{col_}{f0 - 1}', tot.get(col_, 0))
+    lb3 = tr(M.sel.get('lb3'))
+    if lb3 == '':
+        pick = next((dk['i'] for dk in M.DK if dk['kk'] == 1), 0)
+    else:
+        pick = next((dk['i'] for dk in M.DK if dk['no'] == lb3), 0)
+    if pick == 0:
+        msg = '没有这个贷款编号（B3 从下拉选）'
+    else:
+        dk = M.DK[pick - 1]
+        rate_txt = '不计息' if not dk['rate'] else f'年利率 {dk["rate"] * 100:.2f}%'
+        msg = (f'{dk["no"]}　{W[dk["p"] - 1]["name"] if dk["p"] > 0 else ""}　{rate_txt}　'
+               + ('按月计提利息' if dk['how'] == 1 else '付息时记费用'))
+    C.eq('贷款 选', DKM, f'A{ROWS["dkm_msg"]}', msg)
+    g0 = ROWS['dkm_m0']
+    sb = sc = se = sf = 0
+    run_e = run_f = 0
+    for i in range(1, 13):
+        rr = g0 + i - 1
+        m = M.ym(i)
+        ok = pick > 0 and 1 <= m <= N_MON
+        if ok:
+            dk = M.DK[pick - 1]
+            b_ = sum(r['net'] for r in M.zj if r['lk2'] == pick * 1000 + m and r['net'] > 0)
+            c_ = -sum(r['net'] for r in M.zj if r['lk2'] == pick * 1000 + m and r['net'] < 0)
+            e_ = dk['a'][m]
+            f_ = -sum(r['net'] for r in M.zj if r['lk3'] == pick * 1000 + m)
+            run_e += e_
+            run_f += f_
+            g_ = rnd(dk['is_'] + run_e - (run_f if dk['how'] == 1 else 0))
+            row = {'B': b_, 'C': c_, 'D': dk['b'][m], 'E': e_, 'F': f_, 'G': g_}
+            sb, sc, se, sf = sb + b_, sc + c_, se + e_, sf + f_
+        else:
+            row = {'B': '', 'C': '', 'D': '', 'E': '', 'F': '', 'G': ''}
+        for col_, wv in row.items():
+            C.eq(f'贷款月 {i}', DKM, f'{col_}{rr}', wv)
+    for col_, wv in (('B', sb), ('C', sc), ('E', se), ('F', sf)):
+        C.eq('贷款月 合计', DKM, f'{col_}{g0 + 12}', wv)
     return C.out

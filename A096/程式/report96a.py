@@ -291,7 +291,7 @@ def build_home(ws, r):
            ('本月没有供电局账单', f'IF(本月序<1,0,IF(COUNTIFS({r.gj("mi")},本月序)=0,1,0))', INT),
            ('电损率超过提醒值', f'IF(AND(ISNUMBER(B{ROWS["home_loss"]}),N(B{ROWS["home_loss"]})>报_电损提醒),1,0)', INT),
            ('科目余额表借贷不平（应该是 0）', f"IF(LEFT('{KMB}'!$A$3,4)=\"借贷不平\",1,0)", INT),
-           ('结转损益核对（损益科目结转数＋净利润，应该是 0）', at_now('ydd_plchk'), MONEY)]
+           ('结转损益核对（应该是 0）', at_now('ydd_plchk'), MONEY)]
     for i, (lab, f, fmt) in enumerate(rem):
         rr = y + 1 + i
         plain(ws, rr, 'A', lab)

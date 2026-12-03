@@ -1,8 +1,9 @@
 """Open the report book on its own in LibreOffice, refresh its link to the entry book (separate file) until two reads agree (at
-least three reads), and compare every cell of every visible report sheet (首页, 利润表, 资产负债表, 经营看板, 车队对账, 电价计算, 电损分析,
-度电成本, 往来账龄, 资金预测, 股东投入, 合同汇总, 费用明细, 资金汇总, 折旧摊销; columns A..V) with the merged-copy recalculation (cells empty in
-the merged copy must be empty too), count the formula cells of every sheet (hidden 底稿 too) that show an error value, then set other
-首页 年份、月份 and show a few figures; the 资产负债表 check (月末、年初、开账) must be 0 each time.
+least three reads), and compare every cell of every visible report sheet (首页, 利润表, 资产负债表, 科目余额表, 明细账, 凭证列表, 记账凭证,
+经营看板, 车队对账, 电价计算, 电损分析, 度电成本, 往来账龄, 贷款明细, 资金预测, 股东投入, 合同汇总, 费用明细, 资金汇总, 折旧摊销; columns A..V)
+with the merged-copy recalculation (cells empty in the merged copy must be empty too), count the formula cells of every sheet (hidden 底稿 too)
+that show an error value, then set other 首页 年份、月份 and show a few figures; each time the 资产负债表 check (月末、年初、开账) must be 0,
+the 科目余额表 must say 借贷平衡 and the 结转损益核对 on 首页 must be 0.
 usage: linkcheck96.py [--nolink] <report.xlsx> <merged recalculated copy.xlsx> [年 月 ...]   (- = 空着)"""
 import datetime as dt
 import os
@@ -12,7 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from openpyxl import Workbook, load_workbook
 from linktest import Office, cell, refresh
 import report96
-from rbase96 import ROWS, VISIBLE, HOME, SM, ZCB as ZC
+from rbase96 import ROWS, VISIBLE, HOME, SM, ZCB as ZC, KMB
 
 nolink = '--nolink' in sys.argv
 argv = [a for a in sys.argv if a != '--nolink']
@@ -32,6 +33,8 @@ for s in sheets:
         for c, v in enumerate(row, 1):
             if isinstance(v, dt.datetime):
                 v = (v - dt.datetime(1899, 12, 30)).total_seconds() / 86400
+            elif isinstance(v, dt.time):                 # openpyxl reads a date-formatted 0 as 00:00:00
+                v = (v.hour * 3600 + v.minute * 60 + v.second) / 86400
             if isinstance(v, bool):
                 v = int(v)
             vals.append((r, c, v if v is not None else ''))
@@ -73,9 +76,10 @@ def snap():
 
 
 def bs_checks():
-    """资产负债表 核对 row: 月末、年初、开账"""
+    """资产负债表 核对 row (月末、年初、开账), 科目余额表 借贷不平 (1 = 不平), 首页 结转损益核对"""
     r_ = ROWS['zc_chk']
-    return [cell(d, ZC, f'{c}{r_}') or 0 for c in 'BCD']
+    tb = 1 if str(cell(d, KMB, 'A3') or '')[:4] != '借贷平衡' else 0
+    return [cell(d, ZC, f'{c}{r_}') or 0 for c in 'BCD'] + [tb, cell(d, HOME, f'B{ROWS["home_rem0"] + 6}') or 0]
 
 
 def show(x):
@@ -119,7 +123,8 @@ try:
           ''.join(f' | {s_} {n_}: {a_}' for s_, n_, a_ in errs[:8]))
     bad += sum(n_ for _, n_, _ in errs)
     chk = bs_checks()
-    print('首页 A1:', cell(d, HOME, 'A1'), '| 资产负债表核对（月末、年初、开账）:', 'all 0' if all(abs(x) < 0.005 for x in chk) else chk)
+    print('首页 A1:', cell(d, HOME, 'A1'), '| 资产负债表核对（月末、年初、开账）、科目余额表不平、结转损益核对:',
+          'all 0' if all(abs(x) < 0.005 for x in chk) else chk)
     bad += sum(abs(x) >= 0.005 for x in chk)
     home = d.Sheets.getByName(HOME)
     for y, mo in views:
@@ -135,7 +140,7 @@ try:
         c3 = lambda k: show(cell(d, HOME, f'C{ROWS["home_" + k]}') or 0)
         print(f'view {y} {mo}:', cell(d, HOME, 'A1'), '| 本月营业收入', b('ydd_rev'), '| 本月毛利', b('ydd_gp'), '| 本年净利润', c3('ydd_np'),
               '| 货币资金', show(cell(d, HOME, f'G{ROWS["home_bal0"]}')), '| 车队预存', show(cell(d, HOME, f'G{ROWS["home_bal1"]}')))
-        print('   资产负债表核对（月末、年初、开账）:', 'all 0' if all(abs(x) < 0.005 for x in chk) else chk)
+        print('   资产负债表核对（月末、年初、开账）、科目余额表不平、结转损益核对:', 'all 0' if all(abs(x) < 0.005 for x in chk) else chk)
         bad += sum(abs(x) >= 0.005 for x in chk)
         ev = error_cells(d)
         if ev:

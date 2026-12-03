@@ -1,7 +1,8 @@
 """Independent Python model of the A096 books for the tests: from the fake ledger (tdata96) it works out what every automatic column of the
-entry book and every 底稿 / report cell should show, by the business rules. Whether a row counts comes from its expected 问题提示 (red =
-not counted; 资金台帐 rows that are red for a classification reason still count in the account, their 分类 goes to 待查); the tips themselves
-are compared with the entry book separately."""
+entry book and every 底稿 / report cell should show, by the business rules (part 1: the entry book, the voucher lines, 月度底稿, 贷款底稿,
+期初底稿, 科目底稿; part 2 in tmodel96b: 往来、资产、账户、类别底稿, 资产负债表, vouchers, 明细账). Whether a row counts comes from its
+expected 问题提示 (red = not counted; 资金台帐 rows that are red for a classification reason still count in the account, their 分类 goes to
+待查); the 会计科目 and 手工凭证 rows are worked out by the rules and checked against the expected tips."""
 import calendar
 import datetime as dt
 import math
@@ -10,6 +11,7 @@ import tdata96 as T
 
 D = dt.date
 EPOCH = D(1899, 12, 30)
+E5 = 100000
 ZJ_NOT_OK = {T.M_DATE, T.M_NODATE, T.M_BEFORE, MON_MSG, T.M_ACC, T.M_BOTH, T.M_NOAMT, '收入、支出要填数字', '【基础资料】还没有账户'}
 
 
@@ -17,6 +19,10 @@ def serial(d):
     if isinstance(d, dt.datetime):
         d = d.date()
     return (d - EPOCH).days
+
+
+def from_serial(n):
+    return EPOCH + dt.timedelta(days=int(n))
 
 
 def rnd(x, n=2):
@@ -71,8 +77,23 @@ def eomonth(d):
     return D(d.year, d.month, calendar.monthrange(d.year, d.month)[1])
 
 
+def edate(d, n):
+    y, m = divmod(d.month - 1 + n, 12)
+    y += d.year
+    return D(y, m + 1, min(d.day, calendar.monthrange(y, m + 1)[1]))
+
+
 def div(a, b):
     return '' if abs(b) < 0.000001 else a / b
+
+
+def code_of(x, items):
+    t = tr(x)
+    return items.index(t) + 1 if t in items else 0
+
+
+def wild(s):
+    return any(ch in tr(s) for ch in '*?~')
 
 
 SEPS = [('～', '~'), ('至', '~'), ('—', '~'), ('－', '~'), ('-', '~'), ('/', '.'), ('年', '.'), ('月', '.'), ('日', '')]
@@ -106,31 +127,37 @@ for k_, v_ in GS_NAMES.items():
     GS_CODE[v_] = k_
     for a_ in GS_ALIAS.get(k_, []):
         GS_CODE[a_] = k_
+PL_LO, PL_HI = SYS['rev'] * 1000, SYS['itax'] * 1000 + 999
+SYS_KEY = {i + 1: k for i, (k, *_r) in enumerate(SYS_KM)}
 
 
 class Model:
     def __init__(self, d, year=None, month=None):
         self.d = d
         self.open = d['set']['open']
-        self.tax_e, self.tax_s, self.tax_p, self.salv, self.days = 0.13, 0.06, 0.13, 0.05, 30
+        self.salv, self.days = 0.05, 30
         self.power = 10 * 480 + 10 * 160
         self.piles = 20
         self.loss_alert = 0.08
+        self._km()
         self._master()
         self._zc()
         self._ht()
+        self._ln()
         self._zj()
         self._sd()
         self._pt()
         self._gj()
         self._dj()
+        self._sg()
         self._qc()
-        dates = [self.open] + [r['du'] for r in self.zj if r['mi'] > 0] + [r['du'] for r in self.sd if r['mi'] > 0] + \
-                [r['du'] for r in self.gj if r['mi'] > 0] + [a['bdu'] for a in self.zca if a['ok'] and a['bi'] > 0] + \
-                [a['disp'] for a in self.zca if a['gk'] > 0]
-        self.last_date = max(dates)
+        dates = [serial(self.open)] + [r['du'] for r in self.zj if r['mi'] > 0] + [r['du'] for r in self.sd if r['mi'] > 0] + \
+                [r['du'] for r in self.gj if r['mi'] > 0] + [serial(a['bdu']) for a in self.zca if a['ok'] and a['bi'] > 0] + \
+                [serial(a['disp']) for a in self.zca if a['gk'] > 0] + [s['du'] for s in self.sg if s['m'] > 0]
+        self.last_date = from_serial(max(dates))
         self.last_m = min(N_MON, max(1, self.mon(self.last_date)))
         self._assets_late()
+        self._loans_late()
         self._balances()
         y = year if year else self.last_date.year
         mo = min(12, max(1, month)) if month else (self.last_date.month if y == self.last_date.year else 12)
@@ -144,7 +171,11 @@ class Model:
         self.ys = max(1, self.m0)                                          # 年起序
         self.month_end = eomonth(D(y, mo, 1))
         self.days_in = self.month_end.day
+        self._lines()
+        self._qcd()
+        self._dkd()
         self._ydd()
+        self._kmd()
 
     # ------------------------------------------------------------ helpers
     def mon(self, x):
@@ -153,88 +184,209 @@ class Model:
     def ym(self, i):
         return self.m0 + i - 1
 
-    def unit_idx(self, name):
+    def me(self, m):
+        """month end of month number m"""
+        d0 = edate(D(self.open.year, self.open.month, 1), m - 1)
+        return eomonth(d0)
+
+    def idx_name(self, rows, key, name):
         n = tr(name)
         if not n:
             return 0
-        for j, u in enumerate(self.units, 1):
-            if tr(u['name']) == n:
+        for j, r in enumerate(rows, 1):
+            if tr(r[key]) == n:
                 return j
         return 0
+
+    def unit_idx(self, name):
+        return self.idx_name(self.units, 'name', name)
 
     def pv(self, p):
         return p > 0 and self.units[p - 1]['ok']
 
     def acc_idx(self, name):
-        n = tr(name)
-        if not n:
+        return self.idx_name(self.accounts, 'name', name)
+
+    def cat_idx(self, name):
+        return self.idx_name(self.cats, 'name', name)
+
+    def kv(self, j):
+        return j > 0 and self.K[j - 1]['ok']
+
+    def kx(self, key, j):
+        return self.K[j - 1][key] if j > 0 else 0
+
+    def km_of(self, x):
+        """会计科目 position of a typed 科目: 0 blank, −1 not there"""
+        t = tr(x)
+        if t == '':
             return 0
-        for i, a in enumerate(self.accounts, 1):
-            if a['name'] == n:
-                return i
-        return 0
+        lead = t.split(' ')[0]
+        code = -1
+        if len(lead) in (4, 6):
+            try:
+                code = float(lead) * (100 if len(lead) == 4 else 1)
+            except ValueError:
+                code = -1
+        for j, r in enumerate(self.K, 1):
+            if r['cn'] == code:
+                return j
+        for j, r in enumerate(self.K, 1):
+            if r['name'] is not None and str(r['name']) == t:
+                return j
+        return -1
+
+    def full(self, key):
+        return self.K[SYS[key] - 1]['full']
+
+    # ------------------------------------------------------------ 会计科目
+    def _km(self):
+        rows = [dict(kind='sys', key=k, code=c, name=n, aux=a, bs=b, note=nt, tip='') for (k, c, n, a, b, nt) in SYS_KM]
+        rows += [dict(kind='own', key=None, code=c, name=n, aux=a, bs=b, note=nt, tip='') for (c, n, a, b, nt) in KM_PRESET]
+        rows += [dict(kind='own', key=None, code=c, name=n, aux=a, bs=b, note=nt, tip=tp) for (c, n, a, b, nt, tp) in self.d['km']]
+        while len(rows) < N_KM:
+            rows.append(dict(kind='own', key=None, code=None, name=None, aux=None, bs=None, note=None, tip=''))
+        for j, r in enumerate(rows, 1):
+            r['j'] = j
+            t = tr(r['code'])
+            cn = 0
+            if len(t) in (4, 6):
+                try:
+                    cn = float(t) * (100 if len(t) == 4 else 1)
+                except ValueError:
+                    cn = 0
+            cn = int(cn) if cn == int(cn) else cn
+            r['cn'] = cn
+            r['t'] = t
+            r['lvl'] = 0 if cn == 0 else (1 if len(t) == 4 else 2)
+            r['ci'] = int(cn // 100000) if cn else 0
+            ci = r['ci']
+            r['dr'] = 1 if ci == 1 else -1 if ci in (2, 3) else ((-1 if cn // 10000 <= 53 else 1) if ci == 5 else 0)
+            r['sys'] = j if r['kind'] == 'sys' else 0
+        for r in rows:
+            r['par'] = 0
+            if r['lvl'] == 2:
+                want = (r['cn'] // 100) * 100
+                r['par'] = next((x['j'] for x in rows if x['cn'] == want), 0)
+            r['first'] = 1 if r['cn'] and next(x['j'] for x in rows if x['cn'] == r['cn']) == r['j'] else 0
+        # ax, bsi (own: blank = the parent's)
+        for r in rows:
+            if r['kind'] == 'sys':
+                r['ax'], r['bsi'] = AX[r['aux']], BI[r['bs']]
+        for r in sorted(rows, key=lambda x: x['lvl']):
+            if r['kind'] == 'sys':
+                continue
+            par = rows[r['par'] - 1] if r['par'] else None
+            r['ax'] = (par['ax'] if par else 0) if tr(r['aux']) == '' else code_of(r['aux'], AUX_TYPES) - 1
+            r['bsi'] = (par['bsi'] if par else 0) if tr(r['bs']) == '' else code_of(r['bs'], BS_ITEMS)
+        bs_ok = {BI[x] for x in BS_CUSTOM}
+        for r in rows:
+            nm_ok = tr(r['name']) != '' and not wild(r['name'])
+            if r['kind'] == 'sys':
+                want = int(r['code']) * (100 if len(r['code']) == 4 else 1)
+                r['ok'] = 1 if r['cn'] == want and r['first'] and nm_ok else 0
+                self._km_flags(r)
+        for r in sorted(rows, key=lambda x: x['lvl']):
+            if r['kind'] == 'sys':
+                continue
+            par = rows[r['par'] - 1] if r['par'] else None
+            nm_ok = tr(r['name']) != '' and not wild(r['name'])
+            r['ok'] = 1 if (nm_ok and r['cn'] > 0 and r['first'] and 1 <= r['ci'] <= 3 and
+                            (r['lvl'] == 1 or (par is not None and r['cn'] % 100 != 0 and par.get('kid') == 1)) and r['ax'] in (0, 1) and
+                            (r['lvl'] == 1 or r['ax'] == (par['ax'] if par else 0)) and r['bsi'] in bs_ok) else 0
+            self._km_flags(r)
+        for r in rows:
+            r['hasch'] = 1 if r['cn'] and any(x['par'] == r['j'] and x['ok'] for x in rows) else 0
+            r['full'] = f'{r["t"]} {tr(r["name"])}' if r['ok'] else ''
+            r['cls'] = '' if r['ci'] == 0 else ['资产', '负债', '所有者权益', '成本', '损益'][max(1, min(5, r['ci'])) - 1]
+            r['dirt'] = '借' if r['dr'] == 1 else '贷' if r['dr'] == -1 else ''
+            if r['kind'] == 'own' and r['code'] is not None and r is not rows[N_SYS]:
+                assert bool(r['ok']) == counts(r['tip']), (r['code'], r['name'], r['ok'], r['tip'])
+        self.K = rows
+
+    def _km_flags(self, r):
+        sk = SYS_KEY.get(r['sys'])
+        ok = r['ok'] == 1
+        g1 = r['bsi'] in G1_BS
+        g2 = r['bsi'] in G2_BS
+        r['grp'] = (1 if g1 else 2 if g2 else 0) if r['ax'] == 1 else 0
+        r['man'] = 1 if ok and (r['sys'] == 0 or sk in MAN_SYS) else 0
+        r['oq'] = 1 if ok and ((r['sys'] == 0 and r['ci'] <= 3) or sk in OQ_SYS) else 0
+        r['kid'] = 1 if ok and ((r['sys'] == 0 and r['lvl'] == 1) or sk in KID_SYS) else 0
 
     # ------------------------------------------------------------ 基础资料、往来单位
     def _master(self):
         self.accounts = []
         for i, (n, t, o) in enumerate(self.d['accounts'], 1):
-            self.accounts.append(dict(i=i, name=n, type=t, t=max(1, ACC_TYPES.index(t) + 1) if t in ACC_TYPES else 1, open=N(o), ok=True))
+            ti = max(1, code_of(t, ACC_TYPES))
+            self.accounts.append(dict(i=i, name=n, type=t, t=ti, open=N(o), ok=True, km=SYS[ACC_KM[ACC_TYPES[ti - 1]]]))
         self.cats = []
         seen = set()
         for i, c in enumerate(self.d['cats'], 1):
-            name, typ, gs, cg, note = (list(c) + [None] * 5)[:5]
-            ct = CT.get(tr(typ), 0)
-            g = GS_CODE.get(tr(gs), 0)
+            name, typ, gs, cg, km, note = (list(c) + [None] * 6)[:6]
+            ct = code_of(typ, CAT_TYPES)
+            if ct == CT['借款利息'] and tr(gs) == '':
+                g = 5
+            else:
+                g = GS_CODE.get(tr(gs), 0)
             first = name not in seen
             seen.add(name)
-            if ct == CT['费用']:
-                cgc = N_CG if tr(cg) == '' else (CG_NAMES.index(tr(cg)) + 1 if tr(cg) in CG_NAMES else 1)
+            cgc = (N_CG if tr(cg) == '' else max(1, code_of(cg, CG_NAMES))) if ct == CT['费用'] else 0
+            if first and ct == CT['费用'] and g in GS_EXP:
+                lf = g
+            elif first and ct == CT['收入'] and g in GS_INC:
+                lf = g
+            elif first and ct == CT['借款利息'] and g == 5:
+                lf = 5
             else:
-                cgc = 0
-            lf = g if first and ((ct == CT['费用'] and g in GS_EXP) or (ct == CT['收入'] and g in GS_INC)) else 0
-            self.cats.append(dict(i=i, name=name, ct=ct, gs=g, cg=cgc, lf=lf, first=first))
-        self.cat_by = {}
-        for c in self.cats:
-            self.cat_by.setdefault(c['name'], c)
+                lf = 0
+            kmi = (SYS['oar'] if ct == CT['往来款'] else 0) if tr(km) == '' else self.km_of(km)
+            self.cats.append(dict(i=i, name=name, ct=ct, gs=g, cg=cgc, lf=lf, first=first, km=kmi,
+                                  ax=(self.K[kmi - 1]['ax'] if kmi > 0 else 0), pl=(SYS[GS_KM[lf]] if lf else 0),
+                                  tip=T.CAT_TIPS.get(name, '')))
         self.units = []
         seen = set()
+        dflt = {'2203': 'adv', '1122': 'ar', '1123': 'pre', '2202': 'ap', '2211': 'wage', '2241': 'oap'}
         for j, u in enumerate(self.d['units'], 1):
-            name, typ, share, days, ar0, ap0, o0, l0, tip = u
+            name, typ, km, share, days, ar0, ap0, o0, tip = u
             first = name not in seen
             seen.add(name)
+            ti = code_of(typ, DW_TYPES)
+            km_text = km if km is not None else (self.full(dflt[DW_KM_DEFAULT[DW_TYPES[ti - 1]]]) if ti else '')
+            ki = self.km_of(km_text)
+            kg = self.K[ki - 1]['grp'] if ki > 0 else 0
             ok = counts(tip)
-            sh = rate(share)
-            self.units.append(dict(j=j, name=name, type=typ, t=DT.get(tr(typ), 0), ok=ok, first=first,
-                                   share=(sh or 0) if ok else 0, days=(max(0, int(days)) if isnum(days) else self.days),
-                                   ar0=N(ar0), ap0=N(ap0), o0=N(o0), l0=N(l0), tip=tip))
+            rule_ok = (tr(name) != '' and first and ti > 0 and not wild(name) and self.kv(ki) and kg > 0 and
+                       all(v is None or isnum(v) for v in (days, ar0, ap0, o0)) and (tr(share) == '' or rate(share) is not None))
+            assert ok == rule_ok, (name, tip)
+            sh = (share / 100 if share >= 1 else share) if isnum(share) else 0
+            self.units.append(dict(j=j, name=name, type=typ, t=ti, ok=ok, first=first, km_text=km_text, km=ki, kgrp=kg,
+                                   share=sh if ok else 0, days=(max(0, int(days)) if isnum(days) else self.days),
+                                   ar0=N(ar0), ap0=N(ap0), o0=N(o0), tip=tip))
 
-    def first_cat(self, ct):
-        for c in self.cats:
-            if c['ct'] == ct:
-                return c['name']
-        return ''
+    def ukm(self, p):
+        """单位科目 of unit p (INDEX(…,MAX(1,p)))"""
+        return self.units[max(1, p) - 1]['km'] if self.units else 0
 
-    def named_cat(self, nm_, ct):
-        if nm_ in self.cat_by:
-            return nm_
-        return self.first_cat(CT[ct]) if ct else ''
+    def ugrp(self, p):
+        return self.units[max(1, p) - 1]['kgrp'] if self.units else 0
 
-    # ------------------------------------------------------------ 资产登记（入账那部分；折旧要最后记录那个月，后面再算）
+    # ------------------------------------------------------------ 资产登记
     def _zc(self):
         self.zca = []
         keys = []
         for i, x in enumerate(self.d['zc'], 1):
-            no, name, kind, qty, party, cost, tax, buy, book, start, months, salv, pre, pl, disp, dprice, tip = x
+            no, name, kind, qty, party, cost, buy, book, start, months, salv, pre, pl, disp, dprice, tip = x
             key = '#' + tr(no) if tr(no) else ''
             first = bool(key) and key not in keys
             keys.append(key)
-            kind_i = ZK.get(tr(kind), 0)
+            kind_i = code_of(kind, ZC_KINDS)
             grp = 0 if kind_i == 0 else (1 if kind_i <= len(ZC_FA) else 2 if kind_i == ZK['长期待摊费用'] else 3)
             content = any(tr(v) for v in (no, name, kind, cost, book))
             months_v = months if months is not None else (ZC_MONTHS[tr(kind)] if content and kind_i else '')
             salv_v = salv if salv is not None else ((self.salv if grp == 1 else 0) if content and kind_i else '')
             pl_v = pl if pl is not None else (('营业成本' if tr(kind) in ZC_PL_DEFAULT else '管理费用') if content and kind_i else '')
-            pl_i = ZC_PL.index(pl_v) + 1 if pl_v in ZC_PL else 0
+            pl_i = code_of(pl_v, ZC_PL)
             bdu = book if isdate(book) else 0
             bi = self.mon(bdu) if bdu else 0
             s = self.mon(start) if isdate(start) else (bi + 1 if grp == 1 else bi)
@@ -243,9 +395,10 @@ class Model:
             if sv is None:
                 sv = 0 if tr(salv_v) == '' else ''
             ok = counts(tip)
-            a = dict(i=i, no=no, name=name, kind=kind, party=party, cost=N(cost), tax=N(tax), book=book, start=start, disp=disp,
-                     dprice=N(dprice), pre=pre, tip=tip, key=key, first=first, kind_i=kind_i, grp=grp, p=self.unit_idx(party), pl_i=pl_i,
-                     months_v=months_v, salv_v=salv_v, pl_v=pl_v, bdu=bdu, bi=bi, s=s, n=n, sv=sv, ok=ok, content=content)
+            p = self.unit_idx(party)
+            a = dict(i=i, no=no, name=name, kind=kind, party=party, cost=N(cost), book=book, start=start, disp=disp, dprice=N(dprice), pre=pre,
+                     tip=tip, key=key, first=first, kind_i=kind_i, grp=grp, p=p, pl_i=pl_i, months_v=months_v, salv_v=salv_v, pl_v=pl_v,
+                     bdu=bdu, bi=bi, s=s, n=n, sv=sv, ok=ok, content=content)
             if ok:
                 cap = rnd(a['cost'] * (1 - sv))
                 mdep = rnd(cap / n) if n > 0 else 0
@@ -262,9 +415,26 @@ class Model:
             cumd = (base + mdep * max(0, end - s1 + 1) + (adj if 0 < adjm <= end else 0)) if ok else 0
             gain = rnd(a['dprice'] - (a['cost'] - cumd)) if ok and di < FAR else 0
             isnew = 1 if ok and bdu and bdu >= self.open else 0
-            hd = -rnd(a['cost'] + a['tax']) if isnew and a['p'] > 0 else 0
+            hd = -rnd(a['cost']) if isnew and p > 0 else 0
+            akm = ({1: SYS['fa'] * 1000 + kind_i, 2: SYS['lt'] * 1000, 3: SYS['ppd'] * 1000}[grp]) if ok else 0
+            dsp = ok and di < FAR and di >= 1
+            dfa = dsp and grp == 1
             a.update(cap=cap, mdep=mdep, base=base, s1=s1, last=last, di=di, end=end, adjm=adjm, adj=adj, cumd=cumd, gain=gain, isnew=isnew,
-                     hd=hd, sk=(serial(bdu) * 100000 + SK_OFF['zc'] + i if hd != 0 else 0), gk=(di if ok and di < FAR else 0))
+                     hd=hd, sk=(serial(bdu) * E5 + SK_OFF['zc'] + i if hd != 0 else 0), gk=(di if ok and di < FAR else 0), akm=akm,
+                     dd=(serial(disp) if dsp else 0), vkA=(bi * E5 + i if isnew else 0), vkC=(di * E5 + i if dsp else 0))
+            sl = {}
+            sl['A'] = (akm, bi, rnd(a['cost'])) if isnew else (0, 0, 0)
+            if isnew:
+                kb = self.units[p - 1]['km'] * 1000 + p if p > 0 else SYS['eqp'] * 1000 + i
+                sl['B'] = (kb, bi, -rnd(a['cost']))
+            else:
+                sl['B'] = (0, 0, 0)
+            sl['C'] = (SYS['eqp'] * 1000 + i, di, rnd(a['dprice'])) if dsp else (0, 0, 0)
+            sl['D'] = (SYS['accd'] * 1000 + kind_i, di, rnd(cumd)) if dfa else (0, 0, 0)
+            sl['E'] = (akm, di, -rnd(a['cost'] - (0 if grp == 1 else cumd))) if dsp else (0, 0, 0)
+            sl['F'] = (SYS['gain'] * 1000 + 9, di, -gain) if dsp else (0, 0, 0)
+            a['sl'] = sl
+            a['wk'] = (self.ugrp(p) * 1000 + p if self.ugrp(p) > 0 else 0) if isnew and p > 0 else 0
             self.zca.append(a)
 
     def asset_idx(self, code):
@@ -310,7 +480,7 @@ class Model:
             ok = counts(tip)
             self.ht.append(dict(i=i, no=no, date=date, name=name, type=typ, amt=amt, party=party, copies=copies, state=state, term=term,
                                 inv=inv, tip=tip, ok=ok, key=('#' + tr(no) if tr(no) else ''), p=self.unit_idx(party),
-                                ti=(HT_TYPES.index(tr(typ)) + 1 if tr(typ) in HT_TYPES else 0)))
+                                ti=code_of(typ, HT_TYPES)))
         for h in self.ht:
             h['one'] = 1 if h['ok'] and h['p'] > 0 and sum(1 for g in self.ht if g['ok'] and g['p'] == h['p'] and g['ti'] == h['ti']) == 1 else 0
 
@@ -323,89 +493,172 @@ class Model:
                 return h['i']
         return -1
 
+    # ------------------------------------------------------------ 贷款登记
+    def _ln(self):
+        self.ln = []
+        keys = []
+        for i, x in enumerate(self.d['ln'], 1):
+            no, party, typ, d1, d2, amt, rt, how, km, p0, i0, repay, note, tip = x
+            content = any(tr(v) for v in (no, party, typ, amt, p0))
+            key = '#' + tr(no) if tr(no) else ''
+            first = bool(key) and key not in keys
+            keys.append(key)
+            ru = rate(rt) or 0
+            how_v = how if how is not None else ((LN_HOW[0] if ru > 0 else LN_HOW[1]) if content else '')
+            ti = code_of(typ, LN_TYPES)
+            long_ = isdate(d1) and isdate(d2) and d2 > edate(d1, 12)
+            km_v = km if km is not None else ((self.full('loan_h') if ti == 2 else self.full('loan_l') if long_ else self.full('loan_s'))
+                                              if content else '')
+            how_i = (1 if ru > 0 else 2) if tr(how_v) == '' else code_of(how_v, LN_HOW)
+            ok = counts(tip)
+            self.ln.append(dict(i=i, no=no, party=party, type=typ, d1=d1, d2=d2, amt=amt, rate=rt, p0=N(p0), i0=N(i0), tip=tip, key=key,
+                                first=first, p=self.unit_idx(party), ti=ti, rate_u=ru, how_v=how_v, how_i=how_i, km_v=km_v,
+                                km=self.km_of(km_v), s=(max(1, self.mon(d1)) if isdate(d1) else 1), d2u=(serial(d2) if isdate(d2) else 0),
+                                ok=ok, content=content))
+
+    def loan_idx(self, code):
+        if tr(code) == '':
+            return 0
+        key = '#' + tr(code)
+        for x in self.ln:
+            if x['key'] == key:
+                return x['i']
+        return -1
+
+    def lnv(self, li):
+        return li > 0 and self.ln[li - 1]['ok']
+
+    def _loans_late(self):
+        last = serial(self.last_date)
+        for x in self.ln:
+            i = x['i']
+            if not x['ok']:
+                x.update(got='', back='', bal='', ipaid='', state='')
+                continue
+            x['got'] = sum(r['net'] for r in self.zj if r['ln_i'] == i and r['eff'] == CT['借款'] and r['net'] > 0)
+            x['back'] = -sum(r['net'] for r in self.zj if r['ln_i'] == i and r['eff'] == CT['借款'] and r['net'] < 0)
+            x['ipaid'] = -sum(r['net'] for r in self.zj if r['ln_i'] == i and r['eff'] == CT['借款利息'])
+            x['bal'] = rnd(x['p0'] + x['got'] - x['back'])
+            d2u = x['d2u']
+            if x['bal'] <= 0.005 and (x['got'] > 0 or x['p0'] > 0):
+                x['state'] = '已还清'
+            elif 0 < d2u < last:
+                x['state'] = '已到期'
+            elif d2u > 0 and d2u - last <= 30:
+                x['state'] = '快到期'
+            else:
+                x['state'] = '正常'
+
     # ------------------------------------------------------------ 资金台帐
     def _zj(self):
         self.zj = []
+        T_ = CT
         for i, x in enumerate(self.d['zj'], 1):
-            date, acct, memo, inc, out, party, cat, gm, peer, asset, ht, tip = x
+            date, acct, memo, inc, out, party, cat, gm, peer, asset, loan, ht, tip = x
             p = self.unit_idx(party)
             ptype = self.units[p - 1]['t'] if p else 0
-            if cat is None:
-                if tr(peer):
-                    cat = self.first_cat(CT['内部转账'])
-                elif tr(asset):
-                    cat = self.first_cat(CT['购置资产'])
-                elif p > 0 and ptype > 0:
-                    cat = {1: self.named_cat('收充电款', '收款'), 2: self.named_cat('收充电款', '收款'), 3: self.named_cat('收其他客户款', '收款'),
-                           4: self.named_cat('付电费（预存）', '付款'), 5: self.named_cat('付设备款', '付款'), 6: self.named_cat('付工程款', '付款'),
-                           7: self.named_cat('付其他供应商款', '付款'), 8: '', 9: self.named_cat('工资', None),
-                           10: self.first_cat(CT['往来款'])}[ptype]
-                else:
-                    cat = ''
-            du = date if isdate(date) else 0
+            du = serial(date) if isdate(date) else 0
             acc_i = (1 if self.accounts else 0) if tr(acct) == '' else self.acc_idx(acct)
             ok = tip not in ZJ_NOT_OK and bool(du) and acc_i > 0
-            mi = self.mon(du) if ok else 0
-            c = self.cat_by.get(tr(cat)) if tr(cat) else None
-            cat_i = c['i'] if c else 0
+            mi = self.mon(date) if ok else 0
+            cat_i = self.cat_idx(cat)
+            c = self.cats[cat_i - 1] if cat_i else None
             ct = c['ct'] if c else 0
-            lf = self.cats[cat_i - 1]['lf'] if cat_i else 0
+            lf = c['lf'] if c else 0
             pi = self.acc_idx(peer)
             peer_i = 0 if pi == acc_i else pi
             as_i = self.asset_idx(asset)
+            ln_i = self.loan_idx(loan)
+            lacc = 1 if ln_i > 0 and self.ln[ln_i - 1]['how_i'] == 1 else 0
+            ckm = c['km'] if c else 0
             eff = ct if ok and ct and counts(tip) else 0
             gmv = self.mon(gm) if isdate(gm) else 0
-            if eff in (CT['费用'], CT['收入']):
-                gi = gmv if tr(gm) else mi
-            else:
-                gi = mi
+            gi = (gmv if tr(gm) else mi) if eff in (T_['费用'], T_['收入']) else mi
             net = rnd(N(inc) - N(out)) if ok else 0
-            if eff == CT['费用']:
+            if eff == T_['费用'] or (eff == T_['借款利息'] and lacc == 0):
                 amt = -net
-            elif eff == CT['收入']:
+            elif eff == T_['收入']:
                 amt = -net if lf == 5 else net
             else:
                 amt = 0
-            pl = eff in (CT['费用'], CT['收入'])
+            plx = eff in (T_['费用'], T_['收入']) or (eff == T_['借款利息'] and lacc == 0)
+            gs = lf if cat_i else 0
+            cg = c['cg'] if c else 0
             r = dict(i=i, date=date, du=du, acct=acct, memo=memo, inc=inc, out=out, party=party, cat=cat, gm=gm, peer=peer, asset=asset,
-                     ht=ht, tip=tip, p=p, p_t=ptype, acc_i=acc_i, acc_t=(self.accounts[acc_i - 1]['t'] if acc_i else 0), ok=ok, mi=mi,
-                     cat_i=cat_i, ct=ct, gs=(lf if cat_i else 0), cg=(self.cats[cat_i - 1]['cg'] if cat_i else 0), peer_i=peer_i,
-                     as_i=as_i, eff=eff, gi=gi, net=net, amt=amt)
-            r['k'] = r['gs'] * 1000 + gi if pl else 0
-            r['ck'] = cat_i * 1000 + gi if pl else 0
-            r['gk'] = r['cg'] * 1000 + gi if eff == CT['费用'] and r['gs'] <= 5 else 0
-            r['hu'] = p if eff in (CT['收款'], CT['付款']) else 0
-            r['ou'] = p if eff == CT['往来款'] else 0
-            r['lu'] = p if eff == CT['借款'] else 0
-            r['su'] = p if eff in (CT['股东投入'], CT['股东取款']) else 0
+                     loan=loan, ht=ht, tip=tip, p=p, p_t=ptype, acc_i=acc_i, acc_t=(self.accounts[acc_i - 1]['t'] if acc_i else 0), ok=ok,
+                     mi=mi, cat_i=cat_i, ct=ct, gs=gs, cg=cg, peer_i=peer_i, as_i=as_i, ln_i=ln_i, lacc=lacc, ckm=ckm, eff=eff, gi=gi,
+                     net=net, amt=amt)
+            r['k'] = gs * 1000 + gi if plx else 0
+            r['ck'] = cat_i * 1000 + gi if plx else 0
+            r['gk'] = cg * 1000 + gi if plx and gs <= 5 and cg > 0 and eff != T_['收入'] else 0
             r['htk'] = self.ht_idx(ht)
-            r['sk'] = serial(du) * 100000 + SK_OFF['zj'] + i if eff in (CT['收款'], CT['付款']) and p > 0 else 0
+            r['sk'] = du * E5 + SK_OFF['zj'] + i if eff in (T_['收款'], T_['付款']) and p > 0 else 0
             r['key'] = acc_i if ok else 0
-            r['pkey'] = peer_i if eff == CT['内部转账'] else 0
+            r['pkey'] = peer_i if eff == T_['内部转账'] else 0
+            r['vk'] = mi * E5 + i if mi else 0
+            r['cross'] = 1 if plx and gi != mi else 0
+            catpl = self.cats[max(1, cat_i) - 1]['pl'] if self.cats else 0
+            cross_side = SYS['ppx'] if gi > mi else SYS['acr']
+            pkm = self.ukm(p)
+            aux_ckm = p if (self.K[ckm - 1]['ax'] if ckm > 0 else 0) == AX['往来单位'] else 0
+            lkm = self.ln[max(1, ln_i) - 1]['km'] if self.ln else 0
+            pkm_acc = self.accounts[max(1, peer_i) - 1]['km']
+            same = gi == mi
+            bkm_by = {0: SYS['chk'], 1: pkm, 2: pkm, 3: catpl if same else cross_side, 4: catpl if same else cross_side, 5: ckm, 6: lkm,
+                      7: SYS['int'] if lacc else SYS['fin'], 8: SYS['cap'], 9: SYS['div'], 10: SYS['eqp'], 11: pkm_acc, 12: ckm}
+            baux_by = {0: 0, 1: p, 2: p, 3: AUX_CAT0 + cat_i if same else 0, 4: AUX_CAT0 + cat_i if same else 0, 5: aux_ckm, 6: ln_i,
+                       7: ln_i if lacc else AUX_CAT0 + cat_i, 8: p, 9: p, 10: as_i, 11: peer_i, 12: aux_ckm}
+            r['bkm'] = bkm_by[eff] if ok else 0
+            r['baux'] = baux_by[eff] if ok else 0
+            sl = {}
+            sl['A'] = (self.accounts[acc_i - 1]['km'] * 1000 + acc_i, mi, net) if ok else (0, 0, 0)
+            sl['B'] = (r['bkm'] * 1000 + r['baux'], mi, -net) if ok else (0, mi, -net)
+            if r['cross']:
+                sl['C'] = (catpl * 1000 + AUX_CAT0 + cat_i, gi, -net)
+                sl['D'] = (cross_side * 1000, gi, net)
+            else:
+                sl['C'] = sl['D'] = (0, 0, 0)
+            r['sl'] = sl
+            bgrp = self.K[max(1, r['bkm']) - 1]['grp']
+            r['pk'] = bgrp * 1000 + p if (ok and p > 0 and eff in (T_['收款'], T_['付款'], T_['往来款'], T_['指定科目']) and r['baux'] == p
+                                          and bgrp > 0) else 0
+            r['lk2'] = ln_i * 1000 + mi if eff == T_['借款'] else 0
+            r['lk3'] = ln_i * 1000 + mi if eff == T_['借款利息'] else 0
+            r['vkC'] = gi * E5 + i if r['cross'] else 0
             self.zj.append(r)
+        cnt = {}
+        for r in self.zj:
+            if r['mi']:
+                cnt[r['mi']] = cnt.get(r['mi'], 0) + 1
+                r['vn'] = cnt[r['mi']]
+            else:
+                r['vn'] = 0
+            r['vno'] = f'记-{r["vn"]:03d}' if r['vn'] else ''
 
-    # ------------------------------------------------------------ 售电、平台统计、购电、电价表、期初
+    # ------------------------------------------------------------ 售电、平台统计、购电、电价表
     def _sd(self):
         self.sd = []
         for i, x in enumerate(self.d['sd'], 1):
             party, period, d1, d2, kwh, kp, kf, kv, order, fe, fs, pre, recv, bnow, bprev, tip = x
             pd1, pd2 = parse_period(period) if tr(period) else (None, None)
-            d1 = d1 if d1 is not None else pd1
-            d2 = d2 if d2 is not None else pd2
+            d1v = d1 if d1 is not None else (pd1 if tr(period) else None)
+            d2v = d2 if d2 is not None else (pd2 if tr(period) else None)
             p = self.unit_idx(party)
             ok = counts(tip)
-            du = d2 if isdate(d2) else 0
+            du = serial(d2v) if isdate(d2v) else 0
             disc = rnd(N(fe) + N(fs) - order) if isnum(order) and (isnum(fe) or isnum(fs)) else ''
             as_ = max(0, rnd(fs - N(disc))) if ok and isnum(fs) else 0
             ae = rnd(N(order) - as_) if ok else 0
-            re_ = rnd(ae / (1 + self.tax_e)) if ok else 0
-            rs = rnd(as_ / (1 + self.tax_s)) if ok else 0
-            mi = self.mon(du) if ok else 0
-            self.sd.append(dict(i=i, party=party, p=p, p_t=(self.units[p - 1]['t'] if p else 0), du=du, d1=d1, d2=d2, kwh=kwh, kp=kp, kf=kf, kv=kv,
-                                order=order, fe=fe, fs=fs, pre=pre, recv=recv, bnow=bnow, bprev=bprev, tip=tip, ok=ok, mi=mi, disc=disc,
-                                as_=as_, ae=ae, re=re_, rs=rs, vat=(rnd(N(order) - re_ - rs) if ok else 0),
-                                sk=(serial(du) * 100000 + SK_OFF['sd'] + i if ok else 0), pk=(p * 1000 + mi if ok else 0),
-                                bk=(serial(du) * 100000 + SK_OFF['sd'] + i if ok and isnum(bnow) else 0)))
+            mi = self.mon(d2v) if ok else 0
+            r = dict(i=i, party=party, period=period, p=p, p_t=(self.units[p - 1]['t'] if p else 0), du=du, d1=d1v, d2=d2v, kwh=kwh, kp=kp,
+                     kf=kf, kv=kv, order=order, fe=fe, fs=fs, pre=pre, recv=recv, bnow=bnow, bprev=bprev, tip=tip, ok=ok, mi=mi, disc=disc,
+                     as_=as_, ae=ae, sk=(du * E5 + SK_OFF['sd'] + i if ok else 0), pk=(p * 1000 + mi if ok else 0),
+                     bk=(du * E5 + SK_OFF['sd'] + i if ok and isnum(bnow) else 0), vk=(mi * E5 + i if ok else 0))
+            r['sl'] = {'1': (self.ukm(p) * 1000 + p, mi, rnd(N(order))) if ok else (0, 0, 0),
+                       '2': (SYS['rev'] * 1000 + 1, mi, -ae) if ok else (0, 0, 0),
+                       '3': (SYS['rev'] * 1000 + 2, mi, -as_) if ok else (0, 0, 0)}
+            r['wk'] = self.ugrp(p) * 1000 + p if ok and self.ugrp(p) > 0 else 0
+            self.sd.append(r)
 
     def _pt(self):
         self.pt = []
@@ -445,12 +698,14 @@ class Model:
             if mi:
                 seen.append(mi)
             energy = rnd(N(total) - N(g['basic'])) if ok else 0
-            ce = rnd(energy / (1 + self.tax_p)) if ok else 0
-            cb = rnd(N(g['basic']) / (1 + self.tax_p)) if ok else 0
-            du = (g['d2'] if isdate(g['d2']) else eomonth(mu)) if ok else 0
-            g.update(i=i, kwh=kwh, total=total, ok=ok, mu=mu, mi=mi, p=p, first=first, energy=energy, ce=ce, cb=cb,
-                     vat=(rnd(N(total) - ce - cb) if ok else 0), sys=(rnd(sum(N(g[k]) for k in ('s1', 's2', 's3', 's4', 's5'))) if ok else 0),
-                     du=du, sk=(serial(du) * 100000 + SK_OFF['gj'] + i if ok else 0))
+            du = (serial(g['d2']) if isdate(g['d2']) else serial(eomonth(mu))) if ok else 0
+            g.update(i=i, kwh=kwh, total=total, ok=ok, mu=mu, mi=mi, p=p, first=first, energy=energy,
+                     sys=(rnd(sum(N(g[k]) for k in ('s1', 's2', 's3', 's4', 's5'))) if ok else 0), du=du,
+                     sk=(du * E5 + SK_OFF['gj'] + i if ok else 0), vk=(mi * E5 + i if ok else 0))
+            g['sl'] = {'1': (SYS['cogs'] * 1000 + 3, mi, energy) if ok else (0, 0, 0),
+                       '2': (SYS['cogs'] * 1000 + 4, mi, rnd(N(g['basic']))) if ok else (0, 0, 0),
+                       '3': (self.ukm(p) * 1000 + p, mi, -rnd(N(total))) if ok else (0, 0, 0)}
+            g['wk'] = self.ugrp(p) * 1000 + p if ok and self.ugrp(p) > 0 else 0
             self.gj.append(g)
 
     def _dj(self):
@@ -473,16 +728,73 @@ class Model:
                 r[k] = rnd(p[a] + base, 6) if isnum(p[a]) else ''
             self.dj.append(r)
 
+    # ------------------------------------------------------------ 手工凭证、期初余额
+    def _sg(self):
+        self.sg = []
+        for j, x in enumerate(self.d['sg'], 1):
+            date, no, memo, km, party, cat, dr, cr, tip = x
+            du = serial(date) if isdate(date) else 0
+            mi = self.mon(date) if du else 0
+            nn = int(no) if isnum(no) and no == int(no) and 1 <= no <= 999 else 0
+            ki = self.km_of(km)
+            ax = self.K[ki - 1]['ax'] if ki > 0 else 0
+            p = self.unit_idx(party)
+            ci = self.cat_idx(cat)
+            nums = all(v is None or isnum(v) for v in (dr, cr))
+            v = rnd(N(dr) - N(cr)) if nums else 0
+            gk = mi * 1000 + nn if du and date >= self.open and 1 <= mi <= N_MON and nn > 0 else 0
+            rok = (gk > 0 and self.kv(ki) and self.K[ki - 1]['man'] == 1 and nums and (N(dr) == 0 or N(cr) == 0) and v != 0 and
+                   (self.pv(p) if ax == 1 else (tr(party) == '' or p > 0)) and (tr(cat) == '' or ci > 0))
+            self.sg.append(dict(j=j, date=date, du=du, mi=mi, nn=nn, memo=memo, km=km, party=party, cat=cat, dr=dr, cr=cr, tip=tip, ki=ki,
+                                ax=ax, p=p, ci=ci, v=v, gk=gk, rok=1 if rok else 0))
+        for s in self.sg:
+            grp = [x for x in self.sg if x['gk'] == s['gk']] if s['gk'] else []
+            s['gsum'] = rnd(sum(x['v'] for x in grp)) if s['gk'] else 0
+            s['gbad'] = sum(1 for x in grp if x['rok'] == 0)
+            s['gn'] = len(grp)
+            s['gfirst'] = 1 if s['gk'] and grp[0] is s else 0
+            s['ok'] = 1 if s['rok'] and abs(s['gsum']) < 0.005 and s['gbad'] == 0 and s['gn'] >= 2 else 0
+            assert bool(s['ok']) == counts(s['tip']), (s['j'], s['memo'], s['tip'])
+            ok = s['ok']
+            ax, p, ci, ki = s['ax'], s['p'], s['ci'], s['ki']
+            s['aux'] = p if ax == 1 else (AUX_CAT0 + ci if ax == AX['收支类别'] and ci > 0 else 0)
+            s['lk'] = ki * 1000 + s['aux'] if ok else 0
+            s['m'] = s['mi'] if ok else 0
+            s['val'] = s['v'] if ok else 0
+            g = self.K[max(1, ki) - 1]['grp']
+            s['pk'] = g * 1000 + p if ok and ax == 1 and g > 0 else 0
+            key = SYS_KEY.get(ki) if ki > 0 else None
+            if not ok or key not in PL_SYS:
+                gs = 0
+            elif key == 'nrev':
+                gs = 9 if (self.cats[ci - 1]['gs'] if ci > 0 else 0) == 9 else 10
+            else:
+                gs = KM_GS[key]
+            s['gs'] = gs
+            s['amt'] = 0 if gs == 0 else (s['val'] if gs <= 7 else -s['val'])
+            s['k'] = gs * 1000 + s['mi'] if gs else 0
+            s['ck'] = ci * 1000 + s['mi'] if 1 <= gs <= 10 and ci > 0 else 0
+            cgv = self.cats[ci - 1]['cg'] if ci > 0 else 0
+            s['cgk'] = (cgv * 1000 + s['mi'] if cgv > 0 else 0) if 1 <= gs <= 5 and ci > 0 else 0
+            s['vk'] = s['mi'] * E5 + s['nn'] if ok and s['gfirst'] else 0
+            s['vl'] = s['gk'] * 10000 + s['j'] if ok else 0
+            s['sk'] = s['du'] * E5 + SK_OFF['sg'] + s['j'] if ok and ax == 1 and p > 0 else 0
+
     def _qc(self):
         self.qc = []
-        items = [x for x, _ in QC_ITEMS]
-        for i, (item, amt, tip) in enumerate(self.d['qc'], 1):
-            it = items.index(item) + 1 if item in items else 0
-            ok = 1 if it and isnum(amt) else 0
-            self.qc.append(dict(i=i, item=item, amt=amt, tip=tip, it=it, ok=ok))
-
-    def qcv(self, it):
-        return sum(q['amt'] for q in self.qc if q['ok'] and q['it'] == it)
+        for i, (km, party, dr, cr, tip) in enumerate(self.d['qc'], 1):
+            ki = self.km_of(km)
+            ax = self.K[ki - 1]['ax'] if ki > 0 else 0
+            p = self.unit_idx(party)
+            nums = all(v is None or isnum(v) for v in (dr, cr))
+            v = rnd(N(dr) - N(cr)) if nums else 0
+            ok = (self.kv(ki) and self.K[ki - 1]['oq'] == 1 and nums and (N(dr) == 0 or N(cr) == 0) and v != 0 and
+                  (self.pv(p) if ax == 1 else (tr(party) == '' or p > 0)))
+            assert ok == counts(tip), (i, km, tip)
+            aux = p if ax == 1 else 0
+            g = self.K[max(1, ki) - 1]['grp']
+            self.qc.append(dict(i=i, km=km, party=party, tip=tip, ki=ki, ax=ax, p=p, aux=aux, v=v, ok=1 if ok else 0,
+                                lk=(ki * 1000 + aux if ok else 0), pk=(g * 1000 + p if ok and ax == 1 and g > 0 else 0)))
 
     # ------------------------------------------------------------ 资金台帐的余额
     def _balances(self):
@@ -509,187 +821,131 @@ class Model:
         return sum(N(r[own]) for r in self.zj if r['acc_i'] == i and r['mi'] in ms) + \
             sum(N(r[other]) for r in self.zj if r['peer_i'] == i and r['eff'] == CT['内部转账'] and r['mi'] in ms)
 
-    # ------------------------------------------------------------ 往来
-    def h_at(self, j, n):
-        u = self.units[j - 1]
-        if not u['ok']:
-            return 0
-        v = u['ar0'] - u['ap0']
-        v += sum(N(r['order']) for r in self.sd if r['p'] == j and 1 <= r['mi'] <= n)
-        v -= sum(r['net'] for r in self.zj if r['hu'] == j and 1 <= r['mi'] <= n)
-        v -= sum(N(g['total']) for g in self.gj if g['p'] == j and 1 <= g['mi'] <= n)
-        v += sum(a['hd'] for a in self.zca if a['p'] == j and 1 <= a['bi'] <= n)
-        return v
+    # ------------------------------------------------------------ 凭证分录（来源的每一个分录位置）
+    def _lines(self):
+        """every voucher line of the sources: dict(src, row, q, k, m, v, dt, seq)"""
+        L = []
+        offs = {}
+        off = 0
+        for s_, n_, rows in (('sd', 3, N_SD), ('gj', 3, N_GJ), ('zc', 6, N_ZC), ('zj', 4, N_ZJ), ('sg', 1, N_SG)):
+            offs[s_] = (off, n_)
+            off += n_ * rows
+        self.SEQ = offs
+        for r in self.zj:
+            for q, s_ in enumerate(ZJ_SLOTS, 1):
+                k, m, v = r['sl'][s_]
+                dtv = r['du'] if q <= 2 else (serial(self.me(m)) if m >= 1 else 0)
+                L.append(dict(src='zj', row=r['i'], q=q, k=k, m=m, v=v, dt=dtv, seq=offs['zj'][0] + (r['i'] - 1) * 4 + q - 1))
+        for r in self.sd:
+            for q, s_ in enumerate(SD_SLOTS, 1):
+                k, m, v = r['sl'][s_]
+                L.append(dict(src='sd', row=r['i'], q=q, k=k, m=m, v=v, dt=r['du'], seq=offs['sd'][0] + (r['i'] - 1) * 3 + q - 1))
+        for g in self.gj:
+            for q, s_ in enumerate(GJ_SLOTS, 1):
+                k, m, v = g['sl'][s_]
+                L.append(dict(src='gj', row=g['i'], q=q, k=k, m=m, v=v, dt=g['du'], seq=offs['gj'][0] + (g['i'] - 1) * 3 + q - 1))
+        for a in self.zca:
+            for q, s_ in enumerate(ZC_SLOTS, 1):
+                k, m, v = a['sl'][s_]
+                dtv = (serial(a['bdu']) if a['bdu'] else 0) if q <= 2 else a['dd']
+                L.append(dict(src='zc', row=a['i'], q=q, k=k, m=m, v=v, dt=dtv, seq=offs['zc'][0] + (a['i'] - 1) * 6 + q - 1))
+        for s in self.sg:
+            L.append(dict(src='sg', row=s['j'], q=1, k=s['lk'], m=s['m'], v=s['val'], dt=s['du'], seq=offs['sg'][0] + s['j'] - 1))
+        self.L = L
 
-    def o_at(self, j, n):
-        u = self.units[j - 1]
-        return 0 if not u['ok'] else u['o0'] - sum(r['net'] for r in self.zj if r['ou'] == j and 1 <= r['mi'] <= n)
-
-    def l_at(self, j, n):
-        u = self.units[j - 1]
-        return 0 if not u['ok'] else u['l0'] + sum(r['net'] for r in self.zj if r['lu'] == j and 1 <= r['mi'] <= n)
-
-    def cap_at(self, j, n, eff):
-        u = self.units[j - 1]
-        return 0 if not u['ok'] else sum(r['net'] for r in self.zj if r['su'] == j and r['eff'] == eff and 1 <= r['mi'] <= n)
-
-    def aging_inc(self, j, d):
-        u = self.units[j - 1]
-        if not u['ok']:
-            return 0
-        lo, hi = serial(self.month_end) - d, serial(self.month_end)
-        if u['t'] in CUST_T:
-            return sum(N(r['order']) for r in self.sd if r['p'] == j and r['mi'] > 0 and lo < serial(r['du']) <= hi)
-        if u['t'] in SUPP_T:
-            return sum(N(g['total']) for g in self.gj if g['p'] == j and g['mi'] > 0 and lo < serial(g['du']) <= hi) - \
-                sum(a['hd'] for a in self.zca if a['p'] == j and a['bi'] > 0 and lo < serial(a['bdu']) <= hi)
-        return 0
-
-    def wlg(self, j):
-        u = self.units[j - 1]
-        ok = u['ok']
-        e, s, b, cur = self.e, self.s, self.b, self.cur
-        yr = range(self.ys, e + 1)
-        w = dict(j=j, ok=1 if ok else 0, name=u['name'] if ok else '', t=u['t'] if ok else 0, share=u['share'] if ok else 0,
-                 days=u['days'] if ok else 0)
-        w.update(h0=self.h_at(j, 0), hs=self.h_at(j, s), hb=self.h_at(j, b), he=self.h_at(j, e), o0=self.o_at(j, 0), os=self.o_at(j, s),
-                 oe=self.o_at(j, e), l0=self.l_at(j, 0), ls=self.l_at(j, s), le=self.l_at(j, e),
-                 cs=self.cap_at(j, s, CT['股东投入']), ce=self.cap_at(j, e, CT['股东投入']), ds=self.cap_at(j, s, CT['股东取款']),
-                 de=self.cap_at(j, e, CT['股东取款']))
-        if not ok:
-            for k in ('rcvm', 'rcvy', 'conm', 'cony', 'kwm', 'kwy', 'revm', 'revy', 'billm', 'billy', 'pk', 'a30', 'a90', 'a180', 'a365', 'aterm'):
-                w[k] = 0
-        else:
-            zm = lambda f, rows, key, val: sum(N(r[val]) for r in rows if r[key] == j and f(r['mi']))
-            w['rcvm'] = zm(lambda m: m == cur, self.zj, 'hu', 'net')
-            w['rcvy'] = zm(lambda m: m in yr, self.zj, 'hu', 'net')
-            w['conm'] = zm(lambda m: m == cur, self.sd, 'p', 'order')
-            w['cony'] = zm(lambda m: m in yr, self.sd, 'p', 'order')
-            w['kwm'] = zm(lambda m: m == cur, self.sd, 'p', 'kwh')
-            w['kwy'] = zm(lambda m: m in yr, self.sd, 'p', 'kwh')
-            w['revm'] = zm(lambda m: m == cur, self.sd, 'p', 're') + zm(lambda m: m == cur, self.sd, 'p', 'rs')
-            w['revy'] = zm(lambda m: m in yr, self.sd, 'p', 're') + zm(lambda m: m in yr, self.sd, 'p', 'rs')
-            w['billm'] = zm(lambda m: m == cur, self.gj, 'p', 'total')
-            w['billy'] = zm(lambda m: m in yr, self.gj, 'p', 'total')
-            ks = [r['bk'] for r in self.sd if r['p'] == j and 0 < r['mi'] <= e]
-            w['pk'] = max(ks) if ks else 0
-            for d_ in (30, 90, 180, 365):
-                w[f'a{d_}'] = self.aging_inc(j, d_)
-            w['aterm'] = self.aging_inc(j, u['days'])
-        w['pbal'] = '' if w['pk'] <= 0 else next(r['bnow'] for r in self.sd if r['sk'] == w['pk'])
-        t = w['t']
-        cust, supp = t in CUST_T, t in SUPP_T
-        w['fc'] = 1 if ok and cust and (abs(w['he']) > 0.005 or abs(w['hs']) > 0.005 or abs(w['rcvy']) > 0.005 or abs(w['cony']) > 0.005
-                                         or abs(w['kwy']) > 0.0001) else 0
-        w['far'] = 1 if ok and cust and w['he'] > 0.005 else 0
-        w['fap'] = 1 if ok and supp and w['he'] < -0.005 else 0
-        w['fs'] = 1 if ok and t == DT['股东'] else 0
-        w['fo'] = 1 if ok and (abs(w['oe']) > 0.005 or abs(w['le']) > 0.005 or (t >= 8 and abs(w['he']) > 0.005)) else 0
-        return w
-
-    def wlg_all(self):
-        out = [self.wlg(j) for j in range(1, len(self.units) + 1)]
-        run = dict(cc=0, arc=0, apc=0, sc=0, oc=0)
-        for w in out:
-            for flag, cnt in (('fc', 'cc'), ('far', 'arc'), ('fap', 'apc'), ('fs', 'sc'), ('fo', 'oc')):
-                run[cnt] += w[flag]
-                w[cnt] = run[cnt]
+    def lsum(self, lo, hi, mcrit, sign=None):
+        out = 0
+        for x in self.L:
+            if lo <= x['k'] <= hi and mcrit(x['m']):
+                if sign == '+' and not x['v'] > 0:
+                    continue
+                if sign == '-' and not x['v'] < 0:
+                    continue
+                out += x['v']
         return out
 
-    # ------------------------------------------------------------ 资产底稿
-    def zcd(self, a):
-        ok = a['ok']
-        e, s, b = self.e, self.s, self.b
-        inb = lambda M: 1 if ok and a['bi'] <= M and a['di'] > M else 0
-
-        def eq(M):
-            if not ok:
-                return 0
-            v = (a['cost'] + a['tax']) if a['isnew'] and a['p'] == 0 and a['bi'] <= M else 0
-            v -= a['dprice'] if 1 <= a['di'] <= M else 0
-            v += sum(r['net'] for r in self.zj if r['as_i'] == a['i'] and r['eff'] == CT['购置资产'] and 1 <= r['mi'] <= M)
-            return v
-        tx = lambda M: a['tax'] if ok and a['isnew'] and a['bi'] <= M else 0
-        z = dict(i=a['i'], ok=1 if ok else 0, grp=a['grp'] if ok else 0, pl=a['pl_i'] if ok else 0, no=tr(a['no']) if ok else '',
-                 name=tr(a['name']) if ok else '', kind=tr(a['kind']) if ok else '', cost=a['cost'] if ok else 0, tax=a['tax'] if ok else 0,
-                 bi=a['bi'] if ok else 0, s1=a['s1'] if ok else FAR, end=a['end'] if ok else 0, mdep=a['mdep'], adj=a['adj'],
-                 adjm=a['adjm'], base=a['base'], di=a['di'] if ok else FAR, isnew=a['isnew'], p=a['p'] if ok else 0,
-                 dprice=a['dprice'] if ok else 0, gain=a['gain'], n=a['n'] if ok else 0, in0=inb(0), ins=inb(s), ine=inb(e))
-        z['cas'], z['cab'], z['cae'] = self.ca(a, s), self.ca(a, b), self.ca(a, e)
-        z['acc0'] = z['base']
-        z['accs'] = z['base'] + z['cas']
-        z['acce'] = z['base'] + z['cae']
-        z['depm'] = z['cae'] - z['cab']
-        z['depy'] = z['cae'] - z['cas']
-        z['eq0'], z['eqs'], z['eqe'] = eq(0), eq(s), eq(e)
-        z['tx0'], z['txs'], z['txe'] = tx(0), tx(s), tx(e)
-        z['gm'] = a['gain'] if ok and z['di'] == self.cur else 0
-        z['gy'] = a['gain'] if ok and self.ys <= z['di'] <= e else 0
-        if not ok:
-            z['state'] = ''
-        elif z['di'] <= e:
-            z['state'] = '已处置'
-        elif z['bi'] > e:
-            z['state'] = '还没入账'
-        elif 0 < z['end'] <= e:
-            z['state'] = '已提足' if z['grp'] == 1 else '已摊完'
-        else:
-            z['state'] = '在用'
-        z['act'] = 1 if ok and (z['ine'] == 1 or z['ins'] == 1 or abs(z['depy']) > 0.005 or abs(z['gy']) > 0.005) else 0
-        return z
-
-    def zcd_all(self):
-        out = [self.zcd(a) for a in self.zca]
-        k = 0
-        for z in out:
-            k += z['act']
-            z['kk'] = k
-        return out
-
-    # ------------------------------------------------------------ 账户底稿
-    def zhd_all(self):
-        out = []
-        k = 0
-        cm = [self.cur]
-        yr = list(range(self.ys, self.e + 1))
+    # ------------------------------------------------------------ 期初底稿
+    def _qcd(self):
+        Q = []      # (k, v, pk)
         for a in self.accounts:
-            i = a['i']
-            z = dict(i=i, ok=1, name=a['name'], type=a['t'], tname=ACC_TYPES[a['t'] - 1], open=a['open'], b0=self.acc_bal(i, 0),
-                     bs=self.acc_bal(i, self.s), bb=self.acc_bal(i, self.b), be=self.acc_bal(i, self.e),
-                     inm=self.acc_flow(i, 'inc', 'out', cm), outm=self.acc_flow(i, 'out', 'inc', cm),
-                     iny=self.acc_flow(i, 'inc', 'out', yr), outy=self.acc_flow(i, 'out', 'inc', yr))
-            z['act'] = 1 if any(abs(z[x]) > 0.005 for x in ('be', 'bs', 'iny', 'outy')) else 0
-            k += z['act']
-            z['kk'] = k
-            out.append(z)
-        return out
+            Q.append((a['km'] * 1000 + a['i'], a['open'], 0))
+        for u in self.units:
+            if u['ok']:
+                Q.append((u['km'] * 1000 + u['j'], rnd(u['ar0'] - u['ap0']), u['kgrp'] * 1000 + u['j']))
+                Q.append((SYS['oar'] * 1000 + u['j'], rnd(u['o0']), 2000 + u['j']))
+        for a in self.zca:
+            if a['ok'] and a['bi'] <= 0 and a['di'] > 0:
+                Q.append((a['akm'], rnd(a['cost'] - (0 if a['grp'] == 1 else a['base'])), 0))
+                if a['grp'] == 1:
+                    Q.append((SYS['accd'] * 1000 + a['kind_i'], -rnd(a['base']), 0))
+        for x in self.ln:
+            if x['ok']:
+                Q.append((x['km'] * 1000 + x['i'], -rnd(x['p0']), 0))
+                Q.append((SYS['int'] * 1000 + x['i'], -rnd(x['i0']), 0))
+        for q in self.qc:
+            if q['ok']:
+                Q.append((q['lk'], q['v'], q['pk']))
+        re0 = -rnd(sum(v for _, v, _p in Q))
+        Q.append((SYS['re'] * 1000, re0, 0))
+        self.Q = Q
+        self.re_open = re0
 
-    # ------------------------------------------------------------ 类别底稿
-    def lbd_all(self):
-        out = []
+    def qsum(self, lo, hi):
+        return sum(v for k, v, _p in self.Q if lo <= k <= hi)
+
+    # ------------------------------------------------------------ 贷款底稿
+    def _dkd(self):
+        self.DK = []
+        L = self.last_m
+        for x in self.ln:
+            i = x['i']
+            ok = x['ok']
+            dk = dict(i=i, ok=1 if ok else 0, no=tr(x['no']) if ok else '', p=x['p'] if ok else 0, km=x['km'] if ok else 0,
+                      how=x['how_i'] if ok else 0, rate=x['rate_u'] if ok else 0, s=x['s'] if ok else FAR, p0=x['p0'] if ok else 0,
+                      i0=x['i0'] if ok else 0)
+            f, b, a = {}, {}, {}
+            for m in range(1, N_MON + 1):
+                f[m] = sum(r['net'] for r in self.zj if r['lk2'] == i * 1000 + m) if ok else 0
+                b[m] = (dk['p0'] if m == 1 else b[m - 1]) + f[m]
+                a[m] = rnd(b[m] * dk['rate'] / 12) if ok and dk['how'] == 1 and dk['s'] <= m <= L else 0
+            dk['f'], dk['b'], dk['a'] = f, b, a
+            bal = lambda n: dk['p0'] if n < 1 else b[n]
+            cacc = lambda n: 0 if n < 1 else sum(a[m] for m in range(1, n + 1))
+            paid = lambda n: (-sum(r['net'] for r in self.zj if r['lk3'] and r['ln_i'] == i and 1 <= r['mi'] <= n)) if ok else 0
+            dk.update(b0=dk['p0'], bs=bal(self.s), bb=bal(self.b), be=bal(self.e), cs=cacc(self.s), cb=cacc(self.b), ce=cacc(self.e),
+                      ps=paid(self.s), pb=paid(self.b), pe=paid(self.e))
+            dk['am'] = dk['ce'] - dk['cb']
+            dk['ay'] = dk['ce'] - dk['cs']
+            dk['pm'] = dk['pe'] - dk['pb']
+            dk['py'] = dk['pe'] - dk['ps']
+            lk2m = [r['net'] for r in self.zj if r['lk2'] == i * 1000 + self.cur] if ok else []
+            lk2y = [r['net'] for r in self.zj if r['lk2'] and r['ln_i'] == i and self.ys <= r['mi'] <= self.e] if ok else []
+            dk['gm'] = sum(v for v in lk2m if v > 0)
+            dk['gy'] = sum(v for v in lk2y if v > 0)
+            dk['rm_'] = -sum(v for v in lk2m if v < 0)
+            dk['ry'] = -sum(v for v in lk2y if v < 0)
+            for k_, pt, cc in (('is_', 'ps', 'cs'), ('ib', 'pb', 'cb'), ('ie', 'pe', 'ce')):
+                dk[k_] = dk['i0'] + dk[cc] - (dk[pt] if dk['how'] == 1 else 0)
+            dk['act'] = 1 if ok and any(abs(dk[k_]) > 0.005 for k_ in ('be', 'bs', 'ie', 'gy', 'ry', 'ay', 'py')) else 0
+            self.DK.append(dk)
         k = 0
-        for c in self.cats:
-            ok = c['lf'] > 0
-            amt_at = lambda m: sum(r['amt'] for r in self.zj if r['ck'] == c['i'] * 1000 + m)
-            z = dict(i=c['i'], ok=1 if ok else 0, name=c['name'] if ok else '', ct=c['ct'] if ok else 0, gs=c['lf'] if ok else 0,
-                     gname=GS_NAMES[c['lf']] if ok else '')
-            z['cm'] = amt_at(self.cur) if ok and self.cur >= 1 else 0
-            z['cy'] = sum(amt_at(m) for m in range(self.ys, self.e + 1)) if ok else 0
-            for kk in range(1, 13):
-                m = self.ym(kk)
-                z[f'm{kk}'] = amt_at(m) if ok and 1 <= m <= N_MON else 0
-            z['act'] = 1 if ok and (abs(z['cy']) > 0.005 or any(abs(z[f'm{kk}']) > 0.005 for kk in range(1, 13))) else 0
-            k += z['act']
-            z['kk'] = k
-            out.append(z)
-        return out
+        for dk in self.DK:
+            k += dk['act']
+            dk['kk'] = k
+
+    def intx(self, m):
+        return sum(dk['a'][m] for dk in self.DK)
 
     # ------------------------------------------------------------ 月度底稿
     def _ydd(self):
         Y = {}
-        cnp = cvat = 0
+        cnp = 0
+        cum = dict(cdep=0, camo=0, cppd=0, c3101=0, c3102=0, **{f'cdk{k}': 0 for k in ZC_FA})
+        ytdpl = ytddist = 0
         for m in range(1, N_MON + 1):
             y = {'m': m}
+            md = edate(D(self.open.year, self.open.month, 1), m - 1)
+            y['cm'] = md.month
             sdm = [r for r in self.sd if r['mi'] == m]
             ptm = [r for r in self.pt if r['mi'] == m and r['ok']]
             gjm = [g for g in self.gj if g['mi'] == m]
@@ -698,25 +954,33 @@ class Model:
                            ('pdo', 'do'), ('ppaid', 'paid')):
                 y[k] = sum(N(r[src]) for r in ptm)
             y['kout'] = y['kpt'] if y['kpt'] > 0 else y['ksd']
-            for k, src in (('kbuy', 'kwh'), ('kbp', 'kp'), ('kbf', 'kf'), ('kbv', 'kv'), ('bill', 'total'), ('ce', 'ce'), ('cb', 'cb'),
-                           ('vi', 'vat'), ('agent', 'agent'), ('lossf', 'loss'), ('trans', 'trans'), ('sys', 'sys'), ('fund', 'fund'),
-                           ('other', 'other'), ('pf', 'pf'), ('basic', 'basic')):
+            for k, src in (('kbuy', 'kwh'), ('kbp', 'kp'), ('kbf', 'kf'), ('kbv', 'kv'), ('bill', 'total'), ('agent', 'agent'),
+                           ('lossf', 'loss'), ('trans', 'trans'), ('sys', 'sys'), ('fund', 'fund'), ('other', 'other'), ('pf', 'pf'),
+                           ('basic', 'basic')):
                 y[k] = sum(N(g[src]) for g in gjm)
-            for k, src in (('order', 'order'), ('disc', 'disc'), ('re', 're'), ('rs', 'rs'), ('vo', 'vat')):
+            y['ce'] = sum(g['sl']['1'][2] for g in gjm)
+            y['cb'] = sum(g['sl']['2'][2] for g in gjm)
+            for k, src in (('order', 'order'), ('disc', 'disc'), ('re', 'ae'), ('rs', 'as_')):
                 y[k] = sum(N(r[src]) for r in sdm)
             for gr in (1, 2, 3):
                 for k in (1, 2, 3):
                     y[f'd{gr}{k}'] = sum(self.dep_month(a, m) for a in self.zca if a['ok'] and a['grp'] == gr and a['pl_i'] == k)
-            for gs in range(1, 11):
-                y[f'z{gs}'] = sum(r['amt'] for r in self.zj if r['k'] == gs * 1000 + m)
+            for k in ZC_FA:
+                y[f'dk{k}'] = sum(self.dep_month(a, m) for a in self.zca if a['ok'] and a['grp'] == 1 and a['kind_i'] == k)
+            for gs in range(1, 13):
+                zp = sum(r['amt'] for r in self.zj if r['k'] == gs * 1000 + m) if gs <= 10 else 0
+                y[f'z{gs}'] = zp + sum(s['amt'] for s in self.sg if s['k'] == gs * 1000 + m)
             for gr in range(1, N_CG + 1):
-                y[f'g{gr}'] = sum(r['amt'] for r in self.zj if r['gk'] == gr * 1000 + m)
+                y[f'g{gr}'] = sum(r['amt'] for r in self.zj if r['gk'] == gr * 1000 + m) + \
+                    sum(s['amt'] for s in self.sg if s['cgk'] == gr * 1000 + m)
             y['gain'] = sum(a['gain'] for a in self.zca if a['gk'] == m)
+            y['intx'] = self.intx(m)
             y['dep'] = y['d11'] + y['d12'] + y['d13']
             y['amo'] = y['d21'] + y['d22'] + y['d23']
             y['ppd'] = y['d31'] + y['d32'] + y['d33']
+            y['rm'] = y['z11']
             y['ro'] = y['z8']
-            y['rev'] = y['re'] + y['rs'] + y['ro']
+            y['rev'] = y['re'] + y['rs'] + y['rm'] + y['ro']
             y['cd'] = y['d11'] + y['d21'] + y['d31']
             y['co'] = y['z1']
             y['cogs'] = y['ce'] + y['cb'] + y['cd'] + y['co']
@@ -724,17 +988,44 @@ class Model:
             y['et'] = y['z2']
             y['es'] = y['z3'] + y['d13'] + y['d23'] + y['d33']
             y['ea'] = y['z4'] + y['d12'] + y['d22'] + y['d32']
-            y['ef'] = y['z5']
+            y['ef'] = y['z5'] + y['intx']
             y['op'] = y['gp'] - y['et'] - y['es'] - y['ea'] - y['ef']
-            y['o1'], y['o2'], y['o3'], y['o5'] = y['z9'], y['z10'], y['gain'], y['z6']
+            y['o1'], y['o2'], y['o3'], y['o5'] = y['z9'], y['z10'], y['gain'] + y['z12'], y['z6']
             y['pbt'] = y['op'] + y['o1'] + y['o2'] + y['o3'] - y['o5']
             y['it'] = y['z7']
             y['np'] = y['pbt'] - y['it']
             cnp += y['np']
-            cvat += y['vo'] - y['vi']
-            y['cnp'], y['cvat'] = cnp, cvat
+            y['cnp'] = cnp
             y['fix'] = y['cd'] + y['co'] + y['et'] + y['es'] + y['ea'] + y['ef']
-            y['zexp'] = y['z1'] + y['z2'] + y['z3'] + y['z4'] + y['z5']
+            y['zexp'] = sum(r['amt'] for r in self.zj for gs in range(1, 6) if r['k'] == gs * 1000 + m)
+            mm = lambda x: x == m
+            extra = y['dep'] + y['amo'] + y['ppd'] + y['intx']
+            y['plnet'] = rnd(self.lsum(PL_LO, PL_HI, mm) + extra)
+            y['plchk'] = rnd(y['plnet'] + y['np'])
+            y['dist'] = rnd(self.lsum(SYS['div'] * 1000, SYS['div'] * 1000 + 999, mm))
+            first_of_year = m == 1 or y['cm'] == 1
+            ytdpl = (0 if first_of_year else ytdpl) + y['plnet']
+            ytddist = (0 if first_of_year else ytddist) + y['dist']
+            y['ytdpl'], y['ytddist'] = ytdpl, ytddist
+            dec = y['cm'] == 12
+            y['b3103'] = 0 if dec else ytdpl
+            y['l3101'] = ytdpl + ytddist if dec else 0
+            y['l3102'] = -ytddist if dec else 0
+            y['d3103'] = max(0, y['plnet']) + (max(0, -ytdpl) if dec else 0)
+            y['c3103'] = max(0, -y['plnet']) + (max(0, ytdpl) if dec else 0)
+            for k in ('dep', 'amo', 'ppd'):
+                cum['c' + k] += y[k]
+                y['c' + k] = cum['c' + k]
+            for k in ZC_FA:
+                cum[f'cdk{k}'] += y[f'dk{k}']
+                y[f'cdk{k}'] = cum[f'cdk{k}']
+            y['pld'] = rnd(self.lsum(PL_LO, PL_HI, mm, '+') + extra)
+            y['plc'] = rnd(-self.lsum(PL_LO, PL_HI, mm, '-'))
+            y['yt'] = ytdpl if dec else 0
+            y['yd'] = ytddist if dec else 0
+            cum['c3101'] += y['l3101']
+            cum['c3102'] += y['l3102']
+            y['c3101'], y['c3102'] = cum['c3101'], cum['c3102']
             Y[m] = y
         self.Y = Y
 
@@ -751,82 +1042,183 @@ class Model:
         m = self.ym(i)
         return self.Y[m][k] if 1 <= m <= N_MON else 0
 
-    def cvat_at(self, n):
-        return self.Y[n]['cvat'] if n >= 1 else 0
+    def at_pt(self, k, n):
+        return 0 if n < 1 else self.Y[n][k]
 
     def cnp_at(self, n):
         return self.Y[n]['cnp'] if n >= 1 else 0
 
-    # ------------------------------------------------------------ 资产负债表
-    def bs(self, n, which, W=None, Z=None, A=None):
-        W = W or self.wlg_all()
-        Z = Z or self.zcd_all()
-        A = A or self.zhd_all()
-        hc, oc, lc = {'0': ('h0', 'o0', 'l0'), 's': ('hs', 'os', 'ls'), 'e': ('he', 'oe', 'le')}[which]
-        bc = {'0': 'b0', 's': 'bs', 'e': 'be'}[which]
-        inb, accd, eqc, txc = {'0': ('in0', 'acc0', 'eq0', 'tx0'), 's': ('ins', 'accs', 'eqs', 'txs'), 'e': ('ine', 'acce', 'eqe', 'txe')}[which]
-        pos = lambda xs: sum(x for x in xs if x > 0)
-        neg = lambda xs: sum(-x for x in xs if x < 0)
-        cust = [w[hc] for w in W if w['t'] in CUST_T]
-        supp = [w[hc] for w in W if w['t'] in SUPP_T]
-        zj_sum = lambda eff: sum(r['net'] for r in self.zj if r['eff'] == eff and 1 <= r['mi'] <= n)
-        pend = sum(r['net'] for r in self.zj if r['ok'] and r['eff'] == 0 and 1 <= r['mi'] <= n)
-        vat = self.qcv(3) + self.cvat_at(n) - sum(z[txc] for z in Z) + zj_sum(CT['缴增值税'])
-        eq = sum(z[eqc] for z in Z)
-        v = {}
-        v['cash'] = sum(a[bc] for a in A if a['type'] not in (5, 6)) + pos([a[bc] for a in A if a['type'] == 6])
-        v['bill'] = sum(a[bc] for a in A if a['type'] == 5)
-        v['ar'] = pos(cust)
-        v['pre'] = pos(supp)
-        v['oar'] = pos([w[hc] for w in W if w['t'] >= 8]) + pos([w[oc] for w in W]) + self.qcv(4) + max(0, -eq)
-        v['vatd'] = max(0, -vat)
-        v['chk_a'] = max(0, -pend)
-        v['ppx'] = -sum(r['net'] for r in self.zj if r['k'] > 0 and r['mi'] <= n and r['gi'] > n)
-        v['ppd'] = sum(z['cost'] - z[accd] for z in Z if z['grp'] == 3 and z[inb] == 1)
-        v['fa_c'] = sum(z['cost'] for z in Z if z['grp'] == 1 and z[inb] == 1)
-        v['fa_a'] = sum(z[accd] for z in Z if z['grp'] == 1 and z[inb] == 1)
-        v['fa_n'] = v['fa_c'] - v['fa_a']
-        v['lt'] = sum(z['cost'] - z[accd] for z in Z if z['grp'] == 2 and z[inb] == 1)
-        v['ta'] = sum(v[k] for k in ('cash', 'bill', 'ar', 'pre', 'oar', 'vatd', 'chk_a', 'ppx', 'ppd', 'fa_n', 'lt'))
-        v['ap'] = neg(supp)
-        v['adv'] = neg(cust)
-        v['wage'] = neg([w[hc] for w in W if w['t'] == DT['员工']]) + self.qcv(6)
-        v['tax'] = max(0, vat)
-        v['acr'] = -sum(r['net'] for r in self.zj if r['k'] > 0 and r['gi'] <= n and r['mi'] > n)
-        v['eqp'] = max(0, eq)
-        v['loan_s'] = sum(w[lc] for w in W if w['t'] == DT['股东'])
-        v['loan_o'] = sum(w[lc] for w in W if w['t'] != DT['股东']) + self.qcv(2)
-        v['oap'] = neg([w[hc] for w in W if w['t'] in (8, 10)]) + neg([w[oc] for w in W]) + self.qcv(5) + \
-            neg([a[bc] for a in A if a['type'] == 6])
-        v['chk_l'] = max(0, pend)
-        v['tl'] = sum(v[k] for k in ('ap', 'adv', 'wage', 'tax', 'acr', 'eqp', 'loan_s', 'loan_o', 'oap', 'chk_l'))
-        v['cap'] = self.qcv(1) + zj_sum(CT['股东投入'])
-        if which == '0':
-            v['re'] = v['ta'] - v['tl'] - v['cap']
-        else:
-            v['re'] = self.bs(0, '0', W, Z, A)['re'] + self.cnp_at(n) + zj_sum(CT['股东取款'])
-        v['te'] = v['cap'] + v['re']
-        v['tle'] = v['tl'] + v['te']
-        v['chk'] = rnd(v['ta'] - v['tle'])
-        return v
+    # ------------------------------------------------------------ 科目底稿
+    def _kmd(self):
+        from ledger96b import C3_PAIRS, DEP_PL
+        rows = []
+        for i in range(1, N_KM + 1):
+            r = self.K[i - 1]
+            rows.append(dict(typ=1, n=i, j=i, a=-1, act=r['ok'], lo=i * 1000, hi=i * 1000 + 999, code=(r['t'] if r['ok'] else ''),
+                             name=(tr(r['name']) if r['ok'] else ''), lvl=r['lvl'], par=r['par'], order=0,
+                             sk_key=SYS_KEY.get(i) if i <= N_SYS else None))
+        for i in range(1, N_ACC + 1):
+            a = self.accounts[i - 1] if i <= len(self.accounts) else None
+            rows.append(dict(typ=2, n=i, j=a['km'] if a else 0, a=i, act=1 if a else 0, name=('　' + a['name']) if a else '', code='', lvl=3,
+                             par=0, order=i, sk_key=None))
+        for i, (key, aux) in enumerate(C3_PAIRS, 1):
+            rows.append(dict(typ=3, n=i, j=SYS[key], a=aux, act=self.K[SYS[key] - 1]['ok'], name='　' + PL_AUX[aux], code='', lvl=3, par=0,
+                             order=aux, sk_key=(key, aux)))
+        for i in range(1, N_CAT + 1):
+            c = self.cats[i - 1] if i <= len(self.cats) else None
+            pl = c['pl'] if c else 0
+            rows.append(dict(typ=4, n=i, j=pl, a=AUX_CAT0 + i, act=1 if pl > 0 else 0, name=('　' + str(c['name'])) if c and pl > 0 else '',
+                             code='', lvl=3, par=0, order=AUX_CAT0 + i, sk_key=None))
+        for i in range(1, 2 * len(ZC_FA) + 1):
+            kind = (i - 1) % len(ZC_FA) + 1
+            key = 'fa' if i <= len(ZC_FA) else 'accd'
+            rows.append(dict(typ=5, n=i, j=SYS[key], a=kind, act=self.K[SYS[key] - 1]['ok'], name='　' + ZC_KINDS[kind - 1], code='', lvl=3,
+                             par=0, order=kind, sk_key=(key, kind)))
+        for i in range(1, 2 * N_LN + 1):
+            li = (i - 1) % N_LN + 1
+            is_int = i > N_LN
+            dk = self.DK[li - 1] if li <= len(self.DK) else None
+            j = SYS['int'] if is_int else (dk['km'] if dk else 0)
+            act = dk['ok'] if dk else 0
+            nm_ = ('　' + dk['no'] + ' ' + tr(self.units[max(1, dk['p']) - 1]['name'])) if dk and act else ''
+            rows.append(dict(typ=6, n=i, j=j, a=li, act=act, name=nm_, code='', lvl=3, par=0, order=li,
+                             sk_key=('int', li) if is_int else ('loan', li)))
+        for r in rows:
+            r['act'] = 1 if r['j'] >= 1 and r['act'] == 1 else 0
+            if r['typ'] != 1:
+                r['lo'] = r['hi'] = r['j'] * 1000 + r['a']
+            jj = max(1, r['j'])
+            act = r['act']
+            k_ = self.K[jj - 1]
+            r['cn'] = k_['cn'] if act else 0
+            r['dr'] = k_['dr'] if act else 0
+            r['bsi'] = k_['bsi'] if act else 0
+            r['sys'] = k_['sys'] if act else 0
+            r['grp'] = k_['grp'] if act else 0
+            r['pl'] = 1 if SYS['rev'] <= r['j'] <= SYS['itax'] else 0
+            r['sk'] = r['cn'] * 1000 + r['order'] if act else 0
+            if r['typ'] == 1 and r['n'] > N_SYS:
+                r['code'] = r['code'] if act else ''
+        s_, b_, e_, cur, ys = self.s, self.b, self.e, self.cur, self.ys
+        Y = self.Y
+        at_pt = self.at_pt
+        now = lambda k: Y[cur][k] if cur >= 1 else 0
+        yr = lambda k: sum(Y[m][k] for m in range(ys, e_ + 1))
+        for r in rows:
+            sk = r['sk_key']
+            act = r['act']
+            pl_row = r['typ'] in (3, 4) or (r['typ'] == 1 and sk in PL_SYS)
+            src_ok = not (r['typ'] == 1 and sk == 'ytd')
+            bal_x, dm, cm, dy, cy = (lambda n: 0), 0, 0, 0, 0
+            dk = self.DK
+            if sk == 'accd':
+                bal_x = lambda n: -at_pt('cdep', n)
+                cm, cy = now('dep'), yr('dep')
+            elif sk == 'lt':
+                bal_x = lambda n: -at_pt('camo', n)
+                cm, cy = now('amo'), yr('amo')
+            elif sk == 'ppd':
+                bal_x = lambda n: -at_pt('cppd', n)
+                cm, cy = now('ppd'), yr('ppd')
+            elif sk == 'int':
+                pts = {0: 0, s_: sum(x['cs'] for x in dk), b_: sum(x['cb'] for x in dk), e_: sum(x['ce'] for x in dk)}
+                bal_x = lambda n, pts=pts: -self._int_pt(None, n)
+                cm, cy = sum(x['am'] for x in dk), sum(x['ay'] for x in dk)
+            elif sk == 'ytd':
+                bal_x = lambda n: at_pt('b3103', n)
+                dm, cm, dy, cy = now('d3103'), now('c3103'), yr('d3103'), yr('c3103')
+            elif sk == 're':
+                bal_x = lambda n: at_pt('c3101', n)
+                dm = max(0, now('yt')) + max(0, now('yd'))
+                cm = max(0, -now('yt')) + max(0, -now('yd'))
+                dy = max(0, yr('yt')) + max(0, yr('yd'))
+                cy = max(0, -yr('yt')) + max(0, -yr('yd'))
+            elif sk == 'div':
+                bal_x = lambda n: at_pt('c3102', n)
+                dm, cm = max(0, -now('yd')), max(0, now('yd'))
+                dy, cy = max(0, -yr('yd')), max(0, yr('yd'))
+            elif sk in DEP_PL:
+                pl = DEP_PL[sk]
+                dm = sum(now(f'd{g}{pl}') for g in (1, 2, 3))
+                dy = sum(yr(f'd{g}{pl}') for g in (1, 2, 3))
+            elif sk == 'fin':
+                dm, dy = now('intx'), yr('intx')
+            elif isinstance(sk, tuple):
+                key, aux = sk
+                if key in DEP_PL and aux in (5, 6, 7):
+                    x = f'd{aux - 4}{DEP_PL[key]}'
+                    dm, dy = now(x), yr(x)
+                elif key == 'fin' and aux == 8:
+                    dm, dy = now('intx'), yr('intx')
+                elif key == 'accd':
+                    bal_x = lambda n, aux=aux: -at_pt(f'cdk{aux}', n)
+                    cm, cy = now(f'dk{aux}'), yr(f'dk{aux}')
+                elif key == 'int':
+                    bal_x = lambda n, aux=aux: -self._int_pt(aux, n)
+                    cm, cy = dk[aux - 1]['am'] if aux <= len(dk) else 0, dk[aux - 1]['ay'] if aux <= len(dk) else 0
+            lo, hi = r['lo'], r['hi']
 
-    # ------------------------------------------------------------ 合同汇总
-    def ht_paid(self, h):
-        mm = lambda r: 0 < r['mi'] <= self.e
-        v = sum(r['net'] for r in self.zj if r['htk'] == h['i'] and mm(r))
-        if h['one'] and h['p'] > 0:
-            effs = (CT['付款'], CT['费用'], CT['购置资产']) if h['ti'] == 1 else (CT['收款'], CT['收入'])
-            v += sum(r['net'] for r in self.zj if r['p'] == h['p'] and r['htk'] == 0 and r['eff'] in effs and mm(r))
-        return (-1 if h['ti'] == 1 else 1) * v
+            def bal(n):
+                if pl_row or not act:
+                    return 0
+                v = self.qsum(lo, hi)
+                if src_ok and n != 0:
+                    v += self.lsum(lo, hi, lambda m: m <= n)
+                return rnd(v + bal_x(n))
 
-    # ------------------------------------------------------------ 电价表那一行
-    def price_row(self):
-        oks = [r for r in self.dj if r['ok']]
-        before = [r['mi'] for r in oks if r['mi'] <= self.ms]
-        if before:
-            m = max(before)
-            return next(r for r in self.dj if r['mi'] == m), True
-        if not oks:
-            return None, False
-        m = min(r['mi'] for r in oks if r['mi'] > self.ms)
-        return next(r for r in self.dj if r['mi'] == m), False
+            def flow(mc, sign, x):
+                if not act:
+                    return 0
+                v = self.lsum(lo, hi, mc, sign) if src_ok else 0
+                if sign == '-':
+                    v = -v
+                return rnd(v + x)
+            mnow = lambda m: m == cur
+            myr = lambda m: ys <= m <= e_
+            r['o0'], r['os'], r['ob'] = bal(0), bal(s_), bal(b_)
+            r['odm'], r['ocm'] = flow(mnow, '+', dm), flow(mnow, '-', cm)
+            r['ody'], r['ocy'] = flow(myr, '+', dy), flow(myr, '-', cy)
+            r['oe'] = 0 if pl_row else rnd(r['ob'] + r['odm'] - r['ocm'])
+            r['pl_row'] = pl_row
+        for r in rows:
+            for o, t in (('o0', 't0'), ('os', 'ts'), ('ob', 'tb'), ('odm', 'tdm'), ('ocm', 'tcm'), ('ody', 'tdy'), ('ocy', 'tcy'), ('oe', 'te')):
+                if r['typ'] == 1:
+                    r[t] = r[o] + sum(x[o] for x in rows[:N_KM] if x['par'] == r['n'])
+                else:
+                    r[t] = r[o]
+            r['net'] = rnd(r['odm'] - r['ocm']) if r['pl'] else 0
+            if r['pl_row'] and r['typ'] != 1:
+                r['mxm'], r['mxy'] = max(r['odm'], r['ocm']), max(r['ody'], r['ocy'])
+            else:
+                r['mxm'] = r['mxy'] = 0
+        for r in rows:
+            if r['pl_row'] and r['typ'] == 1:
+                det = [x for x in rows if x['j'] == r['n'] and x['typ'] > 1 and x['pl'] == 1]
+                sm = lambda col: sum(x[col] for x in det)
+                if r['act']:
+                    xm = rnd(sm('mxm') + max(r['odm'] - sm('odm'), r['ocm'] - sm('ocm')))
+                    xy = rnd(sm('mxy') + max(r['ody'] - sm('ody'), r['ocy'] - sm('ocy')))
+                else:
+                    xm = xy = 0
+                r['xdm'] = r['xcm'] = xm
+                r['xdy'] = r['xcy'] = xy
+            elif r['pl_row']:
+                r['xdm'] = r['xcm'] = r['mxm']
+                r['xdy'] = r['xcy'] = r['mxy']
+            else:
+                r['xdm'], r['xcm'], r['xdy'], r['xcy'] = r['tdm'], r['tcm'], r['tdy'], r['tcy']
+            r['shw'] = 1 if r['act'] and any(abs(r[x]) > 0.005 for x in ('tb', 'xdm', 'xcm', 'xdy', 'xcy', 'te')) else 0
+            r['ks'] = r['sk'] if r['shw'] else ''
+        self.KD = rows
+
+    def _int_pt(self, li, n):
+        """accrued interest (cumulative) of loan li (None = all) at month n"""
+        dks = self.DK if li is None else ([self.DK[li - 1]] if li <= len(self.DK) else [])
+        return sum(0 if n < 1 else sum(dk['a'][m] for m in range(1, n + 1)) for dk in dks)
+
+    def kmd_bs(self, bsi, point):
+        col = {'0': 't0', 's': 'ts', 'e': 'te'}[point]
+        return sum(r[col] for r in self.KD if r['typ'] == 1 and r['lvl'] == 1 and r['act'] == 1 and r['bsi'] == bsi and r['grp'] == 0)
+
+    def kmd_row(self, i):
+        return self.KD[i - 1]
