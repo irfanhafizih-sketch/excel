@@ -1,0 +1,63 @@
+{
+  "projectCode": "A099",
+  "date": "2026-12-03",
+  "fileCount": 6,
+  "files": [
+    {
+      "filename": "11月-员工考勤(1)(1).xl.xlsx",
+      "role": "員工考勤資料",
+      "path": "原版/2026-12-03/11月-员工考勤(1)(1).xl.xlsx",
+      "bytes": 38818,
+      "sha256": "46bd81111b2314b5e366166de6dc451320666b0f24fa0895d80ea9773eca17c2"
+    },
+    {
+      "filename": "财务报表.xlsx",
+      "role": "財務報表",
+      "path": "原版/2026-12-03/财务报表.xlsx",
+      "bytes": 222014,
+      "sha256": "a3c6ddf7485a0484001034677f40ca9a40733b6fe4451faaa77b2e70a85939fc"
+    },
+    {
+      "filename": "公账收支汇总.xlsx",
+      "role": "公帳收支彙總",
+      "path": "原版/2026-12-03/公账收支汇总.xlsx",
+      "bytes": 41410,
+      "sha256": "debbc00d303da50c10b69448117783d78a2e79ee6827d4a5f43bca9a6bb9b82f"
+    },
+    {
+      "filename": "10月梦洁已登记已发货(1).xlsx",
+      "role": "10 月夢潔已登記、已出貨資料",
+      "bytes": 65319849,
+      "sha256": "558548f576fc11bb122a085738635a2b220bd9798926a4296c18c6435d472f8e",
+      "restoredPath": "原版/2026-12-03/10月梦洁已登记已发货(1).xlsx",
+      "storage": "GitHub 分兩卷儲存，本機交接包提供已還原的工作簿。",
+      "restoreInstructions": "原版/2026-12-03/分卷還原說明.md",
+      "parts": [
+        {
+          "path": "原版/2026-12-03/10月梦洁已登记已发货(1).xlsx.001",
+          "bytes": 33554432,
+          "sha256": "38ae28199ab0433c8d63f5ac47b5c4375572320cdbf102e00b86d69662299cce"
+        },
+        {
+          "path": "原版/2026-12-03/10月梦洁已登记已发货(1).xlsx.002",
+          "bytes": 31765417,
+          "sha256": "b3441d946ba578b5be2fd990ba1cc726c1bbc4883445291ee5ed6ff4eeab0212"
+        }
+      ]
+    },
+    {
+      "filename": "10月退款订单-.xlsx",
+      "role": "10 月退款訂單",
+      "path": "原版/2026-12-03/10月退款订单-.xlsx",
+      "bytes": 128814,
+      "sha256": "f7005a9e991ab20d3aaf4ed952efc5b79d88e2afc24333145e9d2e4acb929899"
+    },
+    {
+      "filename": "10月资金流水.xlsx",
+      "role": "10 月資金往來明細",
+      "path": "原版/2026-12-03/10月资金流水.xlsx",
+      "bytes": 203570,
+      "sha256": "323fcff7f3281811a300f5d3535c5dc7124a391dab1f68e30f40f40408347839"
+    }
+  ]
+}
