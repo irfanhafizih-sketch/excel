@@ -60,6 +60,9 @@ ENTRY_GUIDE = [
     ]),
 ]
 
+CONFIRM_HEAD = '七、要确认的（先按估计的数做，按实际改）'
+CONFIRM_EXTRA = []        # migrate115 puts the points about her data here (最新版 only)
+
 REPORT_GUIDE = [
     ('一、怎么看', [
         f'首页 B4 填年份、D4 填月份（空着＝最后记账的那个月），所有报表跟着变。报表本用外部链接取录入本（{ENTRY_FILE}）和订单本（{ORDER_FILE}）的数：'

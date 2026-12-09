@@ -215,7 +215,7 @@ def build_ds(ws, r):
     cf_remind(ws, 'E5:E17', 'AND(ISNUMBER(E5),E5>报_电损提醒)')
     ROWS['ds_first'] = 5
     x = 19
-    section(ws, x, '本月电损的算法（照抄你给的算例的写法）', 'A')
+    section(ws, x, '本月电损的算法', 'A')
     M = lambda k: at_now(f'ydd_{k}')
     lines = [('供电局电量', '=' + M('kbuy'), KWH), ('电站总输出电量', '=' + M('kout'), KWH),
              ('电差额＝供电局电量－电站总输出电量', f'=B{x + 1}-B{x + 2}', KWH),

@@ -101,7 +101,10 @@ def _gd(ws):
     title(ws, f'{CO} 绿意达鑫充电站 · 填写说明（录入本）', 'B')
     widths(ws, {'A': 4, 'B': 120})
     x = 3
-    for head_, body in guide115.ENTRY_GUIDE:
+    secs = list(guide115.ENTRY_GUIDE)
+    if guide115.CONFIRM_EXTRA:
+        secs.append((guide115.CONFIRM_HEAD, list(guide115.CONFIRM_EXTRA)))
+    for head_, body in secs:
         section(ws, x, head_)
         x += 1
         for line in body:
