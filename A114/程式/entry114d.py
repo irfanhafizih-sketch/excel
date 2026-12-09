@@ -1,0 +1,137 @@
+"""Entry book, part 4: 资产登记 (fixed assets with depreciation; 无形资产, 长期待摊费用 and 待摊费用 amortized by month; each one can
+belong to a station), 期初余额."""
+from ebase114 import *
+
+
+def _content(*cells):
+    return 'OR(' + ','.join(f'{tr(x)}<>""' for x in cells) + ')'
+
+
+# ===================================================================== 资产登记
+def build_zc(ws):
+    C = ZCc
+    fm = {'cost': MONEY, 'buy': DATE_CN, 'book': DATE_CN, 'start': MONTH_CN, 'pre': MONEY, 'disp': DATE_CN, 'dprice': MONEY,
+          'no': TEXT, 'months': INT, 'salv': RATE}
+    last = list_sheet(ws, ZC_SPEC, C, ZC_INPUT + ZC_CALC, ZC_HIDDEN, ZC1, f'{CO} 充电站 · 资产登记（固定资产、无形资产、长期待摊费用、待摊费用）',
+                      '一项一行，站点的设备填站点（站点利润表、投资成本按这个算；公司的空着＝公共）。固定资产（充电设备、配电设施、办公、电子、运输设备…）入账次月起'
+                      '按月折旧（原值×(1－残值率)÷月数，最后一个月补尾差）；无形资产（买断的平台软件）、长期待摊费用（租的场地上的工程、装修）、待摊费用（一次付一年的'
+                      '服务器、软件年费）开始月份起按月摊、没有残值。月数、残值率、计入（营业成本／管理费用／销售费用）淡绿＝按类别，可以改。填了供应商的：入账日期那天记欠他的，'
+                      '付钱在资金台帐记「付设备款」「付工程款」选他（先付的是预付）；没填供应商的：资金台帐记「购置资产」填这里的编码。卖掉、报废填处置日期和价款（处置那个月照提）。',
+                      {'no': 10, 'name': 38, 'kind': 17, 'st': 24, 'qty': 6, 'party': 32, 'cost': 14, 'buy': 16, 'book': 16, 'start': 13,
+                       'months': 9, 'salv': 9, 'pre': 12, 'pl': 10, 'disp': 16, 'dprice': 12, 'note': 26, 'mdep': 12, 'accum': 14, 'net': 14,
+                       'tip': 40}, 'C4', TAB_ORANGE, note_h=86, hdr_h=86, fmts=fm)
+    months_chain = 'CHOOSE(MAX(1,{k}),' + ','.join(str(ZC_MONTHS[x]) for x in ZC_KINDS) + ')'
+    grp_chain = 'CHOOSE(MAX(1,{k}),' + ','.join(str(ZC_GRP[i + 1]) for i in range(len(ZC_KINDS))) + ')'
+    for r in range(R0, ZC1 + 1):
+        c = lambda k: f'{C[k]}{r}'
+        j = r - R0 + 1
+        ki, grp, p, sti = c('kind_i'), c('grp'), c('p_i'), c('st_i')
+        content = _content(c('no'), c('name'), c('kind'), c('cost'), c('book'))
+        calc_cell(ws, r, C['months'], f'=IF(OR(NOT({content}),{ki}=0),"",{months_chain.format(k=ki)})', INT)
+        calc_cell(ws, r, C['salv'], f'=IF(OR(NOT({content}),{ki}=0),"",IF({grp}=1,固资残值率,0))', RATE)
+        pld = 'IF(OR(' + ','.join(f'{ki}={ZK[x]}' for x in ZC_PL_DEFAULT) + f'),"{ZC_PL[0]}","{ZC_PL[1]}")'
+        calc_cell(ws, r, C['pl'], f'=IF(OR(NOT({content}),{ki}=0),"",{pld})', GEN)
+        bdu, bi, s, n, sv_, cap = c('bdu'), c('bi'), c('s'), c('n'), c('sv'), c('cap')
+        mdep, base, s1, lastm, adj, di, end, adjm = c('mdep'), c('base'), c('s1'), c('last'), c('adj'), c('di'), c('end'), c('adjm')
+        okc = (f'AND({c("key")}<>"",{c("first")}=1,{tr(c("name"))}<>"",{ki}>0,ISNUMBER({c("cost")}),N({c("cost")})>0,{bdu}>0,{bi}<={N_MON},'
+               f'{n}>0,{sv_}<>"",{c("pl_i")}>0,{numok(c("qty"), c("pre"), c("dprice"))},'
+               f'OR({tr(c("st"))}="",{sv(sti)}),'
+               f'OR({tr(c("party"))}="",{pv(p)}),OR({tr(c("buy"))}="",ISNUMBER({c("buy")})),OR({tr(c("start"))}="",ISNUMBER({c("start")})),'
+               f'OR({tr(c("disp"))}="",AND(ISNUMBER({c("disp")}),INT(N({c("disp")}))>={bdu})))')
+        okr = f'{c("ok")}=1'
+        elapsed = f'MAX(0,MIN({n},1-{s}))'
+        upto_last = f'MIN({end},最后月序)'
+        f = {
+            'key': f'=IF({tr(c("no"))}="","",{skey(c("no"))})',
+            'first': f'=IF({c("key")}="",0,IF(MATCH({esc(c("key"))},${C["key"]}${R0}:${C["key"]}${ZC1},0)={j},1,0))',
+            'kind_i': f'=IF({tr(c("kind"))}="",0,{code_of(c("kind"), ZC_KINDS)})',
+            'grp': f'=IF({ki}=0,0,{grp_chain.format(k=ki)})',
+            'st_i': '=' + st_of(c('st')),
+            'p_i': '=' + idx(c('party'), '单位'),
+            'pl_i': f'=IF({tr(c("pl"))}="",0,{code_of(c("pl"), ZC_PL)})',
+            'bdu': '=' + dval(c('book')),
+            'bi': f'=IF({bdu}=0,0,{mon(bdu)})',
+            's': f'=IF(ISNUMBER({c("start")}),{mon(c("start"))},IF({grp}=1,{bi}+1,{bi}))',
+            'n': f'=IF(ISNUMBER({c("months")}),MAX(0,INT({c("months")})),0)',
+            'sv': f'=IF({rate_of(c("salv"))}="",IF({tr(c("salv"))}="",0,""),{rate_of(c("salv"))})',
+            'ok': f'=IF({content},IF({okc},1,0),0)',
+            'cap': f'=IF({okr},ROUND(N({c("cost")})*(1-{sv_}),2),0)',
+            'mdep': f'=IF(AND({okr},{n}>0),ROUND({cap}/{n},2),0)',
+            'base': f'=IF({okr},IF(ISNUMBER({c("pre")}),{c("pre")},IF({elapsed}>={n},{cap},{mdep}*{elapsed})),0)',
+            's1': f'=MAX(1,{s})',
+            'last': f'={s}+{n}-1',
+            'di': f'=IF(AND({okr},ISNUMBER({c("disp")})),{mon(c("disp"))},{FAR})',
+            'end': f'=MIN({lastm},{di})',
+            'adjm': f'=IF(AND({okr},{lastm}>={s1},{lastm}<={di}),{lastm},0)',
+            'adj': f'=IF({adjm}>0,ROUND({cap}-{base}-{mdep}*({lastm}-{s1}+1),2),0)',
+            'cumd': f'=IF({okr},{base}+{mdep}*MAX(0,{end}-{s1}+1)+IF(AND({adjm}>0,{adjm}<={end}),{adj},0),0)',
+            'gain': f'=IF(AND({okr},{di}<{FAR}),ROUND(N({c("dprice")})-(N({c("cost")})-{c("cumd")}),2),0)',
+            'isnew': f'=IF(AND({okr},{bdu}>=开账日),1,0)',
+            'hd': f'=IF(AND({c("isnew")}=1,{p}>0),-ROUND(N({c("cost")}),2),0)',
+            'cnt': f'={"0" if r == R0 else C["cnt"] + str(r - 1)}+{c("ok")}',
+        }
+        f['sk'] = f'=IF({c("hd")}<>0,{bdu}*100000+{SK_OFF["zc"] + j},0)'
+        f['gk'] = f'=IF(AND({okr},{di}<{FAR}),{di},0)'
+        f['tip'] = codechain([
+            (f'{tr(c("no"))}=""', '没填编码'),
+            (f'{c("first")}=0', '编码重复（只认第一个）'),
+            (f'{tr(c("name"))}=""', '没填资产名称'),
+            (f'{tr(c("kind"))}=""', '类别没选'),
+            (f'{ki}=0', '类别只选下拉里的（充电设备、配电设施…无形资产（软件）、长期待摊费用、待摊费用）'),
+            (f'NOT(ISNUMBER({c("cost")}))', '原值／金额要填数字'),
+            (f'N({c("cost")})<=0', '原值／金额要大于 0'),
+            (f'AND({tr(c("book"))}<>"",{bdu}=0)', '入账日期要填日期'),
+            (f'{bdu}=0', '没填入账日期'),
+            (f'{bi}>{N_MON}', MON_MSG),
+            (f'AND({tr(c("st"))}<>"",{sti}<0)', '站点不在【站点信息】'),
+            (f'AND({tr(c("st"))}<>"",NOT({sv(sti)}))', '【站点信息】这个站点那一行有问题'),
+            (f'AND({tr(c("buy"))}<>"",NOT(ISNUMBER({c("buy")})))', '购入日期要填日期'),
+            (f'AND({tr(c("start"))}<>"",NOT(ISNUMBER({c("start")})))', '开始月份要填日期（那个月哪天都可以）'),
+            (f'{n}=0', '折旧／摊销月数要填大于 0 的数'),
+            (f'{sv_}=""', '残值率要填数字（5% 这样）'),
+            (f'{c("pl_i")}=0', '计入只选 ' + '、'.join(ZC_PL)),
+            (f'NOT({numok(c("qty"), c("pre"), c("dprice"))})', '数量、开账前已提、处置价款要填数字'),
+            (f'AND({tr(c("party"))}<>"",{p}=0)', '供应商不在【往来单位】表'),
+            (f'AND({tr(c("party"))}<>"",NOT({pv(p)}))', '【往来单位】表这个单位那一行有问题'),
+            (f'AND({tr(c("disp"))}<>"",NOT(ISNUMBER({c("disp")})))', '处置日期要填日期'),
+            (f'AND(ISNUMBER({c("disp")}),INT(N({c("disp")}))<{bdu})', '处置日期早于入账日期'),
+            (f'AND({c("isnew")}=0,{tr(c("party"))}<>"")', '注意：开账以前入账的不记欠供应商（开账那天欠的填【往来单位】期初应付）'),
+            (f'AND({grp}=1,{s}<={bi})', '注意：固定资产一般入账次月才开始折旧'),
+            (f'AND(ISNUMBER({c("pre")}),N({c("pre")})>{cap}+0.005)', '注意：开账前已提比可提总额多'),
+        ], empty_if=f'NOT({content})')
+        f['accum'] = (f'=IF({okr},ROUND({base}+{mdep}*MAX(0,{upto_last}-{s1}+1)+IF(AND({adjm}>0,{adjm}<={upto_last}),{adj},0),2),"")')
+        f['net'] = f'=IF({okr},IF({di}<=最后月序,0,ROUND(N({c("cost")})-{c("accum")},2)),"")'
+        f['mdep'] = f'=IF(AND({okr},{n}>0),ROUND({cap}/{n},2),"")'
+        fmts = {k: MONEY for k in ('cap', 'base', 'adj', 'cumd', 'gain', 'hd', 'accum', 'net', 'mdep')}
+        fmts.update({'bdu': DATE, 'sv': '0.0000', 'sk': '0'})
+        put(ws, r, C, f, ZC_HIDDEN, fmts)
+    finish(ws, C, ZC_HIDDEN, C['tip'], ZC1, last)
+    dv(ws, ','.join(ZC_KINDS), f'{C["kind"]}{R0}:{C["kind"]}{ZC1}')
+    dv(ws, '=L_站点', f'{C["st"]}{R0}:{C["st"]}{ZC1}', warn=True)
+    dv(ws, '=L_单位', f'{C["party"]}{R0}:{C["party"]}{ZC1}', warn=True)
+    dv(ws, ','.join(ZC_PL), f'{C["pl"]}{R0}:{C["pl"]}{ZC1}')
+
+
+# ===================================================================== 期初余额
+def build_qc(ws):
+    C = QCc
+    items = [x for x, _ in QC_ITEMS]
+    last = list_sheet(ws, QC_SPEC, C, QC_INPUT, QC_HIDDEN, QC1, f'{CO} 充电站 · 期初余额（开账那天，账户、往来单位、资产以外的）',
+                      '开账那天的余额，账户（【基础资料】②）、往来单位（期初应收应付、其他往来、借款）、资产（【资产登记】入账日期填开账以前的）以外的才填这里：'
+                      '实收资本、没有往来单位的借款、应交税费、其他应收应付、应付职工薪酬。金额都填正数。开账那天的未分配利润自动倒算。',
+                      {'item': 34, 'amt': 15, 'note': 34, 'tip': 30}, 'A4', TAB_GRAY, note_h=44, hdr_h=30, fmts={'amt': MONEY})
+    for r in range(R0, QC1 + 1):
+        c = lambda k: f'{C[k]}{r}'
+        content = _content(c('item'), c('amt'))
+        f = {
+            'it': f'=IF({tr(c("item"))}="",0,{code_of(c("item"), items)})',
+            'ok': f'=IF(AND({c("it")}>0,ISNUMBER({c("amt")})),1,0)',
+        }
+        f['tip'] = codechain([
+            (f'{tr(c("item"))}=""', '没选项目'),
+            (f'{c("it")}=0', '项目只选下拉里的'),
+            (f'NOT(ISNUMBER({c("amt")}))', '金额要填数字'),
+        ], empty_if=f'NOT({content})')
+        put(ws, r, C, f, QC_HIDDEN)
+    finish(ws, C, QC_HIDDEN, C['tip'], QC1, last)
+    dv(ws, ','.join(items), f'{C["item"]}{R0}:{C["item"]}{QC1}')

@@ -1,0 +1,170 @@
+"""Fake books for test114 (not a client's data): 开账 2025-10-01, 2025-10 … 2026-03 (A114_SMALL=1: 12 stations, 18 months).
+Stations: rent (年租金, 起租 = 竣工 or typed, a term that ends, one stopped), share (服务费 / 充电总收入), a 合并电费账单 pair, a station with
+no platform data, a station whose 站点信息 row is red (its platform money goes to 公共), a station only on the order book's 站点对照.
+Order book: lists pasted from A2 and from A1, a 合计 row, a row whose site name is unknown, a month without the 服务费 column, a month in the
+order-detail format (no 订单数量 column), a discount bigger than the 服务费.
+Entry: every 收支类别 type, refunds, 归属月份 across months, 备用金, 押金, 借款, 股东, 购置资产 with and without an asset number, 内部转账,
+a 个人卡 account, bills (direct, group, group with no kWh that month, public, before 开账), assets (pre-open, new with and without supplier,
+无形, 长期待摊, 待摊, disposal), 其他售电, 期初 (accounts, parties, 期初余额), and (unless clean) some rows typed wrong."""
+import datetime as dt
+
+D = dt.date
+OPEN = D(2025, 10, 1)
+START = (2025, 10)
+
+ACCOUNTS = [('工商银行', '公户', 50000), ('赣州银行', '公户', None), ('现金', '现金', 800), ('老板卡', '个人卡', None)]
+SETTINGS = {'open': OPEN, 'name': '示范充电（假资料）', 'alloc': '不分摊'}
+
+# 往来单位: (名称, 类型, 账期, 期初应收, 期初应付, 期初其他往来, 期初借款, 持股)
+PARTIES = [
+    ('平台待结算款', '平台结算', None, 3000, None, None, None, None),
+    ('国网江西', '电费单位', None, None, 1200, None, None, None),
+    ('物业甲', '房东', None, None, None, None, None, None),
+    ('酒店乙', '电费单位', 60, None, None, None, None, None),
+    ('房东A', '房东', None, None, 500, None, None, None),
+    ('房东B', '房东', None, None, None, None, None, None),
+    ('房东C', '房东', None, None, None, None, None, None),
+    ('房东D', '房东', None, None, None, None, None, None),
+    ('李老板', '股东', None, None, None, None, 20000, 0.6),
+    ('王股东', '股东', None, None, None, None, None, 0.4),
+    ('员工小张', '员工', None, None, None, 300, None, None),
+    ('设备厂', '设备商', 90, None, None, None, None, None),
+    ('施工队', '施工方', None, None, None, None, None, None),
+    ('软件公司', '其他供应商', None, None, None, None, None, None),
+    ('车队丙', '其他客户', None, 800, None, None, None, None),
+    ('押金单位', '其他', None, None, None, None, None, None),
+]
+
+# 站点信息: (序号, 名称, 竣工, 合作方式, 年租金, 分成比例, 租期, 房东, 起租(空=竣工), 分成按, 电费付给, 合并账单名, 停用, 桩数, 总功率)
+STATIONS = [
+    (1, '东站', D(2025, 6, 10), '租金', 6000, None, '2年', '房东A', None, None, None, None, None, 2, 120),
+    (2, '西站', D(2025, 11, 20), '租金', 4800, None, 1, '房东B', D(2025, 12, 5), None, None, None, None, 1, 60),
+    (3, '南站', D(2025, 10, 8), '分成', None, '30%', '10年', '物业甲', None, None, '物业甲', '南北合并账单', None, 3, 21),
+    (4, '北站', D(2026, 1, 15), '分成', None, 0.25, '10年', '物业甲', None, '充电总收入', '物业甲', '南北合并账单', None, 2, 14),
+    (5, '酒店站', D(2025, 9, 1), '分成', None, 0.35, '10年', '房东C', None, None, '酒店乙', None, None, 10, 70),
+    (6, '中站', D(2025, 10, 20), '租金', 3600, None, '5年', '房东D', None, None, None, None, D(2026, 2, 10), 2, 160),
+    (7, '空站', None, '租金', 3000, None, '10年', '房东D', None, None, None, None, None, None, None),
+    (8, '未建站', None, None, None, None, None, None, None, None, None, None, None, None, None),
+]
+BAD_STATION = (9, '坏站', D(2025, 12, 1), '方式错', 1000, None, '3年', '房东A', None, None, None, None, None, None, None)   # 红字的站点
+
+# 订单本站点对照: 序号 → (名称, 别名1)
+ORDER_MAP = {1: ('东站', '东站旧名'), 2: ('西站', None), 3: ('南站', None), 4: ('北站', None), 5: ('酒店站', '酒店快充'), 6: ('中站', None),
+             9: ('坏站', None), 10: ('只在订单本站', None)}
+
+# 每个月的经营列表（行：(桩名, 桩号, 站点名, 订单, 次数, 时长, 电量, 总费用, 充电费, 服务费, 状态)）
+HDR = ['充电桩名称', '充电桩编号', '站点名称', '订单数量', '充电次数', '充电时长', '用电量', '总费用', '充电费用', '服务费', '运行状态']
+
+
+def _r(st, pile, n, kwh, fe, fs, disc=0.0, stat='在线'):
+    return ['60KW快充', pile, st, n, n, '1.5', kwh, round(fe + fs - disc, 2), fe, fs, stat]
+
+
+ORDERS = {
+    (2025, 10): ('A2', HDR, [_r('东站', '101', 30, 800.5, 600.0, 200.0), _r('东站旧名', '102', 10, 300.0, 210.0, 80.0, 5.0),
+                             _r('南站', '301', 12, 150.0, 120.0, 30.0), _r('酒店站', '501', 40, 900.0, 700.0, 250.0, 20.0),
+                             _r('中站', '601', 5, 120.0, 90.0, 30.0), _r('不认得的站', '999', 3, 50.0, 40.0, 10.0),
+                             _r('坏站', '901', 2, 20.0, 16.0, 4.0), ['合计', None, '合计', 102, 102, None, 2340.5, 0, 0, 0, None]]),
+    (2025, 11): ('A1', HDR, [_r('东站', '101', 28, 700.0, 520.0, 180.0, 0.0, '离线'), _r('西站', '201', 6, 100.0, 80.0, 20.0),
+                             _r('南站', '301', 15, 200.0, 160.0, 40.0), _r('酒店快充', '502', 20, 600.0, 450.0, 150.0, 200.0),
+                             _r('只在订单本站', '1001', 4, 60.0, 50.0, 10.0)]),
+    (2025, 12): ('A2', ['站点名称', '充电桩编号', '用电量', '总费用', '充电费用', '订单数量'],
+                 [['东站', '101', 650.0, 520.0, 520.0, 25], ['西站', '201', 220.0, 180.0, 180.0, 9], ['南站', '301', 0.0, 0.0, 0.0, 0],
+                  ['酒店站', '501', 500.0, 410.0, 410.0, 18], ['中站', '601', 90.0, 70.0, 70.0, 4]]),
+    (2026, 1): ('A2', ['站点名称', '充电桩编号', '用电量', '总费用', '充电费用', '服务费'],
+                [['东站', '101', 10.0, 9.0, 7.0, 2.0], ['东站', '101', 12.5, 11.0, 8.0, 3.0], ['西站', '201', 30.0, 25.0, 20.0, 5.0],
+                 ['南站', '301', 40.0, 33.0, 26.0, 7.0], ['北站', '401', 50.0, 41.0, 31.0, 10.0], ['酒店站', '501', 70.0, 60.0, 45.0, 15.0],
+                 ['中站', '601', 8.0, 6.5, 5.0, 1.5]]),
+    (2026, 2): ('A2', HDR, [_r('东站', '101', 22, 520.0, 400.0, 130.0, 10.0), _r('西站', '201', 12, 260.0, 200.0, 70.0),
+                            _r('北站', '401', 9, 180.0, 140.0, 45.0), _r('酒店站', '501', 25, 650.0, 480.0, 170.0),
+                            _r('中站', '601', 3, 40.0, 30.0, 10.0)]),
+    (2026, 3): ('A2', HDR, [_r('东站', '101', 35, 900.0, 700.0, 230.0), _r('西站', '201', 14, 300.0, 230.0, 80.0, 3.0),
+                            _r('南站', '301', 11, 160.0, 125.0, 40.0), _r('北站', '401', 13, 210.0, 165.0, 50.0),
+                            _r('酒店站', '501', 30, 700.0, 520.0, 190.0)]),
+}
+
+# 其他售电: (站点, 月份, 电量, 电费, 服务费, 合计(空=两项加起来), 欠款方)
+SD_ROWS = [('东站', D(2026, 1, 5), 100.0, 80.0, 20.0, None, None), ('西站', D(2026, 2, 1), 50.0, 40.0, 12.0, 50.0, '车队丙')]
+
+# 电费账单: (站点, 账期开始, 账期结束, 户号, 电量, 工商业电费, 功率因数, 合计(空=加起来), 用电月份(空=账期开始), 付给)
+BILLS = [
+    ('东站', D(2025, 10, 1), D(2025, 10, 31), '111', 1300.0, 800.0, -5.0, None, None, None),
+    ('东站', D(2025, 11, 1), D(2025, 11, 30), '111', 1150.0, 700.0, -4.0, None, None, None),
+    ('南北合并账单', D(2025, 11, 1), D(2025, 11, 30), None, 260.0, None, None, 190.0, None, None),
+    ('南北合并账单', D(2025, 12, 1), D(2025, 12, 31), None, 30.0, None, None, 25.0, None, None),    # 那个月南站、北站都没电量：平分
+    ('南北合并账单', D(2026, 1, 1), D(2026, 1, 31), None, 120.0, None, None, 95.5, None, None),
+    ('酒店站', None, None, None, 2500.0, None, None, 2100.0, D(2026, 2, 1), None),                   # 没有账期，手填用电月份
+    ('西站', D(2026, 2, 1), D(2026, 3, 5), '222', 400.0, 300.0, 2.0, None, None, None),           # 跨月
+    (None, D(2026, 3, 1), D(2026, 3, 31), '999', 60.0, 45.0, 0.0, None, None, None),               # 公共（办公室）
+    ('中站', D(2025, 9, 1), D(2025, 9, 30), '666', 100.0, 70.0, 0.0, None, None, None),            # 开账以前（不算）
+]
+
+# 资产: (编码, 名称, 类别, 站点, 供应商, 原值, 入账, 开始月份, 月数, 计入, 开账前已提, 处置日期, 处置价款)
+ASSETS = [
+    ('Z1', '东站设备', '充电设备', '东站', None, 24000, D(2025, 6, 10), None, None, None, None, None, None),        # 开账以前
+    ('Z2', '西站设备', '充电设备', '西站', '设备厂', 12000, D(2025, 11, 20), None, 24, None, None, None, None),
+    ('Z3', '酒店站设备', '充电设备', '酒店站', None, 30000, D(2025, 9, 1), None, None, None, 1000, None, None),
+    ('Z4', '中站设备', '充电设备', '中站', None, 9000, D(2025, 10, 20), None, 12, None, None, D(2026, 2, 15), 6000),
+    ('R1', '平台软件', '无形资产（软件）', None, '软件公司', 18000, D(2025, 10, 15), None, 36, '营业成本', None, None, None),
+    ('L1', '南站棚子', '长期待摊费用', '南站', '施工队', 6000, D(2025, 12, 1), None, 24, None, None, None, None),
+    ('P1', '服务器一年', '待摊费用', None, None, 2400, D(2026, 1, 10), None, None, None, None, None, None),
+    ('Z5', '办公电脑', '电子设备', None, None, 3600, D(2026, 2, 1), None, None, '销售费用', None, None, None),
+]
+
+# 期初余额
+QC_ROWS = [('实收资本', 30000), ('应交税费', 350)]
+
+# 资金台帐: (日期, 账户, 摘要, 收入, 支出, 往来单位, 收支类别(None=默认), 站点(None=默认, ''=空), 归属月份, 对方账户, 资产编号)
+CASH = [
+    (D(2025, 10, 3), '工商银行', '平台结算', 2500, None, '平台待结算款', None, None, None, None, None),
+    (D(2025, 10, 8), '工商银行', '交电费', None, 1200, '国网江西', None, None, None, None, None),
+    (D(2025, 10, 10), '工商银行', '东站租金一年', None, 6000, '房东A', None, None, None, None, None),
+    (D(2025, 10, 12), '工商银行', '工资 9 月', None, 5000, None, '工资', None, D(2025, 9, 1), None, None),   # 归属开账以前（红）
+    (D(2025, 10, 12), '工商银行', '10月工资', None, 5200, None, '工资', None, None, None, None),
+    (D(2025, 10, 15), '工商银行', '李老板借款', 30000, None, '李老板', '股东借款', None, None, None, None),
+    (D(2025, 10, 20), '工商银行', '软件款', None, 6000, '软件公司', None, None, None, None, None),
+    (D(2025, 10, 25), '工商银行', '取现', None, 1000, None, None, None, None, '现金', None),
+    (D(2025, 10, 26), '现金', '东站维修', None, 300, None, '站点运维费', '东站', None, None, None),
+    (D(2025, 10, 28), '现金', '备用金', None, 200, '员工小张', '备用金', None, None, None, None),
+    (D(2025, 11, 2), '工商银行', '中站设备', None, 9000, None, None, None, None, None, 'Z4'),
+    (D(2025, 11, 5), '工商银行', '平台结算', 1800, None, '平台待结算款', None, None, None, None, None),
+    (D(2025, 11, 10), '工商银行', '王股东投资', 20000, None, '王股东', '股东投资款', None, None, None, None),
+    (D(2025, 11, 12), '工商银行', '付设备厂', None, 8000, '设备厂', None, None, None, None, None),
+    (D(2025, 11, 20), '工商银行', '利息', 3.5, None, None, '利息收入', None, None, None, None),
+    (D(2025, 11, 21), '工商银行', '手续费', None, 4.5, None, '银行手续费', None, None, None, None),
+    (D(2025, 11, 25), '工商银行', '场地出租', 600, None, None, '其他业务收入', '中站', None, None, None),
+    (D(2025, 12, 1), '工商银行', '押金', None, 2000, '押金单位', '押金', None, None, None, None),
+    (D(2025, 12, 3), '工商银行', '西站租金', None, 2400, '房东B', None, None, None, None, None),
+    (D(2025, 12, 10), '工商银行', '物业分成', None, 150, '物业甲', '付场地分成', '南站', None, None, None),
+    (D(2025, 12, 12), '工商银行', '物业电费', None, 200, '物业甲', '付电费', '', None, None, None),
+    (D(2025, 12, 15), '工商银行', '线材（分不到站点）', None, 1500, None, '购置资产', None, None, None, None),
+    (D(2025, 12, 20), '工商银行', '11月工资（12月发）', None, 5300, None, '工资', None, D(2025, 11, 1), None, None),
+    (D(2025, 12, 28), '工商银行', '服务器费 1 月', None, 900, None, '平台软件服务费', None, D(2026, 1, 1), None, None),  # 预付（跨月）
+    (D(2026, 1, 5), '工商银行', '调拨', None, 10000, None, None, None, None, '赣州银行', None),
+    (D(2026, 1, 8), '赣州银行', '付施工队', None, 3000, '施工队', None, None, None, None, None),
+    (D(2026, 1, 10), '赣州银行', '服务器', None, 2400, None, None, None, None, None, 'P1'),
+    (D(2026, 1, 12), '工商银行', '王股东取款', None, 2000, '王股东', '股东取款、分红', None, None, None, None),
+    (D(2026, 1, 18), '工商银行', '平台结算', 1500, None, '平台待结算款', None, None, None, None, None),
+    (D(2026, 1, 20), '工商银行', '车队预付', 400, None, '车队丙', None, None, None, None, None),
+    (D(2026, 1, 25), '工商银行', '补贴', 1000, None, None, '补贴收入', '西站', None, None, None),
+    (D(2026, 2, 3), '工商银行', '1月水电（2月付）', None, 260, None, '办公费', None, D(2026, 1, 1), None, None),
+    (D(2026, 2, 5), '老板卡', '老板卡付广告', None, 500, None, '广告宣传费', None, None, None, None),
+    (D(2026, 2, 8), '工商银行', '交税', None, 350, None, '税费', None, None, None, None),
+    (D(2026, 2, 16), '工商银行', '中站设备卖了', 6000, None, None, None, None, None, None, 'Z4'),
+    (D(2026, 2, 20), '工商银行', '还李老板', None, 10000, '李老板', '股东借款', None, None, None, None),
+    (D(2026, 2, 22), '现金', '小张还备用金', 100, None, '员工小张', '备用金', None, None, None, None),
+    (D(2026, 2, 25), '工商银行', '维修退款', 80, None, None, '站点运维费', '东站', None, None, None),
+    (D(2026, 3, 1), '赣州银行', '酒店电费', None, 1500, '酒店乙', None, None, None, None, None),
+    (D(2026, 3, 5), '工商银行', '罚款', None, 100, None, '营业外支出', None, None, None, None),
+    (D(2026, 3, 8), '工商银行', '2月工资', None, 5400, None, '工资', None, D(2026, 2, 1), None, None),
+    (D(2026, 3, 10), '工商银行', '3月社保（4月付）', None, None, None, None, None, None, None, None),   # 空行
+    (D(2026, 3, 15), '工商银行', '平台结算', 1200, None, '平台待结算款', None, None, None, None, None),
+    (D(2026, 3, 20), '现金', '招待', None, 150, None, '业务招待费', '北站', None, None, None),
+]
+CASH = [c for c in CASH if c[3] or c[4]]
+BAD_CASH = [
+    (D(2025, 11, 30), '工商银行', '没选类别', None, 50, None, None, None, None, None, None),                 # 待查（付出去）
+    (D(2025, 12, 31), '工商银行', '单位不对', 70, None, '没有这个单位', '收其他客户款', None, None, None, None),  # 待查（收进来）
+    (D(2026, 1, 31), '工商银行', '站点不对', None, 30, None, '办公费', '没有的站', None, None, None),
+    (D(2025, 9, 30), '工商银行', '开账以前', 999, None, None, '其他收入', None, None, None, None),            # 不算
+]
