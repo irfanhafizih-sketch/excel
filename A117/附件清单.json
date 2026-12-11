@@ -1,0 +1,25 @@
+{
+  "projectCode": "A117",
+  "date": "2026-12-11",
+  "fileCount": 3,
+  "files": [
+    {
+      "filename": "整理的原始资料汇总.xlsx",
+      "path": "原版/2026-12-11/整理的原始资料汇总.xlsx",
+      "bytes": 95644,
+      "sha256": "4286bf8eda7da099b353398d89138603d5744ddd13baaca591b5f54b3bf4d8a3"
+    },
+    {
+      "filename": "资金台帐报表.xlsx",
+      "path": "原版/2026-12-11/资金台帐报表.xlsx",
+      "bytes": 1239733,
+      "sha256": "e6594bf43a2e5406f11429cdf043e20479c95b1e44cbf105c8d7f2ced32fd9e2"
+    },
+    {
+      "filename": "001武汉26年3月往来明细--这些帐户已经不再使用了，供参考.xlsx",
+      "path": "原版/2026-12-11/001武汉26年3月往来明细--这些帐户已经不再使用了，供参考.xlsx",
+      "bytes": 308654,
+      "sha256": "909076d0590a784f57d50db18ef9c025c6adf405ace87f7465b2d8a5e1d244ee"
+    }
+  ]
+}
