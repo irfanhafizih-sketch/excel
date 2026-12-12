@@ -97,7 +97,7 @@ def build_home(ws, vis):
         plain(ws, 4, 'E', '公司')
         dv_list(ws, '=lb_co_name', 'F4')
     auto(ws, 4, 'G', '=期间&IF(ISNUMBER($B$4),"","（最后一笔记录的月份）")')
-    widths(ws, {'A': 26, 'B': 16, 'C': 16, 'D': 14, 'E': 22, 'F': 16, 'G': 16, 'H': 30})
+    widths(ws, {'A': 30, 'B': 16, 'C': 16, 'D': 14, 'E': 22, 'F': 16, 'G': 16, 'H': 30})
     rows = {}
     x = 6
     section(ws, x, '① 经营（利润表）', 'A')

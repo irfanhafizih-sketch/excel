@@ -196,7 +196,7 @@ def build_sz(ws):
     sus = lambda per: f'SUMIFS(zjm_v,zjm_ci,"<=0",{per}{cond})+SUMIFS(zjm_v,zjm_ct,{T_NZ},zjm_pe,0,{per}{cond})'
     auto(ws, x, 'C', '=' + sus('zjm_mi,本月序'), MONEY)
     auto(ws, x, 'D', '=' + sus('zjm_mi,">="&年起序,zjm_mi,"<="&末序'), MONEY)
-    plain(ws, x, 'E', '资金台帐里收支类别没选、不对，或者内部转账没填对方账户，改好就没了')
+    plain(ws, x, 'E', '收支类别没选对、转账没填对方账户的钱')
     x += 1
     if MULTI:
         rows['xfer'] = x
@@ -205,7 +205,7 @@ def build_sz(ws):
                           f'-SUMIFS(zjm_v,zjm_ct,{T_NZ},zjm_pe,">0",{per},zjm_c2,公司条件)')
         auto(ws, x, 'C', '=' + xf('zjm_mi,本月序'), MONEY)
         auto(ws, x, 'D', '=' + xf('zjm_mi,">="&年起序,zjm_mi,"<="&末序'), MONEY)
-        plain(ws, x, 'E', '自己的账户之间转账：选了一家公司时，转给别家公司的算转出')
+        plain(ws, x, 'E', '选一家公司时，转给别家公司的算转出')
         x += 1
     ws.merge_cells(f'A{rows["fin_h"]}:A{x - 1}')
     _vc(ws, f'A{rows["fin_h"]}')
@@ -221,7 +221,7 @@ def build_sz(ws):
     total(ws, x, 'B', '月末资金（所有账户）')
     total(ws, x, 'C', f'=SUMIFS(zhd_balE{acc_f})', MONEY)
     total(ws, x, 'D', f'=SUMIFS(zhd_balE{acc_f})', MONEY)
-    plain(ws, x, 'E', '＝月初＋收入－支出＋借款和老板的钱＋没分类的（下面有核对）')
+    plain(ws, x, 'E', '＝月初＋收入－支出＋借款老板＋没分类的')
     x += 1
     rows['bal_chk'] = x
     plain(ws, x, 'B', '核对（0 才对）')
@@ -294,7 +294,7 @@ def build_sz(ws):
                         f'-C{rows["draw"]}{"+C" + str(rows["xfer"]) if MULTI else ""}-C{rows["bal_e"]},2)'), MONEY)
     auto(ws, chk, 'D', (f'=ROUND(D{rows["bal_b"]}+D{rows["inc_tot"]}-D{rows["exp_tot"]}+D{rows["borrow"]}-D{rows["repay"]}+D{rows["inv"]}'
                         f'-D{rows["draw"]}{"+D" + str(rows["xfer"]) if MULTI else ""}-D{rows["bal_e"]},2)'), MONEY)
-    plain(ws, chk, 'E', '月初＋收入－支出＋借款＋老板＝月末（自己账户之间转账不算）')
+    plain(ws, chk, 'E', '月初＋收入－支出＋借款＋老板＝月末')
     cf_bad(ws, f'C{chk}:D{chk}', f'ABS(C{chk})>0.005')
     ROWS['sz'] = rows
     landscape(ws, portrait=True)
@@ -456,7 +456,7 @@ def build_zcb(ws):
     for c_ in 'EF':
         total(ws, xt, c_, f'={c_}{a["liab"]}+{c_}{a["eq"]}', MONEY)
     rows['chk'] = xt + 1
-    plain(ws, xt + 1, 'A', '核对（资产－负债－所有者权益，0 才对）')
+    plain(ws, xt + 1, 'A', '核对（0 才对）')
     for c_, c2 in (('B', 'E'), ('C', 'F')):
         auto(ws, xt + 1, c_, f'=ROUND({c_}{xt}-{c2}{xt},2)', MONEY)
     cf_bad(ws, f'B{xt + 1}:C{xt + 1}', f'ABS(B{xt + 1})>0.005')

@@ -110,8 +110,8 @@ def build_cg(ws):
     inputs = ['date', 'unit', 'no', 'item', 'note'] + (['gw', 'kw'] if WEIGH else ['qty']) + (['co'] if MULTI else []) \
         + (['proj'] if HAS_PROJ else [])
     list_sheet(t, ws, f'{IND_NAME} · {CG}（进货一个商品一行；退货填负数）', guide.CG_NOTE(),
-               dict(date=12, co=11, unit=16, no=12, item=16, iname=16, ispec=12, iunit=6, gw=10, kw=10, qty=10, price=10, amt=13, loc=8, proj=14,
-                    inv=7, note=14, tip=30), inputs, 'C4', TAB_BLUE, note_h=64, fmts=dict(date=DATE, qty=QTY, gw=QTY, kw=QTY, no=TEXT))
+               dict(date=12, co=11, unit=16, no=12, item=19, iname=16, ispec=12, iunit=6, gw=10, kw=10, qty=13 if WEIGH else 10, price=10, amt=13, loc=8,
+                    proj=14, inv=10, note=14, tip=30), inputs, 'C4', TAB_BLUE, note_h=64, fmts=dict(date=DATE, qty=QTY, gw=QTY, kw=QTY, no=TEXT))
     for r in range(t.r0, t.r1 + 1):
         g = lambda k: f'{C[k]}{r}'
         f = {}
@@ -177,7 +177,7 @@ def build_xs(ws):
     C = t.c
     inputs = ['date', 'unit', 'no', 'item', 'qty', 'sales', 'note'] + (['co'] if MULTI else [])
     list_sheet(t, ws, f'{IND_NAME} · {XS}（卖出一个商品一行；退货填负数）', guide.XS_NOTE(),
-               dict(date=12, co=11, ch=11, unit=16, no=12, item=16, iname=16, ispec=12, iunit=6, qty=9, price=10, amt=13, loc=8, inv=7,
+               dict(date=12, co=11, ch=11, unit=16, no=12, item=19, iname=16, ispec=12, iunit=6, qty=9, price=10, amt=13, loc=8, inv=10,
                     sales=8, note=14, tip=30), inputs, 'C4', TAB_BLUE, note_h=64, fmts=dict(date=DATE, qty=QTY, no=TEXT))
     for r in range(t.r0, t.r1 + 1):
         g = lambda k: f'{C[k]}{r}'
@@ -226,7 +226,7 @@ def build_kt(ws):
     t = KT_T
     C = t.c
     list_sheet(t, ws, f'{IND_NAME} · 库存调整（调拨、盘盈盘亏、报损）', guide.KT_NOTE(),
-               dict(date=12, type=9, item=16, iname=16, qty=9, lf=8, lt=8, amt=12, proj=14, memo=24, tip=30),
+               dict(date=12, type=9, item=19, iname=16, qty=9, lf=8, lt=8, amt=12, proj=14, memo=24, tip=30),
                ['date', 'type', 'item', 'qty', 'lf', 'lt', 'amt', 'memo'] + (['co'] if MULTI else []) + (['proj'] if HAS_PROJ else []), 'C4',
                TAB_BLUE, note_h=64,
                fmts=dict(date=DATE, qty=QTY, amt=MONEY))

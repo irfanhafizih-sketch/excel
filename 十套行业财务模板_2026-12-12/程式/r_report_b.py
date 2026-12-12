@@ -32,7 +32,7 @@ def build_zjh(ws):
     for i, (h, fn, fmt, sm) in enumerate(spec_):
         cols.append((CL(k0 + i), h, fn, fmt, sm))
     first, last = table(ws, r0, cols, N_ACC, 'zhd_c', 'Z')
-    widths(ws, {'A': 16, 'B': 12})
+    widths(ws, {'A': 16, 'B': 15})
     for c_, h, fn, fmt, sm in cols[1:]:
         if fmt:
             ws.column_dimensions[c_].width = 14
@@ -138,7 +138,7 @@ def build_wlg(ws):
     rows['l0'], rows['l1'] = f4, l4
     for col_, key, lab in (('A', 'ar_h', '① 应收'), ('C', 'ap_h', '② 应付'), ('E', 'o_h', '③ 其他往来'), ('G', 'l_h', '④ 借款')):
         jump(ws, jump_row, col_, lab, f"'{WLG}'!A{rows[key]}")
-    widths(ws, {'A': 20, 'B': 14, 'C': 14, 'D': 14, 'E': 14, 'F': 14, 'G': 14, 'H': 14, 'I': 13, 'J': 13, 'K': 9, 'L': 12})
+    widths(ws, {'A': 20, 'B': 14, 'C': 14, 'D': 14, 'E': 14, 'F': 14, 'G': 14, 'H': 14, 'I': 13, 'J': 13, 'K': 11, 'L': 12})
     ROWS['wlg'] = rows
     landscape(ws)
 
@@ -178,7 +178,7 @@ def build_dz(ws, r):
     plain(ws, 3, 'E', '截止日期')
     inp(ws, 3, 'F', None, DATE_FMT)
     dv_list(ws, '=dz_list', 'B3')
-    widths(ws, {'A': 12, 'B': 22, 'C': 12, 'D': 14, 'E': 30, 'F': 14, 'G': 14, 'H': 16})
+    widths(ws, {'A': 12, 'B': 22, 'C': 12, 'D': 14, 'E': 30, 'F': 18, 'G': 14, 'H': 16})
     hn = [('对账_单位', "=IFERROR(MATCH(TRIM('往来对账单'!$B$3&\"\"),wld_name,0),0)", INT),
           ('对账_起', f"=IF(ISNUMBER('往来对账单'!$D$3),INT('往来对账单'!$D$3),MAX(开账日期,年初))", DATE),
           ('对账_止', f"=IF(ISNUMBER('往来对账单'!$F$3),INT('往来对账单'!$F$3),月末)", DATE)]

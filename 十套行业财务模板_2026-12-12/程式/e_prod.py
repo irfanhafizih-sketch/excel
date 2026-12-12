@@ -12,7 +12,7 @@ def build_sc(ws):
     t = SC_T
     C = t.c
     list_sheet(t, ws, f'{IND_NAME} · 生产记录（领料、产出一行一个商品）', guide.SC_NOTE(),
-               dict(date=12, co=11, type=7, item=16, iname=18, iunit=6, qty=10, loc=8, coef=9, batch=12, memo=22, tip=30),
+               dict(date=12, co=11, type=7, item=19, iname=18, iunit=6, qty=10, loc=8, coef=9, batch=12, memo=22, tip=30),
                ['date', 'type', 'item', 'qty', 'batch', 'memo'] + (['co'] if MULTI else []), 'C4', TAB_PURPLE, note_h=64,
                fmts=dict(date=DATE, qty=QTY, batch=TEXT))
     for r in range(t.r0, t.r1 + 1):
