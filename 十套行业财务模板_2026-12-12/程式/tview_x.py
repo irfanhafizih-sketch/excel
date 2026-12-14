@@ -307,18 +307,11 @@ def loss(C, Rm):
         for i, (c_, v) in enumerate(vals):
             exp = v[key] if (c_ == 'B' or Rm.month >= i) else ''
             C.eq(sh, f'{c_}{x}', exp, f'loss {key} {c_}', tol=1e-6 if key in ('rate', 'rc') else 0.006)
-    # ② categories
+    # ② categories: the filled-in ones in order, then 没分类的商品 (商品类别 0)
     cur = Rm.cur
-    for k in range(1, N_LST + 2):
-        x = rows['cat0'] + k - 1
-        un = k == N_LST + 1
-        kk = 0 if un else k
-        name = '没分类的商品' if un else ('' if M.icat[k - 1] is None else str(M.icat[k - 1]))
-        C.eq(sh, f'A{x}', name, f'loss cat{k} A')
-        if not un and name == '':
-            for c_ in 'BCDEFGHIJ':
-                C.eq(sh, f'{c_}{x}', '', f'loss cat{k} {c_}')
-            continue
+    cats = [(k, str(M.icat[k - 1])) for k in range(1, N_LST + 1) if M.icat[k - 1] not in (None, '')] + [(0, '没分类的商品')]
+
+    def cat_vals(kk):
         ins = lambda sel: (sum(r['pa'] for r in cg if r['ikmx'] > 0 and r['gcat'] == kk and sel(r['mi']))
                            + sum(r['pv'] for r in sc if r['pkm'] > 0 and r['pcat'] == kk and sel(r['mi'])))
         lv = lambda t, sel: sum(r['lv'] for r in kt if (r['lt'] == t if t else r['lt'] > 0) and r['lcat'] == kk and sel(r['mi']))
@@ -327,8 +320,14 @@ def loss(C, Rm):
         f_ = sum(c3)
         h_ = ins(yr)
         i_ = lv(0, yr)
-        for c_, v in zip('BCDEFGHIJ', [b_] + c3 + [f_, _div(f_, b_), h_, i_, _div(i_, h_)]):
-            C.eq(sh, f'{c_}{x}', v, f'loss cat{k} {c_}', tol=1e-6 if c_ in 'GJ' else 0.006)
+        return dict(zip('BCDEFGHIJ', [b_] + c3 + [f_, _div(f_, b_), h_, i_, _div(i_, h_)]))
+    cv = [dict(cat_vals(kk), A=name) for kk, name in cats]
+    listing(C, sh, rows['cat0'], cv, [(c_, (lambda d, c_=c_: d[c_]), c_ in 'BCDEFHI') for c_ in 'ABCDEFGHIJ'],
+            N_LST + 1, 'loss cat', total_row=rows['cat_tot'])
+    t = rows['cat_tot']
+    sb, sf, sh_, si = (sum(d[c_] for d in cv) for c_ in 'BFHI')
+    C.eq(sh, f'G{t}', _div(sf, sb), 'loss cat total G', tol=1e-6)
+    C.eq(sh, f'J{t}', _div(si, sh_), 'loss cat total J', tol=1e-6)
     # ③ items with a loss this month
     it = lambda i: M.item[i - 1]
     items = [i for i in range(1, SP_T.n + 1) if any(r['ii'] == i and r['lt'] > 0 and r['mi'] == cur for r in kt)]

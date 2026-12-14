@@ -65,7 +65,8 @@ def build_sp(ws):
         + ['v0', 'buy', 'sell', 'safe', 'stop', 'note']
     w = dict(code=10, name=20, spec=14, unit=6, cat=11, kind=7, coef=8, kgu=9, ytype=10, ystd=9, v0=13, buy=10, sell=10, safe=8, stop=6,
              note=16, tip=30)
-    w.update({q: 10 for q in qcols})
+    # 期初数量（位置）: two header lines of about width/2 characters each (辅料包材仓 needs 12, short names 10)
+    w.update({q: max(10, 2 * ((len(t.head[q]) + 1) // 2)) for q in qcols})
     list_sheet(t, ws, f'{IND_NAME} · 商品（一个商品一行；期初填开账那天的库存）', guide.SP_NOTE(), w, inputs, 'C4', TAB_BLUE, note_h=78,
                hdr_h=44, fmts=dict(code=TEXT, v0=MONEY, buy=MONEY, sell=MONEY, **{q: QTY for q in qcols}, safe=QTY, ystd=RATE))
     for r in range(t.r0, t.r1 + 1):

@@ -72,36 +72,38 @@ def build(wb, sh, r):
     line('rc', '损耗占销售成本', lambda m, c_: div(cell('loss', c_), cell('cogs', c_)), lambda c_: div(cell('loss', c_), cell('cogs', c_)),
          fmt=PCT)
     x += 1
-    # ② 商品类别
+    # ② 商品类别: the categories that are filled in (in the 基础资料 order), then 没分类的商品; 合计 under the header
     rows['cat_h'] = x
     section(ws, x, '② 本月每个商品类别', 'A')
     x += 1
-    heads(ws, x, 'A', ['商品类别', '本月入库金额', '报损', '盘亏', '盘盈（负数）', '损耗合计', '损耗率', '本年入库金额', '本年损耗', '本年损耗率'])
-    ws.row_dimensions[x].height = 36
-    x += 1
-    rows['cat0'] = x
     mm = '本月序'
-    for k in range(1, N_LST + 2):
-        xx = x + k - 1
-        un = k == N_LST + 1
-        kk = 0 if un else k
-        z = (lambda body: f'={body}') if un else (lambda body: f'=IF(INDEX(lsm_icat,{k})="","",{body})')
-        if un:
-            plain(ws, xx, 'A', '没分类的商品')
-        else:
-            auto(ws, xx, 'A', f'=INDEX(lsm_icat,{k})&""')
-        auto(ws, xx, 'B', z(f'SUMIFS(cgm_pa,cgm_gcat,{kk},cgm_ikm,">0",cgm_mi,{mm})'
-                            + (f'+SUMIFS(scm_pv,scm_pcat,{kk},scm_pkm,">0",scm_mi,{mm})' if HAS_PROD else '')), MONEY)
-        for c_, t in (('C', 1), ('D', 2), ('E', 3)):
-            auto(ws, xx, c_, z(f'SUMIFS(ktm_lv,ktm_lt,{t},ktm_lcat,{kk},ktm_mi,{mm})'), MONEY)
-        auto(ws, xx, 'F', z(f'N(C{xx})+N(D{xx})+N(E{xx})'), MONEY)
-        auto(ws, xx, 'G', f'=IF(ISNUMBER(F{xx}),{div(f"N(F{xx})", f"N(B{xx})")},"")', PCT)
-        auto(ws, xx, 'H', z(f'SUMIFS(cgm_pa,cgm_gcat,{kk},cgm_ikm,">0",{yr("cgm")})'
-                            + (f'+SUMIFS(scm_pv,scm_pcat,{kk},scm_pkm,">0",{yr("scm")})' if HAS_PROD else '')), MONEY)
-        auto(ws, xx, 'I', z(f'SUMIFS(ktm_lv,ktm_lt,">0",ktm_lcat,{kk},{yr("ktm")})'), MONEY)
-        auto(ws, xx, 'J', f'=IF(ISNUMBER(I{xx}),{div(f"N(I{xx})", f"N(H{xx})")},"")', PCT)
-    rows['cat1'] = x + N_LST
-    x = rows['cat1'] + 2
+    nk = N_LST + 1                               # index N_LST+1 = 没分类的商品 (商品类别 0)
+    for k in range(1, nk + 1):
+        y = x + 1 + k
+        helper(ws, y, 'U', '=1' if k == nk else f'=IF(INDEX(lsm_icat,{k})="",0,1)', INT)
+        helper(ws, y, 'V', f'=U{y}' if k == 1 else f'=V{y - 1}+U{y}', INT)
+    nm('loss_cc', f"'{LOSS}'!$V${x + 2}:$V${x + 1 + nk}")
+    kk = lambda i: f'IF({i}={nk},0,{i})'
+    ins = lambda i, per: (f'SUMIFS(cgm_pa,cgm_gcat,{kk(i)},cgm_ikm,">0",{per("cgm")})'
+                          + (f'+SUMIFS(scm_pv,scm_pcat,{kk(i)},scm_pkm,">0",{per("scm")})' if HAS_PROD else ''))
+    lvs = lambda i, t, per: f'SUMIFS(ktm_lv,ktm_lt,{t},ktm_lcat,{kk(i)},{per("ktm")})'
+    mon = lambda p_: f'{p_}_mi,{mm}'
+    cols = [('A', '商品类别', lambda i, xx: f'IF({i}={nk},"没分类的商品",INDEX(lsm_icat,{i})&"")', None),
+            ('B', '本月入库金额', lambda i, xx: ins(i, mon), MONEY),
+            ('C', '报损', lambda i, xx: lvs(i, 1, mon), MONEY),
+            ('D', '盘亏', lambda i, xx: lvs(i, 2, mon), MONEY),
+            ('E', '盘盈（负数）', lambda i, xx: lvs(i, 3, mon), MONEY),
+            ('F', '损耗合计', lambda i, xx: f'N(C{xx})+N(D{xx})+N(E{xx})', MONEY),
+            ('G', '损耗率', lambda i, xx: div(f'N(F{xx})', f'N(B{xx})'), PCT),
+            ('H', '本年入库金额', lambda i, xx: ins(i, yr), MONEY),
+            ('I', '本年损耗', lambda i, xx: lvs(i, '">0"', yr), MONEY),
+            ('J', '本年损耗率', lambda i, xx: div(f'N(I{xx})', f'N(H{xx})'), PCT)]
+    sm = lambda c_: (lambda f1, l1, t: f'SUM({c_}{f1}:{c_}{l1})')
+    tot, f2, l2 = _rows_table(ws, x, cols, nk, 'loss_cc', 'W',
+                              {**{c_: sm(c_) for c_ in 'BCDEFHI'},
+                               'G': lambda f1, l1, t: div(f'N(F{t})', f'N(B{t})'), 'J': lambda f1, l1, t: div(f'N(I{t})', f'N(H{t})')})
+    rows.update(cat_tot=tot, cat0=f2, cat1=l2)
+    x = l2 + 2
     # ③ 本月有损耗的商品
     rows['it_h'] = x
     section(ws, x, '③ 本月有损耗的商品', 'A')
@@ -121,7 +123,7 @@ def build(wb, sh, r):
             ('G', '损耗率（数量）', lambda i, xx: div(f'N(D{xx})', f'N(F{xx})'), PCT)]
     tot, f3, l3 = _rows_table(ws, x, cols, n, 'loss_ic', 'T', {'E': lambda f1, l1, t: f'SUM(E{f1}:E{l1})'})
     rows.update(it_tot=tot, it0=f3, it1=l3)
-    for c_ in ('R', 'S', 'T'):
+    for c_ in ('R', 'S', 'T', 'U', 'V', 'W'):
         ws.column_dimensions[c_].hidden = True
     ws.column_dimensions['O'].width = 2
     ROWS['loss'] = rows
