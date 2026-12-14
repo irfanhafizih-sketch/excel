@@ -38,7 +38,7 @@ def make(S):
     locs = S['locs']
     it = {x[0]: x for x in S['items']}
     st = {(x[0], loc): q for x in S['items'] for loc, q in zip(locs, x[7])}
-    home = lambda code: S['home'][it[code][5]]
+    home = lambda code: S.get('home_item', {}).get(code) or S['home'][it[code][5]]
     bal = {a[0]: a[3] for a in S['accounts']}
     xs, cg, kt, zj, fy, tz, fp, sc = [], [], [], [], [], [], [], []
     month_buy = {}                                   # supplier -> purchases this month
@@ -123,6 +123,8 @@ def make(S):
             st[(m, home(m))] -= q
             month_issue[m] = month_issue.get(m, 0) + q
         for code, ratio in p['out']:
+            if isinstance(ratio, tuple):             # a yield that changes from batch to batch
+                ratio = rnd.uniform(*ratio)
             q = rq(base * ratio, code)
             if q <= 0:
                 continue
@@ -215,6 +217,11 @@ def make(S):
                 if q > 0:
                     kt.append(dict(date=day, type='盘亏', item=code, qty=q, lf=loc, memo='月底盘点'))
                     st[(code, loc)] -= q
+            for code, loc, ratio, memo in S.get('scrap', []):     # 报损 (expired, broken)
+                q = rq(st[(code, loc)] * ratio, code)
+                if q > 0:
+                    kt.append(dict(date=day, type='报损', item=code, qty=q, lf=loc, memo=memo))
+                    st[(code, loc)] -= q
             for cat, unit, spec, pday, acc, memo in S.get('bills', []):
                 a = _amt(rnd, spec, m)
                 if a:
@@ -290,6 +297,7 @@ def book(S, CFG):
                    v0=round(sum(x[7]) * x[8], 2) or None, buy=x[8], sell=x[9] or None, safe=x[10] or None)
         for i, q in enumerate(x[7], 1):
             row[f'q0_{i}'] = q or None
+        row.update(S.get('item_extra', {}).get(x[0], {}))
         items.append(row)
     return dict(
         settings=dict(S['settings']),

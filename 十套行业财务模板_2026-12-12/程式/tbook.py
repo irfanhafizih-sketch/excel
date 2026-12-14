@@ -15,6 +15,8 @@ def fill_book(wb, b):
     put_rows(wb, DW_T, b['units'])
     if HAS_INV:
         put_rows(wb, SP_T, b['items'])
+    if QUOTE:
+        put_rows(wb, BJ_T, b['rows'].get('bj', []))
     if HAS_PROJ:
         put_rows(wb, PJ_T, b.get('projects', []))
     tables = {'zj': ZJ_T, 'fy': FY_T, 'tz': TZ_T, 'fp': FP_T, 'qc': QC_T}

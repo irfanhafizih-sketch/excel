@@ -20,7 +20,11 @@ def visible_sheets():
         out.append(STB)
     if HAS_FA:
         out.append(ZJB)
-    out += list(CFG.get('report_extra_sheets', []))
+    for x in CFG.get('report_extra_sheets', []):     # a name, or (name, after which sheet)
+        if isinstance(x, tuple):
+            out.insert(out.index(x[1]) + 1, x[0])
+        else:
+            out.append(x)
     out.append(SM)
     return out
 
@@ -183,6 +187,8 @@ def build_home(ws, vis):
         errs.append((ZC, ZCM))
     if HAS_PROD:
         errs.insert(errs.index((KT, KTM)) + 1, (SC, SCM))
+    if QUOTE:
+        errs.insert(errs.index((SP, SPM)) + 1, (BJ, BJM))
     if HAS_PROJ:
         errs.insert(1 + (1 if HAS_INV else 0), (PJ, PJM))
     if HAS_SVC:

@@ -274,7 +274,10 @@ class Model:
             if HAS_STORE:
                 chain.append((not sp_ok, '仓储单价、装卸单价要填数字'))
             chain.append((name != '' and T(u.get('type')) == '', '注意：类型没选（按「其他」算：正数其他应收、负数其他应付）'))
-            self.unit.append(dict(name=name, tc=tc, ok=ok, first=first,
+            disc = rate_of_(u.get('disc')) if DISC else ''
+            if DISC:
+                chain.append((T(u.get('disc')) != '' and not num(disc), '注意：下浮率填百分数，例如 8%（不算）'))
+            self.unit.append(dict(name=name, tc=tc, ok=ok, first=first, discu=disc if num(disc) else 0,
                                   termu=max(0, INT(u['term'])) if num(u.get('term')) else self.term,
                                   invu=1 if inv == '是' else 0, h0=N(u.get('ar0')) - N(u.get('ap0')), o0=N(u.get('or0')) - N(u.get('op0')),
                                   ni0=N(u.get('ni0')), nr0=N(u.get('nr0')), chi=chi, tip=first_msg(chain),
@@ -331,11 +334,38 @@ class Model:
             chain += [(q0 != 0 and v0 == 0, '注意：有期初数量没有期初金额（成本先按 0 算）'),
                      (q0 == 0 and v0 != 0, '注意：有期初金额没有期初数量'),
                      (T(x.get('name')) != '' and T(x.get('stop')) != '', '注意：停用了（还可以用，只是提醒）')]
+            yv = {}
+            if YIELD:
+                u_ = T(x.get('unit')).lower()
+                kgd = '' if u_ == '' else {'公斤': 1, '千克': 1, 'kg': 1, '斤': 0.5, '克': 0.001, 'g': 0.001, '吨': 1000}.get(u_, '')
+                kgu = x['kgu'] if given(x, 'kgu') else kgd
+                kgv = kgu if num(kgu) and kgu > 0 else 0
+                c_ = T(x.get('cat'))
+                if T(x.get('name')) == '':
+                    ytd = ''
+                elif kc == 3:
+                    ytd = '不算' if c_ in YIELD.get('skip', []) else '产出'
+                elif kc == 1:
+                    ytd = '主料' if c_ in YIELD.get('main', []) else ('用油' if c_ in YIELD.get('oil', []) else '不算')
+                else:
+                    ytd = '不算'
+                ytype = x['ytype'] if given(x, 'ytype') else ytd
+                ytc = 4 if T(ytype) == '' else code_of_(ytype, YT_TYPES)
+                ystd = x.get('ystd')
+                stdv = ystd if num(ystd) and 0 < ystd <= 3 else 0
+                chain += [(ytc < 0, '注意：出成率口径只选 ' + '、'.join(YT_TYPES) + '（不算出成率）'),
+                          (T(kgu) != '' and kgv == 0, '注意：每单位公斤填正数（出成率不算这个商品）'),
+                          (T(x.get('name')) != '' and ytc in (1, 2, 3) and kgv == 0,
+                           '注意：没填每单位公斤，出成率不算这个商品（单位是袋、箱的，填一袋、一箱几公斤）'),
+                          (T(ystd) != '' and stdv == 0, '注意：标准出成率填百分数，例如 88%（不算）'),
+                          (ytc == 3 and kc != 3, '注意：口径「产出」只给产品用（不算）'),
+                          (ytc in (1, 2) and kc not in (1, 2), '注意：口径「主料」「用油」只给原料、包材用（不算）')]
+                yv = dict(kgu=kgu, kgv=kgv, ytype=ytype, ytc=ytc, stdv=stdv)
             self.item.append(dict(ok=ok, ck=ck[i], nk=nk[i], q0=q0, v0=v0, cls=1 if kc in (1, 2) else 2, kc=kc, cfu=cfu,
                                   buy=x.get('buy'), sell=x.get('sell'),
                                   safe=N(x.get('safe')), q0s=[N(q) for q in qs], name=T(x.get('name')), code=T(x.get('code')),
                                   spec=T(x.get('spec')), unit=T(x.get('unit')), cat=x.get('cat'), stop=T(x.get('stop')),
-                                  tip=first_msg(chain)))
+                                  tip=first_msg(chain), **yv))
         self.item_ck, self.item_nk = ck, nk
 
     def item_of(self, x):
@@ -366,6 +396,8 @@ class Model:
         self.do_tz(R.get('tz', []))
         self.do_fp(R.get('fp', []))
         self.do_qc(R.get('qc', []))
+        if QUOTE:
+            self.do_bj(R.get('bj', []))
         if HAS_INV:
             self.do_cg(R.get('cg', []))
             self.do_xs(R.get('xs', []))
@@ -737,6 +769,30 @@ class Model:
             out.append(r)
         self.rows['cg'] = out
 
+    def do_bj(self, rows):
+        out = []
+        self.bj_keys, self.bj_price = [], {}
+        for row in rows:
+            du = dval(row.get('date'))
+            ii = self.item_of(row.get('item'))
+            pr = row.get('price')
+            ok = 1 if (du is not None and ii > 0 and num(pr) and pr >= 0) else 0
+            key = ii * 100000 + serial(du) if ok else 0
+            it = self.item[ii - 1] if ii > 0 else None
+            chain = [(T(row.get('date')) != '' and du is None, DATE_BAD_),
+                     (du is None and (T(row.get('item')) != '' or T(pr) != ''), '没填起用日期'),
+                     (du is not None and ii == 0, '没填商品'),
+                     (ii < 0, '商品不在【商品】表里'),
+                     (du is not None and (not num(pr) or pr < 0), '报价要填数字'),
+                     (key > 0 and key in self.bj_keys, '注意：这个商品同一天有两个报价（只认上面那一行）')]
+            tip = first_msg(chain)
+            out.append(dict(du=du, ii=ii, key=key, pu=pr if ok else 0, ok=ok, tip=tip, err=1 if is_red(tip) else 0,
+                            iname=it['name'] if it else '', iunit=it['unit'] if it else ''))
+            if key and key not in self.bj_price:
+                self.bj_price[key] = pr
+            self.bj_keys.append(key)
+        self.rows['bj'] = out
+
     def do_xs(self, rows):
         out = []
         for row in rows:
@@ -750,6 +806,25 @@ class Model:
                 ui = self.vidx(row.get('unit'), self.unit_names, self.unit_ok)
             r['ui'] = ui
             ii = self.goods(row, r, 'sell')
+            if DISC or QUOTE:
+                qk = 0
+                if QUOTE and ii > 0:
+                    lo, hi = ii * 100000, ii * 100000 + (serial(du) if du else 0)
+                    ks = [k for k in self.bj_keys if lo <= k <= hi]
+                    qk = max(ks) if ks else 0
+                if QUOTE:
+                    r['qk'] = qk
+                if not given(row, 'price'):
+                    if ii > 0:
+                        base = self.bj_price[qk] if qk > 0 else self.item[ii - 1]['sell']
+                        dsc = self.unit[ui - 1]['discu'] if (DISC and ui > 0) else 0
+                        price = (xround(base * (1 - dsc), 2) if DISC else base) if num(base) else ''
+                    else:
+                        price = ''
+                    r['price'] = price
+                    if not given(row, 'amt'):
+                        amt = xround(row['qty'] * price, 2) if num(row.get('qty')) and num(price) else ''
+                        r.update(amt=amt, amtu=amt if num(amt) else 0)
             if given(row, 'ch'):
                 ch = row['ch']
             elif du is None:
@@ -845,6 +920,7 @@ class Model:
             coef_ok = tc != 2 or (num(coef) and coef > 0)
             ok = 1 if (1 <= mi <= N_MON and tc > 0 and ii > 0 and qty_ok and li > 0 and mat_ok and out_ok and coef_ok and bci > 0) else 0
             r = dict(du=du, mi=mi, tc=tc, ii=ii, kc=kc, qu=row['qty'] if num(row.get('qty')) else 0, li=li, cf=cf, bci=bci, ok=ok,
+                     batch=row.get('batch'),
                      loc=loc, coef=coef, iname=self.item[ii - 1]['name'] if ii > 0 else '', iunit=self.item[ii - 1]['unit'] if ii > 0 else '')
             chain = self.base_chain(row, du, ('type', 'item', 'qty'))
             chain += [(du is not None and tc <= 0, '类型只选 ' + '、'.join(SC_TYPES)),

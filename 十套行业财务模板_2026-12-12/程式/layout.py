@@ -45,6 +45,7 @@ FAR = 9999
 GD, JC, DW, ZJ, FY, TZ, FP, ZC, QC, MSG = ('填写说明', '基础资料', '往来单位', '资金台帐', '费用登记', '往来调整', '发票登记', '固定资产',
                                            '期初余额', '提示文字')
 SP, CG, XS, KT = ('商品', '采购入库', '销售出库', '库存调整')
+BJ = '报价表'
 SC = '生产记录'
 PJ = CFG.get('proj_sheet', '项目')
 SV = CFG.get('svc_sheet', '服务收入')
@@ -79,6 +80,13 @@ KT_DIR = (0, 1, -1, -1, 1, -1) + tuple(-1 for _ in KT_EXTRA)      # 1 = into sto
 WEIGH = bool(CFG.get('weigh'))                           # 采购 by weight: 毛重 − 扣重 = 数量
 HAS_SUPP = CFG.get('supplier_default') is not None
 YESNO = ('是', '否')
+# optional pieces (only the industries that ask for them; the ten 2026-12-12 sets have none of these)
+YIELD = CFG.get('yield_')                # 出成率 (food factory): dict(main=[商品类别], oil=[…], skip=[…]); 商品 gets 每单位公斤、口径、标准
+DISC = bool(CFG.get('disc'))             # 往来单位「下浮率」: 销售单价淡绿＝参考售价×(1－下浮率)
+QUOTE = bool(CFG.get('quote'))           # 报价表: 销售单价淡绿＝送货那天的报价（没有＝参考售价）×(1－下浮率)
+YT_TYPES = ('主料', '用油', '产出', '不算')
+assert not YIELD or HAS_PROD, '出成率要有生产记录'
+assert not QUOTE or 'inv' in CFG['modules'], '报价表要有商品'
 
 # ---------------------------------------------------------------- 科目 (posting accounts; debit positive)
 CASH, UNIT, OTH, LOAN, INVM, INVP, WIP, PREP, FAV, FAD, FAP, TAX, SUSP, OTA, OTL = (11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
@@ -96,11 +104,11 @@ SPECIAL = {E_FEE: '进货运费及差价', E_ADJ: '盘亏报损（盘盈为负�
 
 # ---------------------------------------------------------------- capacities
 _CAP = dict(zj=6000, fy=1000, tz=500, fp=2000, zc=100, qc=50, dw=500, sp=300, cg=4000, xs=8000, kt=1000, sc=3000, pj=500, sv=6000, acc=20,
-            cat=80, lst=30, st=8000)
+            cat=80, lst=30, st=8000, bj=2000)
 _CAP.update(CFG.get('cap', {}))
 if SMALL:
     _CAP.update(zj=560, fy=40, tz=20, fp=60, zc=10, qc=12, dw=40, sp=40, cg=220, xs=640, kt=300, sc=1500, pj=40, sv=400, acc=10, cat=60, lst=14,
-                st=400)
+                st=400, bj=80)
     _CAP.update(CFG.get('cap_small', {}))
 CAPS = _CAP
 
@@ -219,11 +227,13 @@ JC_LAST = 'S'
 # ---------------------------------------------------------------- 往来单位
 DW_T = T(DW, [('name', '名称'), ('type', '类型'), ('invname', '开票名称'), ('taxno', '税号'), ('inv', '默认开票'), ('term', '账期（天）')]
          + ([('ch', '默认收入项目')] if HAS_CH else [])
+         + ([('disc', '下浮率')] if DISC else [])
          + ([('sprice', '仓储单价（元/吨·天）'), ('mprice', '装卸单价（元/吨）')] if HAS_STORE else [])
          + [('ar0', '期初应收（他欠我们）'), ('ap0', '期初应付（我们欠他）'), ('or0', '期初其他应收'), ('op0', '期初其他应付'),
             ('ni0', '期初未开票'), ('nr0', '期初未收票'), ('contact', '联系人'), ('tel', '电话'), ('note', '备注'), ('tip', '这一行的问题')],
          [('first', '首个'), ('ok', '有效'), ('tc', '类型码'), ('termu', '账期(用)'), ('invu', '开票(用)')]
-         + ([('chi', '收入项目序')] if HAS_CH else []) + [('h0', '期初货款'), ('o0', '期初其他'), ('err', '红字')],
+         + ([('chi', '收入项目序')] if HAS_CH else []) + ([('discu', '下浮率(用)')] if DISC else [])
+         + [('h0', '期初货款'), ('o0', '期初其他'), ('err', '红字')],
          CAPS['dw'])
 
 # ---------------------------------------------------------------- 资金台帐
@@ -282,11 +292,13 @@ if HAS_INV:
     NLOC = len(LOCS)
     SP_T = T(SP, [('code', '编码'), ('name', '名称'), ('spec', '规格'), ('unit', '单位'), ('cat', '类别')]
              + ([('kind', '类型'), ('coef', '分配系数')] if HAS_PROD else [])
+             + ([('kgu', '每单位公斤'), ('ytype', '出成率口径'), ('ystd', '标准出成率')] if YIELD else [])
              + [(f'q0_{i}', f'期初数量（{l_}）') for i, l_ in enumerate(LOCS, 1)]
              + [('v0', '期初金额'), ('buy', '参考进价'), ('sell', '参考售价'), ('safe', '安全库存'), ('stop', '停用'), ('note', '备注'),
                 ('tip', '这一行的问题')],
              [('cfirst', '编码首个'), ('nfirst', '名称首个'), ('ok', '有效'), ('ck', '编码键'), ('nk', '名称键'), ('q0', '期初数量'),
-              ('v0u', '期初金额(用)'), ('cls', '大类'), ('kc', '类型码'), ('cfu', '系数(用)'), ('err', '红字')],
+              ('v0u', '期初金额(用)'), ('cls', '大类'), ('kc', '类型码'), ('cfu', '系数(用)')]
+             + ([('kgv', '公斤(用)'), ('ytc', '口径码'), ('stdv', '标准(用)')] if YIELD else []) + [('err', '红字')],
              CAPS['sp'])
     _goods = [('item', '商品（编码或名称）'), ('iname', '商品名称'), ('ispec', '规格'), ('iunit', '单位'), ('qty', '数量'), ('price', '单价'),
               ('amt', '金额')]
@@ -302,8 +314,14 @@ if HAS_INV:
     XS_T = T(XS, [('date', '日期')] + _co(None) + [('ch', '收入项目'), ('unit', '客户'), ('no', '单号')] + _goods
              + [('loc', '出库位置'), ('inv', '是否开票'), ('sales', '业务员'), ('note', '备注'), ('tip', '这一行的问题')],
              [('du', '日期(用)'), ('mi', '月序'), ('ui', '客户序'), ('chi', '收入项目序'), ('ii', '商品序'), ('qu', '数量(用)'),
-              ('amtu', '金额(用)'), ('li', '位置序'), ('invu', '开票(用)'), ('bci', '公司序'), ('ok', '有效'), ('err', '红字')],
+              ('amtu', '金额(用)'), ('li', '位置序'), ('invu', '开票(用)'), ('bci', '公司序'), ('ok', '有效')]
+             + ([('qk', '报价键')] if QUOTE else []) + [('err', '红字')],
              CAPS['xs'])
+    if QUOTE:
+        BJ_T = T(BJ, [('date', '起用日期'), ('item', '商品（编码或名称）'), ('iname', '商品名称'), ('iunit', '单位'), ('price', '报价'),
+                      ('note', '备注'), ('tip', '这一行的问题')],
+                 [('du', '日期(用)'), ('ii', '商品序'), ('key', '查价键'), ('pu', '报价(用)'), ('ok', '有效'), ('err', '红字')],
+                 CAPS['bj'])
     KT_T = T(KT, [('date', '日期')] + _co(None) + [('type', '类型'), ('item', '商品（编码或名称）'), ('iname', '商品名称'), ('qty', '数量'),
                   ('lf', '从位置'), ('lt', '到位置'), ('amt', '金额')] + [(k, '领到哪个项目') for k, _ in _PJC]
              + [('memo', '原因'), ('tip', '这一行的问题')],
@@ -342,7 +360,7 @@ if HAS_STORE:
               ('qin', '入库'), ('qout', '出库'), ('qmv', '装卸量'), ('tday', '吨天'), ('ok', '有效'), ('err', '红字')],
              CAPS['st'])
 
-ENTRY_SHEETS = [GD, JC, DW] + ([SP] if HAS_INV else []) + ([PJ] if HAS_PROJ else []) + ([ST] if HAS_STORE else []) + [ZJ] \
+ENTRY_SHEETS = [GD, JC, DW] + ([SP] if HAS_INV else []) + ([BJ] if QUOTE else []) + ([PJ] if HAS_PROJ else []) + ([ST] if HAS_STORE else []) + [ZJ] \
     + ([SV] if HAS_SVC else []) \
     + ([XS, CG, KT] if HAS_INV else []) + ([SC] if HAS_PROD else []) + [FY, TZ, FP] \
     + ([ZC] if HAS_FA else []) + [QC, MSG]

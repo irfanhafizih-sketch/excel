@@ -146,7 +146,7 @@ class RModel:
                         pavg = sv / sq if sq > 0 else N(it['buy'])
                     else:
                         pavg = prev['avg']
-                    if oq + a_iq > 0:
+                    if round(oq + a_iq, 6) > 0:
                         avg = (ov + a_iv) / (oq + a_iq)
                     elif a_iq > 0:
                         avg = a_iv / a_iq

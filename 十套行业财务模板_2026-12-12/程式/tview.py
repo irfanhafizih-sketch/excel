@@ -230,6 +230,8 @@ def entry(C, M):
     for j, (name_, t_) in enumerate(DEF_CATS):
         C.eq(JC, f'{hv}{base + j}', M.def_cat[t_], name_)
     C.eq(JC, f'A{max(SET.values()) + 1}', M.set_tip, 'set tip')
+    import tview_x
+    tview_x.entry_x(C, M)
 
 
 # ===================================================================== report: hidden 底稿
@@ -877,6 +879,8 @@ def home(C, Rm):
     errs = [('dw', sum(1 for u in M.unit if is_red(u['tip'])))]
     if HAS_INV:
         errs.append(('sp', sum(1 for it in M.item if is_red(it['tip']))))
+    if QUOTE:
+        errs.append(('bj', sum(r['err'] for r in M.rows.get('bj', []))))
     if HAS_PROJ:
         errs.append(('pj', sum(p['err'] for p in M.pj)))
     keys = (['st'] if HAS_STORE else []) + ['zj'] + (['sv'] if HAS_SVC else []) + (['xs', 'cg', 'kt'] if HAS_INV else []) + (['sc'] if HAS_PROD else []) \
@@ -1117,4 +1121,6 @@ def report(C, Rm, dz_sel):
     scb(C, Rm)
     pjb(C, Rm)
     home(C, Rm)
+    import tview_x
+    tview_x.run(C, Rm)
     return dz(C, Rm, *dz_sel)

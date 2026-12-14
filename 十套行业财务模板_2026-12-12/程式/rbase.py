@@ -20,6 +20,7 @@ ZJM, FYM_, TZM, FPM, ZCM, QCM, DWM, SPM, CGM, XSM, KTM = (
 ACM, CTM, COM, LSM = '账户镜像', '类别镜像', '公司镜像', '清单镜像'
 SCM, SCD, CHM, SCB = '生产镜像', '生产底稿', '料价底稿', '生产成本'
 PJM, SVM, PJB = '项目镜像', '服务镜像', CFG.get('proj_report', '项目利润')
+BJM = '报价镜像'
 
 
 class FT:

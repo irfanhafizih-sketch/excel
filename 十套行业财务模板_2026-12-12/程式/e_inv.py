@@ -26,18 +26,48 @@ def names():
     nm('商品类型码', t.rng('kc'))
     nm('商品系数', t.rng('cfu'))
     nm('L_商品', dyn(SP, t.c['name'], t.r0, t.r1))
+    if QUOTE:
+        nm('报价键', BJ_T.rng('key'))
+        nm('报价用', BJ_T.rng('pu'))
 
 
 # ===================================================================== 商品
+def _kg_default(unit):
+    """每单位公斤 淡绿: 公斤 1, 斤 0.5, 克 0.001, 吨 1000; other units (袋、箱、个) have to be filled"""
+    u = f'LOWER({tr(unit)})'
+    return (f'=IF({u}="","",IF(OR({u}="公斤",{u}="千克",{u}="kg"),1,IF({u}="斤",0.5,IF(OR({u}="克",{u}="g"),0.001,'
+            f'IF({u}="吨",1000,"")))))')
+
+
+def _yt_default(name, kc, cat):
+    """出成率口径 淡绿: 产品＝产出（类别是 skip 的＝不算）; 原料: 类别是 main＝主料, oil＝用油; the rest 不算"""
+    c = tr(cat)
+    any_of = lambda names: 'OR(' + ','.join(f'{c}="{n_}"' for n_ in names) + ')' if names else 'FALSE'
+    return (f'=IF({tr(name)}="","",IF({kc}=3,IF({any_of(YIELD.get("skip", []))},"不算","产出"),IF({kc}=1,IF({any_of(YIELD.get("main", []))},'
+            f'"主料",IF({any_of(YIELD.get("oil", []))},"用油","不算")),"不算")))')
+
+
+def _yield_chain(g):
+    return [(f'{g("ytc")}<0', '注意：出成率口径只选 ' + '、'.join(YT_TYPES) + '（不算出成率）'),
+            (f'AND({tr(g("kgu"))}<>"",{g("kgv")}=0)', '注意：每单位公斤填正数（出成率不算这个商品）'),
+            (f'AND({tr(g("name"))}<>"",OR({g("ytc")}=1,{g("ytc")}=2,{g("ytc")}=3),{g("kgv")}=0)',
+             '注意：没填每单位公斤，出成率不算这个商品（单位是袋、箱的，填一袋、一箱几公斤）'),
+            (f'AND({tr(g("ystd"))}<>"",{g("stdv")}=0)', '注意：标准出成率填百分数，例如 88%（不算）'),
+            (f'AND({g("ytc")}=3,{g("kc")}<>3)', '注意：口径「产出」只给产品用（不算）'),
+            (f'AND(OR({g("ytc")}=1,{g("ytc")}=2),{g("kc")}<>1,{g("kc")}<>2)', '注意：口径「主料」「用油」只给原料、包材用（不算）')]
+
+
 def build_sp(ws):
     t = SP_T
     C = t.c
     qcols = [f'q0_{i}' for i in range(1, NLOC + 1)]
-    inputs = ['code', 'name', 'spec', 'unit', 'cat'] + (['kind', 'coef'] if HAS_PROD else []) + qcols + ['v0', 'buy', 'sell', 'safe', 'stop', 'note']
-    w = dict(code=10, name=20, spec=14, unit=6, cat=11, kind=7, coef=8, v0=13, buy=10, sell=10, safe=8, stop=6, note=16, tip=30)
+    inputs = ['code', 'name', 'spec', 'unit', 'cat'] + (['kind', 'coef'] if HAS_PROD else []) + (['ystd'] if YIELD else []) + qcols \
+        + ['v0', 'buy', 'sell', 'safe', 'stop', 'note']
+    w = dict(code=10, name=20, spec=14, unit=6, cat=11, kind=7, coef=8, kgu=9, ytype=10, ystd=9, v0=13, buy=10, sell=10, safe=8, stop=6,
+             note=16, tip=30)
     w.update({q: 10 for q in qcols})
     list_sheet(t, ws, f'{IND_NAME} · 商品（一个商品一行；期初填开账那天的库存）', guide.SP_NOTE(), w, inputs, 'C4', TAB_BLUE, note_h=78,
-               hdr_h=44, fmts=dict(code=TEXT, v0=MONEY, buy=MONEY, sell=MONEY, **{q: QTY for q in qcols}, safe=QTY))
+               hdr_h=44, fmts=dict(code=TEXT, v0=MONEY, buy=MONEY, sell=MONEY, **{q: QTY for q in qcols}, safe=QTY, ystd=RATE))
     for r in range(t.r0, t.r1 + 1):
         g = lambda k: f'{C[k]}{r}'
         f = {}
@@ -56,11 +86,18 @@ def build_sp(ws):
             f['kc'] = '=4'
             f['cls'] = '=2'
             f['cfu'] = '=1'
+        if YIELD:
+            f['kgv'] = f'=IF(AND(ISNUMBER({g("kgu")}),N({g("kgu")})>0),{g("kgu")},0)'
+            f['ytc'] = '=' + code_of(g('ytype'), YT_TYPES).replace(f'IF({tr(g("ytype"))}="",0,', f'IF({tr(g("ytype"))}="",4,', 1)
+            f['stdv'] = f'=IF(AND(ISNUMBER({g("ystd")}),N({g("ystd")})>0,N({g("ystd")})<=3),{g("ystd")},0)'
         cross = (f'AND({g("ck")}<>"",ISNUMBER(MATCH({esc(g("ck"))},${C["nk"]}${t.r0}:${C["nk"]}${t.r1},0)),'
                  f'IFERROR(MATCH({esc(g("ck"))},${C["nk"]}${t.r0}:${C["nk"]}${t.r1},0),0)<>{r - t.r0 + 1})')
         prod_ok = f',{g("kc")}>0,OR({tr(g("coef"))}="",AND(ISNUMBER({g("coef")}),N({g("coef")})>0))' if HAS_PROD else ''
         f['ok'] = f'=IF(AND({g("nfirst")}=1,{g("cfirst")}=1,{nums},NOT({cross}){prod_ok}),1,0)'
-        put(ws, t, r, f, fmts=dict(q0=QTY, v0u=MONEY))
+        put(ws, t, r, f, fmts=dict(q0=QTY, v0u=MONEY, kgv='0.####', stdv=RATE))
+        if YIELD:
+            calc_cell(ws, r, C['kgu'], _kg_default(g('unit')), '0.####')
+            calc_cell(ws, r, C['ytype'], _yt_default(g('name'), g('kc'), g('cat')), GEN)
         chain = [(f'AND({tr(g("name"))}="",COUNTA({g("code")},{g("spec")},{g("v0")},{g("buy")},{g("sell")})>0)', '没填商品名称'),
                  (f'AND({tr(g("name"))}<>"",{g("nfirst")}=0)', '名称重复（只认第一个；同名不同规格要在名称里写上规格）'),
                  (f'{g("cfirst")}=0', '编码重复（只认第一个）'),
@@ -71,8 +108,12 @@ def build_sp(ws):
                  (f'AND({g("q0")}<>0,{g("v0u")}=0)', '注意：有期初数量没有期初金额（成本先按 0 算）'),
                  (f'AND({g("q0")}=0,{g("v0u")}<>0)', '注意：有期初金额没有期初数量'),
                  (f'AND({tr(g("name"))}<>"",{tr(g("stop"))}<>"")', '注意：停用了（还可以用，只是提醒）')]
+        if YIELD:
+            chain += _yield_chain(g)
         auto(ws, r, C['tip'], codechain(chain))
     dv(ws, '=L_商品类别', f'{C["cat"]}{t.r0}:{C["cat"]}{t.r1}', stop=False)
+    if YIELD:
+        dv(ws, ','.join(YT_TYPES), f'{C["ytype"]}{t.r0}:{C["ytype"]}{t.r1}')
     dv(ws, '是', f'{C["stop"]}{t.r0}:{C["stop"]}{t.r1}')
     if HAS_PROD:
         dv(ws, ','.join(SP_KINDS), f'{C["kind"]}{t.r0}:{C["kind"]}{t.r1}')
@@ -186,6 +227,14 @@ def build_xs(ws):
         f['mi'] = f'=IF({g("du")}<开账日,0,{mon(g("du"))})'
         f['ui'] = f'=IF({tr(g("unit"))}="",IF({g("du")}=0,0,IF(零售客户序>0,零售客户序,-2)),{vidx(g("unit"), "单位", "单位有效")})'
         _goods(ws, t, r, g, f, '商品售价', None)
+        if DISC or QUOTE:   # 单价淡绿＝送货那天的报价（报价表；没有＝参考售价）×(1－客户的下浮率)
+            ii, ui = g('ii'), g('ui')
+            base = f'INDEX(商品售价,{ii})'
+            if QUOTE:
+                f['qk'] = f'=IF({ii}>0,_xlfn.MAXIFS(报价键,报价键,">="&{ii}*100000,报价键,"<="&{ii}*100000+{g("du")}),0)'
+                base = f'IF({g("qk")}>0,INDEX(报价用,MATCH({g("qk")},报价键,0)),{base})'
+            val = f'ROUND({base}*(1-IF({ui}>0,INDEX(单位下浮率,{ui}),0)),2)' if DISC else base
+            calc_cell(ws, r, C['price'], f'=IF({ii}>0,IF(ISNUMBER({base}),{val},""),"")', MONEY)
         f['chi'] = f'=IF({tr(g("ch"))}="",0,{idx(g("ch"), "收入项目")})'
         f['li'] = f'=IF({tr(g("loc"))}="",0,{idx(g("loc"), "位置")})'
         f['invu'] = f'=IF({tr(g("inv"))}="是",1,0)'
@@ -287,6 +336,40 @@ def build_kt(ws):
     print_to_last(ws, t, ['date'])
 
 
+
+# ===================================================================== 报价表
+def build_bj(ws):
+    t = BJ_T
+    C = t.c
+    list_sheet(t, ws, f'{IND_NAME} · 报价表（调价记一行：这个商品从这一天起的报价）', guide.BJ_NOTE(),
+               dict(date=12, item=19, iname=16, iunit=6, price=10, note=24, tip=30), ['date', 'item', 'price', 'note'], 'C4', TAB_BLUE,
+               note_h=52, fmts=dict(date=DATE, price=MONEY))
+    for r in range(t.r0, t.r1 + 1):
+        g = lambda k: f'{C[k]}{r}'
+        f = {}
+        f['du'] = '=' + dval(g('date'))
+        f['ii'] = '=' + item_of(g('item'))
+        f['ok'] = f'=IF(AND({g("du")}>0,{g("ii")}>0,ISNUMBER({g("price")}),N({g("price")})>=0),1,0)'
+        f['key'] = f'=IF({g("ok")}=1,{g("ii")}*100000+{g("du")},0)'
+        f['pu'] = f'=IF({g("ok")}=1,{g("price")},0)'
+        put(ws, t, r, f, fmts=dict(du=DATE, pu=MONEY))
+        auto(ws, r, C['iname'], f'=IF({g("ii")}>0,INDEX(商品名称,{g("ii")})&"","")', None)
+        auto(ws, r, C['iunit'], f'=IF({g("ii")}>0,INDEX(商品单位,{g("ii")})&"","")', None)
+        dup = '0' if r == t.r0 else f'COUNTIF(${C["key"]}${t.r0}:{C["key"]}{r - 1},{g("key")})'
+        chain = [(f'AND({tr(g("date"))}<>"",{g("du")}=0)', DATE_BAD),
+                 (f'AND({g("du")}=0,COUNTA({g("item")},{g("price")})>0)', '没填起用日期'),
+                 (f'AND({g("du")}>0,{g("ii")}=0)', '没填商品'),
+                 (f'{g("ii")}<0', '商品不在【商品】表里'),
+                 (f'AND({g("du")}>0,OR(NOT(ISNUMBER({g("price")})),N({g("price")})<0))', '报价要填数字'),
+                 (f'AND({g("key")}>0,{dup}>0)', '注意：这个商品同一天有两个报价（只认上面那一行）')]
+        auto(ws, r, C['tip'], codechain(chain))
+    dv(ws, '=L_商品', f'{C["item"]}{t.r0}:{C["item"]}{t.r1}', stop=False)
+    finish(ws, t)
+    print_to_last(ws, t, ['date'])
+
 import guide
 BUILDERS = {SP: build_sp, CG: build_cg, XS: build_xs, KT: build_kt}
 TIPS = {SP: [SP_T.c['tip']], CG: [CG_T.c['tip']], XS: [XS_T.c['tip']], KT: [KT_T.c['tip']]}
+if QUOTE:
+    BUILDERS[BJ] = build_bj
+    TIPS[BJ] = [BJ_T.c['tip']]

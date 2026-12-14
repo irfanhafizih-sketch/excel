@@ -37,12 +37,15 @@ def specs():
                                 'bci', 'err'], text=['code', 'name', 'cat'])
     if HAS_INV:
         q0s = [f'q0_{i}' for i in range(1, NLOC + 1)]
-        spec(SPM, SP_T, 'spm', ['ok', 'q0', 'v0u', 'cls', 'buy', 'sell', 'safe', 'err'] + q0s, text=['code', 'name', 'spec', 'unit', 'cat'])
+        spec(SPM, SP_T, 'spm', ['ok', 'q0', 'v0u', 'cls', 'buy', 'sell', 'safe', 'err'] + q0s + (['kgv', 'ytc', 'stdv'] if YIELD else []),
+             text=['code', 'name', 'spec', 'unit', 'cat'])
         spec(CGM, CG_T, 'cgm', ['ok', 'du', 'mi', 'ui', 'ii', 'qu', 'amtu', 'li', 'invu', 'bci', 'err'] + (['pi'] if HAS_PROJ else []))
         spec(XSM, XS_T, 'xsm', ['ok', 'du', 'mi', 'ui', 'chi', 'ii', 'qu', 'amtu', 'li', 'invu', 'bci', 'err'])
         spec(KTM, KT_T, 'ktm', ['ok', 'du', 'mi', 'tc', 'ii', 'qu', 'lfi', 'lti', 'amtu', 'hv', 'bci', 'err'] + (['pi'] if HAS_PROJ else []))
+    if QUOTE:
+        spec(BJM, BJ_T, 'bjm', ['ok', 'err'])
     if HAS_PROD:
-        spec(SCM, SC_T, 'scm', ['ok', 'du', 'mi', 'tc', 'ii', 'kc', 'qu', 'li', 'cf', 'bci', 'err'])
+        spec(SCM, SC_T, 'scm', ['ok', 'du', 'mi', 'tc', 'ii', 'kc', 'qu', 'li', 'cf', 'bci', 'err'], text=['batch'] if YIELD else [])
     if HAS_STORE:
         spec(STM, ST_T, 'stm', ['ok', 'du', 'mi', 'tc', 'ui', 'li', 'qu', 'sq', 'qin', 'qout', 'qmv', 'tday', 'err'])
     if HAS_SVC:
@@ -389,7 +392,7 @@ def build_chd(wb, sheet=CHD, pre='chd', prod_in=True):
             ws.cell(x, 7, f'=IF({g("act")}=0,0,SUMIF(cgm_ikm,{g("key")},cgm_pq)+SUMIF(ktm_ikm,{g("key")},ktm_kqv){sc_in_q.format(key=g("key"))})')
             ws.cell(x, 8, f'=IF({g("act")}=0,0,SUMIF(cgm_ikm,{g("key")},cgm_pa)+SUMIF(ktm_ikm,{g("key")},ktm_kv){sc_in_v.format(key=g("key"))})')
             ws.cell(x, 9, f'=IF({g("act")}=0,0,SUMIF(ktm_ikm,{g("key")},ktm_kqf))')
-            ws.cell(x, 10, (f'=IF({g("act")}=0,0,IF({g("oq")}+{g("iq")}>0,({g("ov")}+{g("iv")})/({g("oq")}+{g("iq")}),'
+            ws.cell(x, 10, (f'=IF({g("act")}=0,0,IF(ROUND({g("oq")}+{g("iq")},6)>0,({g("ov")}+{g("iv")})/({g("oq")}+{g("iq")}),'
                             f'IF({g("iq")}>0,{g("iv")}/{g("iq")},{prev_avg})))'))
             ws.cell(x, 11, f'=IF({g("act")}=0,0,SUMIF(xsm_ikm,{g("key")},xsm_sq)+SUMIF(ktm_ikm,{g("key")},ktm_kqo){sc_out.format(key=g("key"))})')
             ws.cell(x, 12, f'={g("oq")}+{g("iq")}+{g("fq")}-{g("xq")}')

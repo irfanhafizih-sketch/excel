@@ -145,6 +145,8 @@ def _names_core():
     nm('L_单位', dyn(DW, t.c['name'], t.r0, t.r1))
     if HAS_CH:
         nm('单位收入项目', t.rng('chi'))
+    if DISC:
+        nm('单位下浮率', t.rng('discu'))
     if HAS_FA:
         nm('资产编号', ZC_T.rng('code'))
         nm('资产有效', ZC_T.rng('ok'))
@@ -436,7 +438,9 @@ def build_dw(ws):
                     ni0=12, nr0=12, contact=10, tel=13, note=30, tip=30),
                inputs, 'B4', TAB_BLUE, note_h=78, hdr_h=44,
                fmts=dict(ar0=MONEY, ap0=MONEY, or0=MONEY, op0=MONEY, ni0=MONEY, nr0=MONEY, tel=TEXT, taxno=TEXT, sprice='#,##0.00##',
-                         mprice=MONEY))
+                         mprice=MONEY, disc=RATE))
+    if DISC:
+        widths(ws, {C['disc']: 9})
     units = CFG.get('units', [])
     for r in range(t.r0, t.r1 + 1):
         k = r - t.r0
@@ -454,6 +458,8 @@ def build_dw(ws):
         f['invu'] = f'=IF({tr(g("inv"))}="是",1,0)'
         if HAS_CH:
             f['chi'] = f'=IF({tr(g("ch"))}="",0,{idx(g("ch"), "收入项目")})'
+        if DISC:
+            f['discu'] = f'=IF(ISNUMBER({rate_of(g("disc"))}),{rate_of(g("disc"))},0)'
         f['h0'] = f'=N({g("ar0")})-N({g("ap0")})'
         f['o0'] = f'=N({g("or0")})-N({g("op0")})'
         nums = numok(g('ar0'), g('ap0'), g('or0'), g('op0'), g('ni0'), g('nr0'))
@@ -463,7 +469,7 @@ def build_dw(ws):
         if HAS_STORE:
             chk.append(numok(g('sprice'), g('mprice')))
         f['ok'] = f'=IF(AND({",".join(chk)}),1,0)'
-        put(ws, t, r, f)
+        put(ws, t, r, f, fmts=dict(discu=RATE))
         chain = [(wild(nmc), WILD_MSG),
                  (f'AND({tr(nmc)}="",COUNTA({",".join(g(k) for k in ("type", "ar0", "ap0", "or0", "op0", "ni0", "nr0"))})>0)', '没填名称'),
                  (f'AND({tr(nmc)}<>"",{g("first")}=0)', '名称重复（只认第一个）'),
@@ -476,6 +482,8 @@ def build_dw(ws):
         if HAS_STORE:
             chain.append((f'NOT({numok(g("sprice"), g("mprice"))})', '仓储单价、装卸单价要填数字'))
         chain.append((f'AND({tr(nmc)}<>"",{tr(g("type"))}="")', '注意：类型没选（按「其他」算：正数其他应收、负数其他应付）'))
+        if DISC:
+            chain.append((f'AND({tr(g("disc"))}<>"",NOT(ISNUMBER({rate_of(g("disc"))})))', '注意：下浮率填百分数，例如 8%（不算）'))
         auto(ws, r, C['tip'], codechain(chain))
     dv(ws, ','.join(UNIT_TYPES), f'{C["type"]}{t.r0}:{C["type"]}{t.r1}')
     dv(ws, '是,否', f'{C["inv"]}{t.r0}:{C["inv"]}{t.r1}')

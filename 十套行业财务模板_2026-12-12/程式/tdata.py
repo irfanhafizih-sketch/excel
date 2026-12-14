@@ -215,7 +215,79 @@ def add_bad(b):
         _bad_svc(b, cu)
     if HAS_STORE:
         _bad_st(b, cu)
+    if YIELD:
+        _bad_yield(b)
+    if DISC or QUOTE:
+        _bad_price(b)
     return b
+
+
+def _bad_yield(b):
+    """出成率: items with the yield columns filled wrong, batches written with other cases / spaces, a batch over two months, a batch
+    with only a 退料 (not listed)"""
+    it = b['items']
+    main = next(x['code'] for x in it if x.get('cat') in YIELD['main'])
+    prod = next(x['code'] for x in it if x.get('kind') == '产品' and x.get('kgu'))
+    bulk = next(x['code'] for x in it if x.get('kind') == '产品' and x.get('unit') == '公斤' and x.get('cat') not in YIELD['skip'])
+    pk = next(x['code'] for x in it if x.get('kind') == '包材')
+    oil = YIELD['oil'][0]
+    b['items'] += [
+        {'code': 'Y-01', 'name': '冻鸡翅', 'unit': '斤', 'kind': '原料', 'cat': YIELD['main'][0], 'ystd': 0.9},
+        {'code': 'Y-02', 'name': '菜籽油', 'unit': 'KG', 'kind': '原料', 'cat': oil, 'ytype': '油'},
+        {'code': 'Y-03', 'name': '礼盒凤爪', 'unit': '盒', 'kind': '产品', 'cat': '凤爪成品'},
+        {'code': 'Y-04', 'name': '小袋凤爪', 'unit': '袋', 'kind': '产品', 'kgu': '两百克', 'ystd': 85},
+        {'code': 'Y-05', 'name': '散装鸭掌', 'unit': '公斤', 'kind': '产品', 'cat': '鸭货成品', 'ytype': '主料'},
+        {'code': 'Y-06', 'name': '香辣鸡爪', 'unit': '袋', 'kind': '产品', 'kgu': 0.2, 'ystd': 0.7, 'ytype': '产出'},
+        {'code': 'Y-07', 'name': '花椒', 'unit': '公斤', 'kind': '原料', 'cat': '调味料', 'ytype': '用油'},
+    ]
+    R = b['rows']
+    R['sc'] = list(R.get('sc', [])) + [
+        dict(date=d(2026, 12, 8), type='领料', item='Y-01', qty=200, batch='fz-test'),
+        dict(date=d(2026, 12, 8), type='领料', item='Y-02', qty=10, batch='FZ-TEST'),
+        dict(date=d(2026, 12, 8), type='领料', item='Y-07', qty=2, batch='FZ-TEST'),
+        dict(date=d(2026, 12, 9), type='产出', item='Y-03', qty=50, batch=' FZ-TEST '),
+        dict(date=d(2026, 12, 9), type='产出', item='Y-04', qty=100, batch='FZ-TEST'),
+        dict(date=d(2026, 12, 9), type='产出', item=prod, qty=320, batch='fz-test'),
+        dict(date=d(2026, 12, 9), type='产出', item='Y-05', qty=30, batch='FZ-TEST'),
+        dict(date=d(2026, 12, 10), type='退料', item='Y-01', qty=20, batch='FZ-TEST'),
+        dict(date=d(2026, 11, 28), type='领料', item=main, qty=50, batch='KY-1130'),
+        dict(date=d(2026, 12, 2), type='产出', item=bulk, qty=40, batch='KY-1130'),
+        dict(date=d(2026, 12, 2), type='产出', item='Y-06', qty=150, batch='KY-1130'),
+        dict(date=d(2026, 12, 31), type='退料', item=pk, qty=5, batch='TL-ONLY'),
+        dict(date=d(2026, 12, 12), type='领料', item=main, qty=60, batch='JY*1'),
+        dict(date=d(2026, 12, 12), type='产出', item=prod, qty=200, batch='JY*1'),
+    ]
+
+
+def _bad_price(b):
+    """下浮率 written in different ways; 报价表 rows filled wrong, a second quote on the same day, a quote after the sales"""
+    it = b['items']
+    i1, i2 = it[0]['code'], it[1]['code']
+    if DISC:
+        b['units'] += [{'name': '打折客户', 'type': '客户', 'disc': '8%'}, {'name': '打折客户二', 'type': '客户', 'disc': 5},
+                       {'name': '折扣写错', 'type': '客户', 'disc': '八折'}, {'name': '打零点几折', 'type': '客户', 'disc': 0.035}]
+    R = b['rows']
+    R['xs'] = list(R['xs']) + [
+        dict(date=d(2026, 10, 14), unit='打折客户', item=i1, qty=10),
+        dict(date=d(2026, 10, 14), unit='打折客户二', item=i2, qty=10),
+        dict(date=d(2026, 10, 14), unit='折扣写错', item=i1, qty=10),
+        dict(date=d(2026, 10, 14), unit='打零点几折', item=i1, qty=3.5),
+        dict(date=d(2026, 10, 14), unit='打折客户', item=i1, qty=10, price=2.88),
+        dict(date=d(2026, 10, 14), unit='打折客户', item=i1, qty=10, amt=30),
+        dict(date=d(2026, 12, 31), unit='打折客户', item='Z-97', qty=1),
+    ]
+    if QUOTE:
+        q0 = next((q for q in R.get('bj', [])), None)
+        R['bj'] = list(R.get('bj', [])) + [
+            dict(item=i1, price=3),
+            dict(date='明天', item=i1, price=3),
+            dict(date=d(2026, 9, 1), price=3),
+            dict(date=d(2026, 9, 1), item='NOPE', price=3),
+            dict(date=d(2026, 9, 1), item=i1, price='三块'),
+            dict(date=d(2026, 9, 1), item=i1, price=-1),
+            dict(date=d(2027, 3, 1), item=i1, price=99),
+            dict(date=d(2025, 12, 1), item=i2, price=1.11),
+        ] + ([dict(date=q0['date'], item=q0['item'], price=9.99)] if q0 else [])
 
 
 def _bad_st(b, cu):
