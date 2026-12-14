@@ -219,7 +219,7 @@ def build_xs(ws):
     C = t.c
     inputs = ['date', 'unit', 'no', 'item', 'qty', 'sales', 'note'] + (['co'] if MULTI else [])
     list_sheet(t, ws, f'{IND_NAME} · {XS}（卖出一个商品一行；退货填负数）', guide.XS_NOTE(),
-               dict(date=12, co=11, ch=11, unit=16, no=12, item=19, iname=16, ispec=12, iunit=6, qty=9, price=10, amt=13, loc=8, inv=10,
+               dict(date=12, co=11, ch=max(11, CH_W), unit=16, no=12, item=19, iname=16, ispec=12, iunit=6, qty=9, price=10, amt=13, loc=8, inv=10,
                     sales=8, note=14, tip=30), inputs, 'C4', TAB_BLUE, note_h=64, fmts=dict(date=DATE, qty=QTY, no=TEXT))
     for r in range(t.r0, t.r1 + 1):
         g = lambda k: f'{C[k]}{r}'

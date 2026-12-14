@@ -120,7 +120,7 @@ def build(wb, sh, r):
             ('D', '损耗数量', lambda i, xx: f'SUMIFS(ktm_lq,ktm_ii,{i},ktm_mi,本月序)', QTY),
             ('E', '损耗金额', lambda i, xx: f'SUMIFS(ktm_lv,ktm_ii,{i},ktm_mi,本月序)', MONEY),
             ('F', '本月入库数量', lambda i, xx: inq_item(i), QTY),
-            ('G', '损耗率（数量）', lambda i, xx: div(f'N(D{xx})', f'N(F{xx})'), PCT)]
+            ('G', '数量损耗率', lambda i, xx: div(f'N(D{xx})', f'N(F{xx})'), PCT)]
     tot, f3, l3 = _rows_table(ws, x, cols, n, 'loss_ic', 'T', {'E': lambda f1, l1, t: f'SUM(E{f1}:E{l1})'})
     rows.update(it_tot=tot, it0=f3, it1=l3)
     for c_ in ('R', 'S', 'T', 'U', 'V', 'W'):

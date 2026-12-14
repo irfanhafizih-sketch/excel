@@ -81,6 +81,7 @@ WEIGH = bool(CFG.get('weigh'))                           # 采购 by weight: 毛
 HAS_SUPP = CFG.get('supplier_default') is not None
 YESNO = ('是', '否')
 # optional pieces (only the industries that ask for them; the ten 2026-12-12 sets have none of these)
+CH_W = 2 * max((len(c) for c, _ in CFG.get('channels', [])), default=0) + 1   # 收入项目 columns fit the longest name
 YIELD = CFG.get('yield_')                # 出成率 (food factory): dict(main=[商品类别], oil=[…], skip=[…]); 商品 gets 每单位公斤、口径、标准
 DISC = bool(CFG.get('disc'))             # 往来单位「下浮率」: 销售单价淡绿＝参考售价×(1－下浮率)
 QUOTE = bool(CFG.get('quote'))           # 报价表: 销售单价淡绿＝送货那天的报价（没有＝参考售价）×(1－下浮率)
@@ -192,7 +193,7 @@ LISTS = []                                     # (key, header, values, width)
 if HAS_INV:
     LISTS.append(('loc', '库存位置', CFG['locations'], 10))
 if HAS_CH:
-    LISTS.append(('ch', '收入项目（销售渠道）' if HAS_INV else '收入项目', [c for c, _ in CFG['channels']], 14))
+    LISTS.append(('ch', '收入项目（销售渠道）' if HAS_INV else '收入项目', [c for c, _ in CFG['channels']], max(14, CH_W)))
 if HAS_INV:
     LISTS.append(('chloc', '渠道默认出库位置', [l_ for _, l_ in CFG['channels']], 12))
     LISTS.append(('icat', '商品类别', CFG['item_cats'], 12))

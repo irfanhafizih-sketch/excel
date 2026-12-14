@@ -11,7 +11,7 @@ def build_sv(ws):
     C = t.c
     inputs = ['date', 'unit', 'sales', 'no', 'content', 'note'] + ([] if HAS_STORE else ['qty', 'price']) + (['co'] if MULTI else [])
     list_sheet(t, ws, f'{IND_NAME} · {SV}（一笔收入一行：数量×单价＝金额）', guide.SV_NOTE(),
-               dict(date=12, co=11, ch=12, unit=18, sales=9, no=13, content=22, qty=10, price=10, amt=13, inv=7, note=16, tip=30),
+               dict(date=12, co=11, ch=max(12, CH_W), unit=18, sales=9, no=13, content=22, qty=10, price=10, amt=13, inv=7, note=16, tip=30),
                inputs, 'C4', TAB_BLUE, note_h=64, fmts=dict(date=DATE, no=TEXT, qty=QTY, price=MONEY))
     for r in range(t.r0, t.r1 + 1):
         g = lambda k: f'{C[k]}{r}'

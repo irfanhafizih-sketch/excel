@@ -96,7 +96,7 @@ def build(wb, sh, r):
     mcols.append(('N', '本年合计', lambda i, xx: f'SUM(B{xx}:M{xx})', MONEY))
     tot2, f2, l2 = _rows_table(ws, x, mcols, n, 'kh_c', 'AL', {CL(1 + k): sm(CL(1 + k)) for k in range(1, 14)})
     rows.update(tot2=tot2, m0=f2, m1=l2)
-    widths(ws, {'A': 20, 'B': 12})
+    widths(ws, {'A': 20, 'B': max(12, CH_W)})
     for k in range(3, 18):
         ws.column_dimensions[CL(k)].width = 13
     ws.column_dimensions['P'].width = 15

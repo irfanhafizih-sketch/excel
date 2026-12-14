@@ -38,18 +38,18 @@ IT = {x[0]: x for x in ITEMS}
 UNITS = [  # name, type, inv, ch, term, ar0, ap0, or0, op0, ni0, nr0, disc, note
     ('市场散户', '供应商', '否', None, None, None, None, None, None, None, None, None, '批发市场里当场付钱的摊位'),
     ('零售客户', '客户', '否', '零售批发', None, None, None, None, None, None, None, None, '分拣中心门口卖的零星客人'),
-    ('城郊蔬菜基地', '供应商', '否', None, 15, None, 4200, None, None, None, None, None, '土豆、胡萝卜、西红柿，半个月结一次'),
+    ('城郊蔬菜基地', '供应商', '否', None, 15, None, 4200, None, None, None, None, None, '土豆、胡萝卜、西红柿'),
     ('顺发肉联厂', '供应商', '是', None, 30, None, 32000, None, None, None, None, None, '猪肉、牛肉，月底对账开专票'),
     ('金穗禽蛋合作社', '供应商', '否', None, 30, None, 6800, None, None, None, None, None, '鸡腿、鸡蛋'),
     ('丰收粮油批发部', '供应商', '是', None, 30, None, 9600, None, None, None, None, None, '大米、面粉、食用油、调料'),
     ('鑫达包装材料店', '供应商', '否', None, 30, None, None, None, None, None, None, None, '保鲜袋、冰袋'),
-    ('供电局', '供应商', '否', None, None, None, None, None, None, None, None, None, '冷库、分拣中心的电费，每月账单'),
-    ('实验小学食堂', '客户', '是', '学校食堂', 45, None, None, None, None, None, None, 0.06, '午餐 1200 人，寒暑假不送，月底对账开票'),
-    ('第一中学食堂', '客户', '是', '学校食堂', 45, None, None, None, None, None, None, 0.06, '寄宿制三餐，交了 2 万履约保证金'),
+    ('供电局', '供应商', '否', None, None, None, None, None, None, None, None, None, '冷库、分拣中心的电费'),
+    ('实验小学食堂', '客户', '是', '学校食堂', 45, None, None, None, None, None, None, 0.06, '午餐，寒暑假不送'),
+    ('第一中学食堂', '客户', '是', '学校食堂', 45, None, None, None, None, None, None, 0.06, '寄宿制三餐，交了保证金'),
     ('区人民医院食堂', '客户', '是', '医院养老院', 60, 68000, None, None, None, None, None, 0.04, '职工和病人餐，付款慢'),
     ('税务局机关食堂', '客户', '是', '机关企事业食堂', 30, 18500, None, None, None, None, None, 0.03, '机关食堂'),
     ('园区企业食堂', '客户', '是', '机关企事业食堂', 30, 39000, None, None, None, None, None, 0.02, '工业园区的企业食堂'),
-    ('好运来酒楼', '客户', '否', '餐饮酒店', 7, None, None, None, None, None, None, None, '每周一微信结上周的货，牛腩按 60 元'),
+    ('好运来酒楼', '客户', '否', '餐饮酒店', 7, None, None, None, None, None, None, None, '每周一微信结上周的货'),
     ('邻里生鲜超市', '客户', '是', '商超社区店', 30, 25000, None, None, None, None, None, 0.05, '社区生鲜店'),
     ('王强', '员工', '否', None, None, None, None, None, None, None, None, None, '配送司机'),
     ('农商银行', '其他', '否', None, None, None, None, None, None, None, None, None, '流动资金贷款'),
@@ -156,7 +156,7 @@ def data():
         if loc != '分拣中心':
             row['loc'] = loc
         if price is None:
-            price = round(quote[code] * (1 - DISC.get(unit, 0)), 2)
+            price = xr(quote[code] * (1 - DISC.get(unit, 0)))   # the entry book's ROUND(报价×(1－下浮率),2)
         else:
             row['price'] = price
         xs.append(row)
@@ -405,7 +405,7 @@ def book():
         items.append(row)
     keys = ('name', 'type', 'inv', 'ch', 'term', 'ar0', 'ap0', 'or0', 'op0', 'ni0', 'nr0', 'disc', 'note')
     units = [{k: v for k, v in zip(keys, u) if v is not None and v != ''} for u in UNITS]
-    units.append(dict(name='全体员工', type='员工', inv='否', note='工资下个月 10 号发，月底计提的记在这里'))
+    units.append(dict(name='全体员工', type='员工', inv='否', note='月底计提的工资'))
     return dict(
         settings=dict(name='鲜之源生鲜配送', open=OPEN, term=30, retail='零售客户', loc_buy='分拣中心', supp='市场散户'),
         companies=list(CFG['companies']),

@@ -26,7 +26,7 @@ def build_pj(ws):
     C = t.c
     inputs = ['code', 'name', 'unit', 'sdate', 'amt', 'chg', 'ddate', 'c0', 'r0', 'sales', 'note']
     list_sheet(t, ws, f'{IND_NAME} · {PJ}（一个项目一行；交付那天算收入，记到这个项目的成本那个月一起算）', guide.PJ_NOTE(),
-               dict(code=11, name=22, unit=19, ch=11, co=11, sdate=12, amt=13, chg=12, ddate=13, c0=13, r0=13, sales=8, note=16, tip=30),
+               dict(code=11, name=22, unit=19, ch=max(11, CH_W), co=11, sdate=12, amt=13, chg=12, ddate=13, c0=13, r0=13, sales=8, note=16, tip=30),
                inputs, 'C4', TAB_PURPLE, note_h=78, hdr_h=44,
                fmts=dict(code=TEXT, sdate=DATE, amt=MONEY, chg=MONEY, ddate=DATE, c0=MONEY, r0=MONEY))
     for r in range(t.r0, t.r1 + 1):

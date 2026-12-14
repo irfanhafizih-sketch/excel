@@ -434,7 +434,7 @@ def build_dw(ws):
     C = t.c
     inputs = [k for k in t.vis if k != 'tip']
     list_sheet(t, ws, f'{IND_NAME} · 往来单位（客户、供应商、员工、股东…）', guide.DW_NOTE(),
-               dict(name=18, type=11, invname=22, taxno=18, inv=8, term=11, ch=12, sprice=11, mprice=11, ar0=13, ap0=13, or0=12, op0=12,
+               dict(name=18, type=11, invname=22, taxno=18, inv=8, term=11, ch=max(12, CH_W), sprice=11, mprice=11, ar0=13, ap0=13, or0=12, op0=12,
                     ni0=12, nr0=12, contact=10, tel=13, note=30, tip=30),
                inputs, 'B4', TAB_BLUE, note_h=78, hdr_h=44,
                fmts=dict(ar0=MONEY, ap0=MONEY, or0=MONEY, op0=MONEY, ni0=MONEY, nr0=MONEY, tel=TEXT, taxno=TEXT, sprice='#,##0.00##',

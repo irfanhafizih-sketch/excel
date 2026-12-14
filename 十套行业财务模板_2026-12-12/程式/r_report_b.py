@@ -455,7 +455,7 @@ def build_xsfx(ws):
         auto(ws, xx, gp, f'=N({s_}{xx})-N({c_}{xx})', MONEY)
         auto(ws, xx, pc, f'=IF(N({s_}{xx})=0,"",N({gp}{xx})/N({s_}{xx}))', RATE)
     rows['cat1'] = xx
-    widths(ws, {'A': 14, 'B': 12, 'C': 14})
+    widths(ws, {'A': max(14, CH_W), 'B': 12, 'C': 14})
     for k in range(4, 16):
         ws.column_dimensions[CL(k)].width = 12
     ROWS['xsfx'] = rows
