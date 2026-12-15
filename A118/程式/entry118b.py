@@ -18,11 +18,17 @@ def _named(name, t=None):
     return f'IFERROR(INDEX(类别,MATCH("{name}",类别,0))&"",{fb})'
 
 
-def ded_row(kk, du):
-    """the 维修单补充 row a 返点／施救费 belongs to: the 单号 typed in 车牌／单号, else the latest row of that plate received on or
-    before (this date + DED_BEFORE days); 0 when none"""
-    d = f'_xlfn.MAXIFS(补充接车日,补充车牌键,{kk},补充接车日,"<="&({du}+{DED_BEFORE}))'
-    return f'IFERROR(MATCH({kk},补充单号,0),IF({d}>0,IFERROR(MATCH({kk}&"|"&{d},补充键,0),0),0))'
+def ded_cols(c, du):
+    """返点、施救费对到【维修单补充】哪一行，一栏就好（维修单补充一改，这一栏每一行都要重算：栏越少越快）：
+    扣减键＝那一行×10＋扣减码（维修单补充只按这一栏加总）。填的是维修单号＝那张单那一行；填车牌＝这台车接车日期在这一天＋DED_BEFORE 天以前、
+    最晚的那一次（这台车这一天的第一行），也就是接车前 DED_BEFORE 天到下一次接车前 DED_BEFORE 天；比这台车第一次接车还早 DED_BEFORE 天以上的
+    记成负的车牌行（维修单补充那一行提示「接车以前的扣减」）"""
+    mx = f'_xlfn.MAXIFS(补充接车日,补充车牌序,{c("pid")},补充接车日,"<="&({du}+{DED_BEFORE}))'
+    return {
+        'wk': (f'=IF({c("docid")}>0,IFERROR(MATCH({c("docid")},补充销售行,0)*10+{c("dd")},0),'
+               f'IF({c("pid")}>0,IFERROR(MATCH({c("pid")}*100000+{mx},补充车牌日键,0)*10+{c("dd")},'
+               f'IF({c("dza")}<>0,-{c("pid")},0)),0))'),
+    }
 
 
 # ===================================================================== 资金流水
@@ -38,29 +44,14 @@ def build_zj(ws):
                        'disc': 11, 'peer': 12, 'bal': 14, 'tip': 46},
                       'D4', TAB_GREEN, note_h=100, hdr_h=58,
                       fmts={'date': DATE_CN, 'inc': MONEY, 'out': MONEY, 'disc': MONEY, 'ref': TEXT})
-    AK, PKc, K_, P_ = C['ak'], C['pk'], C['bal'], C['pbal']
-
-    def prev_row(key, r):
-        if r == R0:
-            return '0'
-        a = max(R0, r - ZJ_WIN)
-        if a == R0:
-            return f'IFERROR(LOOKUP(2,1/((${AK}${R0}:{AK}{r - 1}={key})+(${PKc}${R0}:{PKc}{r - 1}={key})),ROW(${AK}${R0}:{AK}{r - 1})),0)'
-        win = f'LOOKUP(2,1/(({AK}{a}:{AK}{r - 1}={key})+({PKc}{a}:{PKc}{r - 1}={key})),ROW({AK}{a}:{AK}{r - 1}))'
-        full = f'LOOKUP(2,1/((${AK}${R0}:{AK}{a - 1}={key})+(${PKc}${R0}:{PKc}{a - 1}={key})),ROW(${AK}${R0}:{AK}{a - 1}))'
-        return f'IFERROR({win},IFERROR({full},0))'
-
-    def prev_bal(key, prow, r):
-        opening = f'N(INDEX(账户期初,{key}))'
-        if r == R0:
-            return opening
-        i = f'{prow}-{R0 - 1}'
-        return (f'IF({prow}=0,{opening},IF(INDEX(${AK}${R0}:{AK}{r - 1},{i})={key},N(INDEX(${K_}${R0}:{K_}{r - 1},{i})),'
-                f'N(INDEX(${P_}${R0}:{P_}{r - 1},{i}))))')
+    AK, PKc, K_, NT, ST, RK = C['ak'], C['pk'], C['bal'], C['net'], C['st'], C['rk']
+    jc, dk_ = q(JC), q(DK)
 
     for r in range(R0, ZJ1 + 1):
         c = lambda k: f'{C[k]}{r}'
         j = r - R0 + 1
+        sg = (r - R0) // ZJ_SEG + 1                 # 这一行在第几段；ss＝这一段第一行
+        ss = R0 + (sg - 1) * ZJ_SEG
         p, e, ct, cat_i, pu, kk, lr, du = c('p'), c('e'), c('ct'), c('cat_i'), c('pu'), c('kk'), c('lr'), c('du')
         content = _content(c('date'), c('memo'), c('inc'), c('out'), c('acct'), c('party'), c('ref'), c('peer'))
         inc_pos = f'N({c("inc")})>0'
@@ -76,14 +67,16 @@ def build_zj(ws):
         peer_ok = f'AND({praw}>0,INDEX(账户有效,MAX(1,{praw}))=1,{praw}<>{c("acc_i")})'
         party_need = f'OR({ct}={T["收款"]},{ct}={T["付款"]},{ct}={T["保险管理费"]},{ct}={T["往来款"]})'
         loan_ok = f'AND({lr}>0,INDEX(贷款有效,MAX(1,{lr}))=1)'
-        bad = (f'OR(NOT({cat_ok}),AND({party_need},{pu}<=0),'
+        pok = (f'IF({ct}={T["收款"]},OR({pv(p)},AND({tr(c("party"))}="",散客序>0)),{pv(p)})')
+        bad = (f'OR(NOT({cat_ok}),AND({party_need},NOT({pok})),'
                f'AND({tr(c("peer"))}<>"",OR({ct}<>{T["内部调账"]},NOT({peer_ok}))),'
                f'AND({ct}={T["还贷款"]},OR(NOT({loan_ok}),{c("net")}>0)),AND({ct}={T["借款"]},{kk}<>"",NOT({loan_ok})))')
         okr = f'{c("ok")}=1'
-        # 收钱没填往来单位：车牌／单号对上维修单就记给那张单的付款方，不然散客
-        d1 = f'_xlfn.MAXIFS(销售完工日,销售车牌键,{kk},销售计入,1,销售完工日,"<="&{du})'
-        by_ref = (f'IF({kk}="",0,IFERROR(INDEX(销售付款方序,MATCH({kk},销售单号,0)),'
-                  f'IF({d1}>0,IFERROR(INDEX(销售付款方序,MATCH({kk}&"|"&{d1},销售车牌日期,0)),0),0)))')
+        # 收钱没填往来单位：车牌／单号对上维修单就记给那张单的付款方（【维修单补充】填的优先，不然自动的），不然散客
+        d1 = f'_xlfn.MAXIFS(销售完工日,销售车牌键,{kk},销售完工日,"<="&{du})'
+        xo, wr = c('xo'), c('wr')
+        by_ref = (f'IF({xo}=0,0,IF(AND({wr}>0,N(INDEX(补充付款方序,MAX(1,{wr})))>0),INDEX(补充付款方序,MAX(1,{wr})),'
+                  f'N(INDEX(销售自动付款方,{xo}))))')
         f = {
             'du': '=' + dval(c('date')),
             'acc_i': f'=IF({tr(c("acct"))}="",0,IFERROR(MATCH({esc(tr(c("acct")))},账户,0),-1))',
@@ -99,7 +92,10 @@ def build_zj(ws):
             'p': '=' + idx_or_bad(c('party'), '单位'),
             'e': '=' + idx_or_bad(c('party'), '员工'),
             'kk': f'=IF({tr(c("ref"))}="","",{skey(c("ref"))})',
-            'pu': (f'=IF({ct}={T["收款"]},IF({pv(p)},{p},IF({tr(c("party"))}="",IF({by_ref}>0,{by_ref},散客序),0)),'
+            'xo': (f'=IF(AND({ct}={T["收款"]},{tr(c("party"))}="",{kk}<>""),IFERROR(MATCH({kk},销售单号,0),'
+                   f'IF({d1}>0,IFERROR(MATCH({kk}&"|"&{d1},销售车牌日期,0),0),0)),0)'),
+            'wr': f'=IF({xo}>0,IFERROR(MATCH(INDEX(销售单号,{xo}),补充单号全,0),0),0)',
+            'pu': (f'=IF({ct}={T["收款"]},IF({pv(p)},{p},IF(AND({tr(c("party"))}="",散客序>0),IF({by_ref}>0,{by_ref},散客序),0)),'
                    f'IF({party_need},IF({pv(p)},{p},0),0))'),
             'lr': f'=IF(OR({ct}={T["借款"]},{ct}={T["还贷款"]}),IF({kk}="",0,IFERROR(MATCH({esc(tr(c("ref")))},贷款号,0),-1)),0)',
             'net': f'=IF({okr},ROUND(N({c("inc")})-ABS(N({c("out")})),2),0)',
@@ -107,26 +103,33 @@ def build_zj(ws):
             'eff': f'=IF(OR({c("ok")}=0,{ct}=0),0,IF({bad},0,{ct}))',
             'peer_i': f'=IF(AND({c("eff")}={T["内部调账"]},{peer_ok}),{praw},0)',
             'dsc': f'=IF(AND({okr},OR({c("eff")}={T["收款"]},{c("eff")}={T["付款"]})),N({c("disc")}),0)',
-            'wbr': f'=IF(AND({c("eff")}={T["损益"]},{c("dd")}>0,{kk}<>""),{ded_row(kk, du)},0)',
-            'dz': f'=IF({c("wbr")}>0,-{c("net")},0)',
-            'sk': f'=IF(AND(OR({c("eff")}={T["收款"]},{c("eff")}={T["付款"]}),{pu}>0),{du}*100000+{SK_OFF["zj"] + j},0)',
+            # 返点、施救费（类别有外勤扣减、填了车牌／单号）：扣减额；填的单号、车牌换成在【汽修_销售导入】第几行，再找【维修单补充】哪一行
+            'docid': f'=IF(AND({c("eff")}={T["损益"]},{c("dd")}>0,{kk}<>""),IFERROR(MATCH({kk},销售单号,0),0),0)',
+            'pid': (f'=IF(AND({c("eff")}={T["损益"]},{c("dd")}>0,{kk}<>"",{c("docid")}=0),'
+                    f'IFERROR(MATCH({kk},销售车牌键,0),0),0)'),
+            'dza': f'=IF(AND({c("eff")}={T["损益"]},{c("dd")}>0,{kk}<>""),-{c("net")},0)',
+            **ded_cols(c, du),
+            'sk': f'=IF(OR({c("eff")}={T["收款"]},{c("eff")}={T["付款"]}),{du}*100000+{SK_OFF["zj"] + j},0)',
+            'st': f'=IF(AND({okr},{c("peer_i")}=0),{c("net")},0)',
+            'rk': f'=IF(AND({okr},{ct}={T["还贷款"]}),{lr},0)',
             'ak': f'=IF({okr},{c("acc_i")},0)',
             'pk': f'={c("peer_i")}',
         }
         PR_ = f'INDEX(贷款本金,{lr})'
         rt = f'N(INDEX(贷款利率,{lr}))/12'
         n_ = f'INDEX(贷款期数,{lr})'
-        kth = (f'(N(INDEX(贷款已还期数,{lr}))+COUNTIFS(${C["ct"]}${R0}:{C["ct"]}{r},{T["还贷款"]},${C["lr"]}${R0}:{C["lr"]}{r},{lr},'
-               f'${C["ok"]}${R0}:{C["ok"]}{r},1))')
+        before = '' if sg == 1 else f'+N(INDEX({dk_}${CL(DK_CP0 + sg - 2)}${R0}:${CL(DK_CP0 + sg - 2)}${DK1},{lr}))'
+        kth = f'(N(INDEX(贷款已还期数,{lr})){before}+COUNTIF(${RK}${ss}:{RK}{r},{lr}))'
         sched = (f'CHOOSE(MAX(1,N(INDEX(贷款方式码,{lr}))),IF({rt}=0,0,IPMT({rt},{kth},{n_},-{PR_})),{PR_}*{rt}*(1-({kth}-1)/{n_}),'
                  f'{PR_}*{rt})')
         f['intr'] = f'=IF({c("eff")}={T["还贷款"]},IFERROR(MIN(-{c("net")},MAX(0,ROUND({sched},2))),0),0)'
-        f['prow'] = f'=IF({AK}{r}=0,0,{prev_row(f"{AK}{r}", r)})'
-        f['pprow'] = f'=IF({PKc}{r}=0,0,{prev_row(f"{PKc}{r}", r)})'
-        f['bal'] = f'=IF({AK}{r}=0,"",ROUND({prev_bal(f"{AK}{r}", c("prow"), r)}+{c("net")},2))'
-        f['pbal'] = f'=IF({PKc}{r}=0,"",ROUND({prev_bal(f"{PKc}{r}", c("pprow"), r)}-{c("net")},2))'
-        step = f'IF(AND({okr},{c("peer_i")}=0),{c("net")},0)'
-        f['tsum'] = (f'=ROUND(SUMIFS(账户期初,账户有效,1)+{step},2)' if r == R0 else f'=ROUND({C["tsum"]}{r - 1}+{step},2)')
+        a_ = f'{AK}{r}'
+        start = (f'N(INDEX(账户期初,{a_}))' if sg == 1 else
+                 f'N(INDEX({jc}${cp_col(sg - 1)}${ACC0}:${cp_col(sg - 1)}${ACC1},{a_}))')
+        f['bal'] = (f'=IF({a_}=0,"",ROUND({start}+SUMIFS(${NT}${ss}:{NT}{r},${AK}${ss}:{AK}{r},{a_})'
+                    f'-SUMIFS(${NT}${ss}:{NT}{r},${PKc}${ss}:{PKc}{r},{a_}),2))')
+        t0 = 'SUMIFS(账户期初,账户有效,1)' if sg == 1 else f'{jc}${cp_col(sg - 1)}${CP_TOT}'
+        f['tsum'] = f'=ROUND({t0}+SUM(${ST}${ss}:{ST}{r}),2)'
         f['tot'] = f'=IF({content},{c("tsum")},"")'
         ptyped = f'{tr(c("party"))}<>""'
         f['tip'] = codechain(datechk(c('date'), du, '没填日期', '（开账以前的，不算：开账那天的余额填在【基础资料】② 期初余额）') + [
@@ -147,30 +150,59 @@ def build_zj(ws):
             (f'AND({party_need},{ct}<>{T["收款"]},NOT({ptyped}))', '付款、保险管理费、往来款要填往来单位'),
             (f'AND({party_need},{ptyped},{p}<0)', '往来单位不在【往来单位】'),
             (f'AND({party_need},{ptyped},NOT({pv(p)}))', '【往来单位】这个单位那一行有问题'),
-            (f'AND({ct}={T["收款"]},{pu}<=0)', '收款记给谁找不到（【基础资料】① 散客要在往来单位表）'),
+            (f'AND({ct}={T["收款"]},NOT({pok}))', '收款记给谁找不到（【基础资料】① 散客要在往来单位表）'),
             (f'AND({ct}={T["还贷款"]},{kk}="")', '还贷款要在「车牌／单号」填贷款号（【贷款台账】的）'),
             (f'AND({ct}={T["还贷款"]},NOT({loan_ok}))', '贷款号不在【贷款台账】（或那一行有问题）'),
             (f'AND({ct}={T["还贷款"]},{c("net")}>0)', '还贷款要记在支出'),
             (f'AND({ct}={T["借款"]},{kk}<>"",NOT({loan_ok}))', '贷款号不在【贷款台账】（或那一行有问题）'),
             (f'NOT({numok(c("disc"))})', '优惠／折让要填数字'),
             (f'AND(N({c("disc")})<>0,{ct}<>{T["收款"]},{ct}<>{T["付款"]})', '注意：优惠／折让只用在收款、付款（这个不算）'),
-            (f'AND({ct}={T["收款"]},NOT({ptyped}),{pu}=散客序)', '注意：收款没填往来单位，记给散客'),
+            (f'AND({ct}={T["收款"]},NOT({ptyped}),散客序>0,{xo}=0)', '注意：收款没填往来单位，记给散客'),
             (f'AND({ct}={T["保险管理费"]},{pv(p)},{ptype}<>3)', '注意：保险管理费的往来单位一般是保险公司'),
             (f'AND({ct}={T["发工资"]},{ptyped},{e}<=0)', '注意：发工资的对方不在【员工】（只冲应付工资合计，不算到人）'),
             (f'AND({ptyped},{p}<=0,{e}<=0,NOT({party_need}),{ct}<>{T["发工资"]})', '注意：往来单位不在表里（这个类别不用往来单位，不算）'),
-            (f'AND({c("dd")}>0,{kk}<>"",{c("wbr")}=0,COUNTIF(补充车牌键,{kk})>0)',
-             '注意：【维修单补充】有这台车，但接车日期对不上（返点、施救费扣不到外勤）'),
             (f'AND({okr},N({K_}{r})<-0.005,{c("acc_t")}<>2,{c("acc_t")}<>3)', '注意：这个账户的余额是负数'),
         ], empty_if=f'NOT({content})')
         f['err'] = err_flag(c('tip'))
-        put(ws, r, C, f, ZJ_HIDDEN, {'du': DATE, 'net': MONEY, 'outp': MONEY, 'dsc': MONEY, 'intr': MONEY, 'dz': MONEY, 'bal': MONEY,
-                                     'pbal': MONEY, 'tsum': MONEY, 'tot': MONEY, 'sk': '0', 'kk': GEN})
+        put(ws, r, C, f, ZJ_HIDDEN, {'du': DATE, 'net': MONEY, 'outp': MONEY, 'dsc': MONEY, 'intr': MONEY, 'dza': MONEY, 'bal': MONEY,
+                                     'st': MONEY, 'tsum': MONEY, 'tot': MONEY, 'sk': '0', 'kk': GEN})
     finish(ws, C, ZJ_HIDDEN, C['tip'], ZJ1, last)
     print_to_last(ws, [C['date'], C['memo'], C['inc'], C['out']], C['err'], last, ZJ1)
     dv(ws, '=L_账户', f'{C["acct"]}{R0}:{C["acct"]}{ZJ1}')
     dv(ws, '=L_单位', f'{C["party"]}{R0}:{C["party"]}{ZJ1}', stop=False)
     dv(ws, '=L_类别', f'{C["cat"]}{R0}:{C["cat"]}{ZJ1}', warn=True)
     dv(ws, '=L_账户', f'{C["peer"]}{R0}:{C["peer"]}{ZJ1}')
+
+
+def build_cp(wb):
+    """段末检查点（资金流水每 ZJ_SEG 行一段）：【基础资料】隐藏栏每个账户到这一段末的余额、所有账户合计；【贷款台账】隐藏栏每笔贷款到这一段末
+    记了几笔还贷款。资金流水每一行只加自己这一段，改一笔只重算这一段和后面的检查点。"""
+    C = ZJc
+    jc, dk = wb[JC], wb[DK]
+    z = q(ZJ)
+    rg = lambda k, a, b: f'{z}${C[k]}${a}:${C[k]}${b}'
+    helper(jc, ACC0 - 1, CL(CP0 - 1), '段末余额→')
+    for sg in range(1, N_SEG + 1):
+        ss, se = R0 + (sg - 1) * ZJ_SEG, min(ZJ1, R0 + sg * ZJ_SEG - 1)
+        L_ = cp_col(sg)
+        helper(jc, ACC0 - 1, L_, f'第{sg}段末（{ss}～{se}行）')
+        for a in range(1, N_ACC + 1):
+            r = ACC0 + a - 1
+            prev = f'N({ACCc["open"]}{r})' if sg == 1 else f'{cp_col(sg - 1)}{r}'
+            helper(jc, r, L_, (f'=ROUND({prev}+SUMIFS({rg("net", ss, se)},{rg("ak", ss, se)},{a})'
+                               f'-SUMIFS({rg("net", ss, se)},{rg("pk", ss, se)},{a}),2)'), MONEY)
+        prev = 'SUMIFS(账户期初,账户有效,1)' if sg == 1 else f'{cp_col(sg - 1)}{CP_TOT}'
+        helper(jc, CP_TOT, L_, f'=ROUND({prev}+SUM({rg("st", ss, se)}),2)', MONEY)
+        jc.column_dimensions[L_].hidden = True
+        D_ = CL(DK_CP0 + sg - 1)
+        helper(dk, 3, D_, f'第{sg}段末还款笔数')
+        for i in range(1, DK1 - R0 + 2):
+            r = R0 + i - 1
+            prev = '' if sg == 1 else f'N({CL(DK_CP0 + sg - 2)}{r})+'
+            helper(dk, r, D_, f'={prev}COUNTIF({rg("rk", ss, se)},{i})', INT)
+        dk.column_dimensions[D_].hidden = True
+    helper(jc, CP_TOT, CL(CP0 - 1), '所有账户合计→')
+    jc.column_dimensions[CL(CP0 - 1)].hidden = True
 
 
 # ===================================================================== 应收应付登记
@@ -203,8 +235,10 @@ def build_ys(ws):
              'mi': f'=IF({okr},{mon(du)},0)',
              'hamt': f'=IF({okr},IF({c("kind_i")}=1,1,-1)*ROUND(N({c("amt")}),2),0)',
              'kk': f'=IF({tr(c("ref"))}="","",{skey(c("ref"))})',
-             'wbr': f'=IF(AND({okr},{c("dd")}>0,{kk}<>""),{ded_row(kk, du)},0)',
-             'dz': f'=IF({c("wbr")}>0,-{c("hamt")},0)',
+             'docid': f'=IF(AND({okr},{c("dd")}>0,{kk}<>""),IFERROR(MATCH({kk},销售单号,0),0),0)',
+             'pid': f'=IF(AND({okr},{c("dd")}>0,{kk}<>"",{c("docid")}=0),IFERROR(MATCH({kk},销售车牌键,0),0),0)',
+             'dza': f'=IF(AND({okr},{c("dd")}>0,{kk}<>""),-{c("hamt")},0)',
+             **ded_cols(c, du),
              'sk': f'=IF({okr},{du}*100000+{SK_OFF["ys"] + j},0)'}
         f['tip'] = codechain(datechk(c('date'), du, '没填日期', '（开账以前的，不算：开账那天还欠的填【往来单位】期初）') + [
             (f'{c("kind_i")}=0', '没选应收／应付'), (f'{c("kind_i")}<0', '应收／应付从下拉选'),
@@ -218,7 +252,7 @@ def build_ys(ws):
             (f'AND({c("kind_i")}=2,{plv}=1)', '注意：应付一般选成本费用类的类别'),
             (f'AND({tr(c("due"))}<>"",NOT(ISNUMBER({c("due")})))', '注意：到期日不是日期')], empty_if=f'NOT({content})')
         f['err'] = err_flag(c('tip'))
-        put(ws, r, C, f, YS_HIDDEN, {'du': DATE, 'hamt': MONEY, 'dz': MONEY, 'sk': '0', 'kk': GEN})
+        put(ws, r, C, f, YS_HIDDEN, {'du': DATE, 'hamt': MONEY, 'dza': MONEY, 'sk': '0', 'kk': GEN})
     finish(ws, C, YS_HIDDEN, C['tip'], YS1, last)
     print_to_last(ws, [C['date'], C['party'], C['amt']], C['err'], last, YS1)
     dv(ws, ','.join(YS_KINDS), f'{C["kind"]}{R0}:{C["kind"]}{YS1}')
@@ -248,12 +282,15 @@ def build_gz(ws):
         calc_cell(ws, r, C['ssp'], f'=IF({e}>0,N(INDEX(员工社保个人,{e})),"")', MONEY)
         calc_cell(ws, r, C['ssc'], f'=IF({e}>0,N(INDEX(员工社保公司,{e})),"")', MONEY)
         nums = numok(c('base'), c('perf'), c('allow'), c('other'), c('deduct'), c('ssp'), c('tax'), c('ssc'))
-        dup = 'FALSE' if r == R0 else (f'COUNTIFS(${C["e"]}${R0}:{C["e"]}{r - 1},{e},${C["mi"]}${R0}:{C["mi"]}{r - 1},{mraw},'
-                                        f'${C["ok"]}${R0}:{C["ok"]}{r - 1},1)>0')
+        # 同一个人同一个月上面已经有一行：按查重键（不含外勤绩效：绩效跟着资金流水变，放进来改一笔资金流水整张工资表都要重查）
+        kx = c('kx')
+        dup = 'FALSE' if r == R0 else f'AND({kx}>0,COUNTIF(${C["kx"]}${R0}:{C["kx"]}{r - 1},{kx})>0)'
+        nums_np = numok(c('base'), c('allow'), c('other'), c('deduct'), c('ssp'), c('tax'), c('ssc'))
         post_i = f'IFERROR(MATCH({esc(tr(c("post")))},岗位,0),0)'
         f = {'du': '=' + dval(c('month')),
              'e': '=' + idx_or_bad(c('name'), '员工'),
-             'ok': f'=IF(AND({mraw}>=1,{mraw}<={N_MON},{ev(e)},{nums},NOT({dup})),1,0)',
+             'kx': f'=IF(AND({mraw}>=1,{mraw}<={N_MON},{ev(e)},{nums_np}),{e}*1000+{mraw},0)',
+             'ok': f'=IF(AND({kx}>0,{numok(c("perf"))},NOT({dup})),1,0)',
              'mi': f'=IF({c("ok")}=1,{mraw},0)',
              'to_i': (f'=IF({e}<=0,0,IF({tr(c("post"))}=TRIM(INDEX({yg_("post")},{e})&""),N(INDEX(员工计入码,{e})),'
                       f'IF({post_i}>0,N(INDEX(岗位计入码,{post_i})),N(INDEX(员工计入码,{e})))))'),

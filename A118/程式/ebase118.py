@@ -250,10 +250,26 @@ def stats(ws, last_col, key_col, counted_col, amt_col, r1):
     c.font, c.fill, c.alignment = F_TOTAL, FILL_TOTAL, A_VC
 
 
-def block_f(r, bcol):
-    """block number: +1 at every 合计 row (a cell that is exactly 合计 / 合计: / 合计：, not a header like 合计金额)
-    and whenever the 批次 label changes."""
+def batch_f(r, C, r1=None):
+    """分批 without a running block number (a running number makes every row below recalc and every lookup on it re-notified):
+    bnd＝1 where a new block starts (a 合计 row: a cell that is exactly 合计 / 合计: / 合计：, not a header like 合计金额; or the 批次
+    label changes; only this row and the one above), bs＝the first row of this row's block (rows go down from the last bnd), br＝the row
+    number where a block starts (blank elsewhere: MINIFS(br,br,">"&x) is the next block after row x), rn＝the row number.
+    A row is counted (not a repeat) when the first row with its key is at or after bs, i.e. in the same block (same as comparing
+    block numbers)."""
     p = r - 1
+    tot = f'OR(COUNTIF($A{r}:$Z{r},"合计")>0,COUNTIF($A{r}:$Z{r},"合计?")>0)'
     if r == R0:
-        return f'=IF(OR(COUNTIF($A{r}:$Z{r},"合计")>0,COUNTIF($A{r}:$Z{r},"合计?")>0),1,0)'
-    return f'=N({bcol}{p})+IF(OR(AND($AA{r}<>"",$AA{r}<>$AA{p}),COUNTIF($A{r}:$Z{r},"合计")>0,COUNTIF($A{r}:$Z{r},"合计?")>0),1,0)'
+        f = {'bnd': f'IF({tot},1,0)', 'bs': 'ROW()', 'br': '""', 'rn': 'ROW()'}
+    else:
+        f = {'bnd': f'IF(OR(AND($AA{r}<>"",$AA{r}<>$AA{p}),{tot}),1,0)', 'bs': f'IF({C["bnd"]}{r}=1,ROW(),{C["bs"]}{p})',
+             'br': f'IF({C["bnd"]}{r}=1,ROW(),"")', 'rn': 'ROW()'}
+    if r1 is not None:              # nbr＝下一批的第一行（往上带；这一批到 nbr-1 为止）
+        f['nbr'] = '1E+9' if r == r1 else f'IF({C["bnd"]}{r + 1}=1,ROW()+1,{C["nbr"]}{r + 1})'
+    return f
+
+
+def next_block(C, r1, after):
+    """the first row of the next block after row `after` (a big number when there is none)"""
+    br = f'${C["br"]}${R0}:${C["br"]}${r1}'
+    return f'IF(_xlfn.MINIFS({br},{br},">"&{after})=0,1E+9,_xlfn.MINIFS({br},{br},">"&{after}))'

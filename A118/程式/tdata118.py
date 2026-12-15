@@ -44,6 +44,9 @@ def make(clean=False):
         dict(date=D(2026, 7, 22), memo='收款写了往来单位但不在表', cat='收-维修收入', inc=99, acct='现金', party='某车主'),
         dict(date=D(2026, 7, 23), memo='还款记成收入', cat='支-还贷款', inc=100, acct='交行对公', ref='GH-2025-01'),
         dict(date=D(2026, 8, 2), memo='施救费车牌对不上接车', cat='支-背车费', out=60, acct='现金', ref='桂A·H6608'),
+        dict(date=D(2026, 8, 28), memo='客户返点（填维修单号）', cat='支-业务费', out=25, acct='现金', ref='A260826009'),
+        dict(date=D(2026, 8, 10), memo='拖车费（接车日期以前很久）', cat='支-背车费', out=30, acct='现金', ref='桂AMR001'),
+        dict(date=D(2026, 8, 20), memo='人保赔款（只写单号）', inc=1000, acct='交行对公', cat='收-维修收入', ref='A260811001'),
     ]
     b['ys'] = (b.get('ys') or []) + [
         dict(date=D(2026, 7, 31), kind='应付', party='兴旺外修', cat='支-外修费', amt=620, ref='桂A·H6611', memo='7月外修'),
@@ -53,6 +56,7 @@ def make(clean=False):
         dict(date=D(2026, 8, 12), kind='应付', party='兴旺外修', cat='支-外修费', amt=-5, memo='负数'),
         dict(date=D(2026, 8, 13), kind='应收', party='宏达修理厂', cat='支-外修费', amt=50, memo='应收选了费用'),
         dict(date=D(2026, 8, 14), kind='应付', party='兴旺外修', cat='收-洗车', amt=20, due='下个月', memo='应付选了收入'),
+        dict(date=D(2026, 8, 27), kind='应付', party='安驰拖车', cat='支-背车费', amt=40, ref='桂APY002', memo='拖车费（月底一起付）'),
     ]
     # 汽修导入：整批重贴一次（不算）、一张单金额改过、开账以前的单、对照里没有的修理类别、付款方填错的
     xs = b['xs']
@@ -72,7 +76,17 @@ def make(clean=False):
     xs.append(dict(v=[D(2026, 8, 27), D(2026, 8, 25), D(2026, 8, 27), 'A260827009', '车主乙', '桂APY002', '丰田卡罗拉', None, '事故', '前杠喷漆',
                       900, 900, None, None, '前杠', 1, '个', 1200, 1200, None, 0, 1, 0, 2100], batch='补录'))
     xs.append(dict(v=[None, '完工日期没填', None, 'A260828009', '车主丙', '桂ANF003'] + [None] * 18, batch='补录'))
-    xs.append(dict(v=['合计:', None, None, '5项'] + [None] * 20, batch='补录'))
+    # 修理类别没写的单，后来重贴的那批写了：这张单的修理类别用写了的那个（重贴的行不算钱）
+    nocat = [D(2026, 8, 29), D(2026, 8, 29), D(2026, 8, 29), 'A260829009', '车主丁', '桂ANC004', '五菱宏光', None, None, '换机油', 80, 80,
+             None, None, '机油', 1, '桶', 150, 150, None, 0, 1, 0, 230]
+    xs.append(dict(v=list(nocat), batch='补录'))
+    xs.append(dict(v=['合计:', None, None, '6项'] + [None] * 20, batch='补录'))
+    again = list(nocat)
+    again[8] = '保养'
+    xs.append(dict(v=again, batch='补录重贴'))
+    # 同一台车同一天接车、两张单（第二张单号填在【维修单补充】）
+    xs.append(dict(v=[D(2026, 8, 30), D(2026, 8, 25), D(2026, 8, 30), 'A260830009', '车主乙', '桂APY002', '丰田卡罗拉', None, '维修', '换轮胎',
+                      100, 100, None, None, '轮胎', 2, '条', 400, 800, None, 0, 1, 0, 900], batch='补录重贴'))
     cg = b['cg']
     cg.append(dict(v=list(CG_HEADERS), batch='补'))
     cg.append(dict(v=['AJH2608299999', None, D(2026, 8, 29), '路边汽配', None, None, 'X1', '螺丝', '螺丝', None, None, '配件仓库', 10, '个', 2, 20,
@@ -96,7 +110,8 @@ def make(clean=False):
            dict(rd=D(2026, 8, 25), plate='桂APY002', emp='王强'),
            dict(rd=D(2026, 8, 20), plate='桂ANONE1', emp='王强'),
            dict(rd=D(2026, 8, 24), plate='桂AMR001', emp='刘建华', btype='保养', rate='6%'),
-           dict(rd=D(2026, 8, 1), plate='桂A·H6611', emp='某外勤')]
+           dict(rd=D(2026, 8, 1), plate='桂A·H6611', emp='某外勤'),
+           dict(rd=D(2026, 8, 25), plate='桂APY002', doc='A260830009', emp='陈伟')]
     b['gz'] = b['gz'] + [dict(month=D(2026, 8, 15), name='王强', other=100),
                          dict(month=D(2026, 8, 1), name='不认识的人', other=100),
                          dict(month=D(2026, 8, 1), name='赵小军', post='管理', other=50)]

@@ -102,14 +102,15 @@ def cmp_entry(c, wb, en, tp):
             c.eq(f'ZJ{r} cat', g('cat'), x['cat'])
         c.eq(f'ZJ{r} tot', g('tot'), x['tot'])
         c.eq(f'ZJ{r} bal', g('bal'), x['bal'] if x['bal'] is not None else '')
-        for k in ('ok', 'mi', 'eff', 'net', 'pu', 'peer_i', 'dsc', 'intr', 'wbr', 'dz', 'sk', 'lr', 'ln', 'plc', 'dd', 'acc_i'):
+        for k in ('ok', 'mi', 'eff', 'net', 'pu', 'peer_i', 'dsc', 'intr', 'docid', 'pid', 'dza', 'wk', 'sk', 'lr', 'ln', 'plc', 'dd',
+                  'acc_i'):
             c.eq(f'ZJ{r} {k}', g(k), x[k])
     ys = wb[YS]
     for i, x in enumerate(en.ys):
         r = R0 + i
         g = lambda k: ys[f'{YSc[k]}{r}'].value
         c.eq(f'YS{r} tip', g('tip'), tp[YS][i])
-        for k in ('ok', 'mi', 'hamt', 'wbr', 'dz', 'sk', 'plc', 'p'):
+        for k in ('ok', 'mi', 'hamt', 'docid', 'pid', 'dza', 'wk', 'sk', 'plc', 'p'):
             c.eq(f'YS{r} {k}', g(k), x[k])
     xs = wb[XS]
     for i, x in enumerate(en.xs):
@@ -155,7 +156,7 @@ def cmp_entry(c, wb, en, tp):
         r = R0 + i
         g = lambda k: wbs[f'{WBc[k]}{r}'].value
         c.eq(f'WB{r} tip', g('tip'), tp[WB][i])
-        for k in ('xr', 'pmi', 'perfu', 'e', 'pu', 'tu', 'ok', 'fdate'):
+        for k in ('xr', 'pmi', 'perfu', 'e', 'pu', 'tu', 'ok', 'fdate', 'rebs', 'ress', 'pid', 'xrf', 'pdk', 'pfirst', 'early'):
             c.eq(f'WB{r} {k}', g(k), x[k])
         c.eq(f'WB{r} perf', g('perf'), x['perf'])
         c.eq(f'WB{r} payer', g('payer'), TR(x['payer']))
@@ -163,6 +164,10 @@ def cmp_entry(c, wb, en, tp):
         for k in ('base', 'reb', 'res'):
             if x['w'].get(k) is None:
                 c.eq(f'WB{r} {k}', g(k), x[k])
+        xr_ = en.xs[x['xr'] - 1] if x['xr'] else None                 # 维修单的修理类别、合计、车主（导入那张单的）
+        c.eq(f'WB{r} cat', g('cat'), xr_['cat'] if xr_ else '')
+        c.eq(f'WB{r} amt', g('amt'), xr_['otot'] if xr_ else '')
+        c.eq(f'WB{r} owner', g('owner'), xr_['owner'] if xr_ else '')
     gz = wb[GZ]
     for i, x in enumerate(en.gz):
         r = R0 + i
