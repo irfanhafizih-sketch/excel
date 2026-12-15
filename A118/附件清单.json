@@ -1,0 +1,25 @@
+{
+  "projectCode": "A118",
+  "date": "2026-12-15",
+  "fileCount": 3,
+  "files": [
+    {
+      "filename": "A078-1_录入本.xlsx",
+      "path": "原版/2026-12-15/A078-1_录入本.xlsx",
+      "bytes": 13328378,
+      "sha256": "05cef4efe5369a0897e992834080ee71c90ea514dda4cd6488ad7497f7822d84"
+    },
+    {
+      "filename": "A078-2_报表本.xlsx",
+      "path": "原版/2026-12-15/A078-2_报表本.xlsx",
+      "bytes": 4892108,
+      "sha256": "4a91605566d3b4925e38c171cd28f5fdb01d1f99f50b45694b1073ec233d1cb4"
+    },
+    {
+      "filename": "codex-clipboard-824c17d3-d5d1-4a77-8404-fa2d0dd408fd.jpg",
+      "path": "原版/2026-12-15/codex-clipboard-824c17d3-d5d1-4a77-8404-fa2d0dd408fd.jpg",
+      "bytes": 211940,
+      "sha256": "a66cb7dbc267da1afba5b383ce3b59cc6754f5c546c8a9fa924381fb5d139d17"
+    }
+  ]
+}
