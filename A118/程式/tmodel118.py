@@ -420,19 +420,18 @@ class Entry:
         for i, x in enumerate(self.xs):
             x['first'] = (docs.index(x['doc']) + 1) if x['doc'] else None
             x['cnt'] = 1 if x['doc'] and self.xs[x['first'] - 1]['block'] == x['block'] else 0
-        cat_of = {}                                              # 修理类别：这张单（同一个单号的所有行）第一个有写的
-        for x in self.xs:
-            if x['doc'] and x['catraw'] and x['doc'] not in cat_of:
-                cat_of[x['doc']] = x['catraw']
         for i, x in enumerate(self.xs):
-            x['cat'] = cat_of.get(x['doc'], '') if x['doc'] else ''
+            x['cat'] = self.xs[x['first'] - 1]['catraw'] if x['doc'] else ''      # 修理类别：这张单第一行的
             x['pk'] = '#' + x['plate'] if x['doc'] else ''
             x['dk'] = '#' + x['doc'] if x['doc'] else ''
             x['dkc'] = x['dk'] if x['cnt'] == 1 else ''
             x['dpk'] = f"{x['pk']}|{gen(x['date'])}" if x['doc'] else ''
             x['oft'] = 1 if x['cnt'] == 1 and x['first'] == i + 1 else 0
+        self._runs(self.xs, lambda y: True)
         for x in self.xs:
-            x['otot'] = sum(y['amt'] for y in self.xs if y['dkc'] == x['dk'] and y['dkc']) if x['oft'] == 1 else None
+            # 这张单的合计（报表本在第一行按首次行加总计入的行）；录入本的本单合计显示在最后一行
+            x['dtot'] = sum(y['amt'] for y in self.xs if y['dkc'] == x['dk'] and y['dkc']) if x['oft'] == 1 else None
+            x['otot'] = x['brun'] if x['cnt'] == 1 and x['lst'] == 1 else None
         self.cars = self.b.get('cars') or []
         keys = []
         self.car_k, self.car_p = [], []
@@ -494,7 +493,22 @@ class Entry:
             x['ok'] = 1 if x['cnt'] == 1 and self.pv(x['p']) and x['date'] >= self.open and self.mon(x['date']) <= N_MON else 0
             x['mi'] = self.mon(x['date']) if x['ok'] else 0
         for x in self.cg:
-            x['otot'] = (sum(y['amt'] for y in self.cg if y['dkc'] == x['dkc'] and y['ok'] == 1) if x['oft'] == 1 and x['ok'] == 1 else None)
+            x['okl'] = 1 if x['doc'] and self.pv(x['p']) and x['date'] >= self.open and self.mon(x['date']) <= N_MON else 0
+        self._runs(self.cg, lambda y: y['okl'] == 1)
+        for x in self.cg:
+            x['dtot'] = (sum(y['amt'] for y in self.cg if y['dkc'] == x['dkc'] and y['ok'] == 1) if x['oft'] == 1 and x['ok'] == 1 else None)
+            x['otot'] = x['brun'] if x['ok'] == 1 and x['lst'] == 1 else None
+
+    @staticmethod
+    def _runs(rows, use):
+        """本批累计：这张单在这一批、到这一行为止（use 的行）的金额；接着的最后一行：下一行换了单号或换批（最后一行之后都是空行）"""
+        for i, x in enumerate(rows):
+            if not x['doc']:
+                x['brun'], x['lst'] = 0.0, 0
+                continue
+            x['brun'] = sum(y['amt'] for y in rows[:i + 1] if y['doc'] == x['doc'] and y['block'] == x['block'] and use(y))
+            nx = rows[i + 1] if i + 1 < len(rows) else None
+            x['lst'] = 1 if nx is None or nx['doc'] != x['doc'] or nx['block'] != x['block'] else 0
 
     def _ll(self):
         rows = self.b.get('ll') or []
@@ -554,9 +568,9 @@ class Entry:
             xr = (match(sales_doc, mdoc) or 0) if mdoc else 0
             self.wb.append(dict(j=j, w=w, du=du, pk=pk, dk=dk, fdate=fdate, mdoc=mdoc, xr=xr))
         seen = []
-        for x in self.wb:
-            dup = x['mdoc'] != '' and x['mdoc'] in seen
-            seen.append(x['mdoc'])
+        for x in self.wb:                              # 上面有同一张维修单（导入行一样）
+            dup = x['xr'] > 0 and x['xr'] in seen
+            seen.append(x['xr'])
             x['dup'] = dup
             x['ok'] = 1 if x['pk'] != '' and not dup else 0
             x['pkf'] = x['pk'] if x['ok'] else ''
@@ -572,17 +586,21 @@ class Entry:
                 x['pu'] = (i if self.dw[i - 1]['ok'] == 1 else -1) if i else -1
 
     def _xs_pay(self):
+        """录入本的销售导入只算自动的付款方（pa）、业务类型（tauto）；报表本再按【维修单补充】（有效的第一行有这张单、填了付款方／业务类型）
+        换：pu、tc 是报表本用的"""
         wb_doc = [x['mdocf'] for x in self.wb]
         for x in self.xs:
             if not x['doc']:
-                x.update(wbr=0, pu=0, tauto=0, tc=0, ok=0, mi=0)
+                x.update(wbr=0, pu=0, tauto=0, tauto_f=0, tc=0, ok=0, mi=0)
                 continue
-            x['wbr'] = (match(wb_doc, x['dk']) or 0) if x['cnt'] == 1 else 0
+            x['wbr'] = match(wb_doc, x['dk']) or 0
             w = self.wb[x['wbr'] - 1] if x['wbr'] else None
             x['pu'] = w['pu'] if w and w['pu'] > 0 else x['pa']
-            ins = x['pu'] > 0 and self.dw[x['pu'] - 1]['ti'] == 3
             b = x['base']
-            x['tauto'] = (1 if ins else 2) if b == 1 else (4 if b == 0 else b - 1)
+            ins_a = x['pa'] > 0 and self.dw[x['pa'] - 1]['ti'] == 3
+            x['tauto'] = (1 if ins_a else 2) if b == 1 else (4 if b == 0 else b - 1)
+            ins = x['pu'] > 0 and self.dw[x['pu'] - 1]['ti'] == 3
+            x['tauto_f'] = (1 if ins else 2) if b == 1 else (4 if b == 0 else b - 1)
         for x in self.wb:                              # 业务类型（淡绿＝修理类别对照；事故维修按这一行的付款方，没有就自动的）
             xs = self.xs[x['xr'] - 1] if x['xr'] else None
             w = x['w']
@@ -599,8 +617,8 @@ class Entry:
             if not x['doc']:
                 continue
             w = self.wb[x['wbr'] - 1] if x['wbr'] else None
-            x['tc'] = w['tu'] if w and w['tu'] > 0 else x['tauto']
-            x['ok'] = 1 if x['cnt'] == 1 and x['pu'] > 0 and x['date'] >= self.open and self.mon(x['date']) <= N_MON else 0
+            x['tc'] = w['tu'] if w and w['tu'] > 0 else x['tauto_f']
+            x['ok'] = 1 if x['cnt'] == 1 and x['pa'] > 0 and x['date'] >= self.open and self.mon(x['date']) <= N_MON else 0
             x['mi'] = self.mon(x['date']) if x['ok'] else 0
 
     # ------------------------------------------------------------------ 资金流水
@@ -653,8 +671,8 @@ class Entry:
             mi = self.mon(du) if ok else 0
             party_need = ct in (T['收款'], T['付款'], T['保险管理费'], T['往来款'])
             ptyped = TR(g('party')) != ''
-            # 收钱没填往来单位：车牌／单号对上维修单就记给那张单的付款方
-            by_ref = xo = 0
+            # 收钱没填往来单位：录入本记给散客（pua）；报表本按车牌／单号对上维修单（xo）就记给那张单的付款方（pu：按【维修单补充】换过的）
+            by_ref = by_ref_a = xo = 0
             if kk and ct == T['收款'] and not ptyped:
                 i = match(sales_doc, kk)
                 if not i:
@@ -662,15 +680,17 @@ class Entry:
                     d1 = max(cands) if cands else 0
                     i = match(sales_dpk, f'{kk}|{gen(d1)}') if d1 > 0 else 0
                 by_ref = self.xs[i - 1]['pu'] if i else 0
+                by_ref_a = self.xs[i - 1]['pa'] if i else 0
                 xo = i or 0
             # 没填往来单位的收款要有散客（【基础资料】①）才算（不看对上的维修单：那样一贴导入资金流水就整张重算）
             pok = (self.pv(p) or (not ptyped and self.skp > 0)) if ct == T['收款'] else self.pv(p)
             if ct == T['收款']:
                 pu = p if self.pv(p) else ((by_ref if by_ref > 0 else self.skp) if not ptyped and self.skp > 0 else 0)
+                pua = p if self.pv(p) else (self.skp if not ptyped and self.skp > 0 else 0)
             elif party_need:
-                pu = p if self.pv(p) else 0
+                pu = pua = p if self.pv(p) else 0
             else:
-                pu = 0
+                pu = pua = 0
             if ct in (T['借款'], T['还贷款']):
                 lr = 0 if kk == '' else (match(self.dk_ids, TR(g('ref'))) or -1)
             else:
@@ -714,7 +734,7 @@ class Entry:
             if ok and peer_i == 0:
                 tsum = xround(tsum + net, 2)
             x = dict(j=j, row=row, content=content, du=du, acc_i=acc_i, p=p, e=e, cat=cat, cat_i=cat_i, cat_ok=cat_ok, ct=ct, plc=plc, ln=ln,
-                     dd=dd, kk=kk, ok=1 if ok else 0, mi=mi, pu=pu, lr=lr, loan_ok=loan_ok, praw=praw, peer_ok=peer_ok, net=net, eff=eff,
+                     dd=dd, kk=kk, ok=1 if ok else 0, mi=mi, pu=pu, pua=pua, lr=lr, loan_ok=loan_ok, praw=praw, peer_ok=peer_ok, net=net, eff=eff,
                      peer_i=peer_i, dsc=dsc, outp=outp, intr=intr, bal=bal_v, pbal=pbal_v, tsum=tsum, ptyped=ptyped, xo=xo,
                      party_need=party_need, inc=N(g('inc')), acc_t=self.acc[acc_i - 1]['t'] if acc_i > 0 else 0)
             x['tot'] = tsum if content else ''
@@ -744,10 +764,10 @@ class Entry:
             self.ys.append(x)
 
     def _wb_ded(self):
-        """返点、施救费（类别有外勤扣减、填了车牌／单号）：【维修单补充】来找——填的是维修单号的（在【汽修_销售导入】找得到）算那张单那一行，
-        填车牌的算这台车接车前 DED_BEFORE 天到下一次接车前 DED_BEFORE 天（这台车这一天第一行）；车牌、单号都换成在销售导入第几行比"""
-        xs_dk = [x['dk'] for x in self.xs]
-        xs_pk = [x['pk'] for x in self.xs]
+        """返点、施救费（类别有外勤扣减、填了车牌／单号、扣减额不是 0）：资金流水、应收应付登记每一行先找是【维修单补充】哪一行（扣减键）——
+        填车牌的算这台车（维修单补充自己填的车牌）接车日期 ≤ 这一天＋DED_BEFORE 最晚的那一次（这台车这一天的第一行）；比这台车第一次接车还早的
+        记负的（这台车最早接车那一行）；车牌在维修单补充没有的是 0。维修单补充（有效的行）＝车牌对上这一行的＋对上下面重复行（同一张单）的
+        ＋填这张单单号的（扣减单号键＝车牌／单号｜扣减码）"""
         for x in self.zj + self.ys:
             if x in self.zj:
                 on = x['eff'] == T['损益'] and x['dd'] > 0 and x['kk'] != ''
@@ -755,49 +775,35 @@ class Entry:
             else:
                 on = x['ok'] == 1 and x['dd'] > 0 and x['kk'] != ''
                 x['dza'] = -x['hamt'] if on else 0.0
-            x['docid'] = (match(xs_dk, x['kk']) or 0) if on else 0
-            x['pid'] = (match(xs_pk, x['kk']) or 0) if on and x['docid'] == 0 else 0
+            x['kkd'] = f"{x['kk']}|{x['dd']}" if x['dza'] != 0 else ''
         rows = self.zj + self.ys
         for x in self.wb:
-            x['pid'] = (match(xs_pk, x['pk']) or 0) if x['ok'] else 0
-        for x in self.wb:
-            x['xrf'] = x['xr'] if x['ok'] else 0
-            x['pdk'] = x['pid'] * 100000 + x['du'] if x['ok'] and x['pid'] > 0 else 0
-        # 资金流水、应收应付登记每一行先对好是维修单补充哪一行：单号＝那张单那一行；车牌＝这台车接车日期 ≤ 这一天＋DED_BEFORE 最晚的那一次
+            x['pkd'] = f"{x['pk']}|{gen(x['du'])}" if x['pk'] else ''
+        lo = lambda t: t.lower()                       # 文字比较不分大小写（同 Excel）
         for z in rows:
-            z['wt'] = 0
-            if z['pid'] > 0:
-                ds = [w['du'] for w in self.wb if w['pid'] == z['pid'] and w['du'] <= z['du'] + DED_BEFORE]
-                z['wt'] = max(ds) if ds else 0
-            if z['docid'] > 0:
-                z['wj'] = next((w['j'] for w in self.wb if w['xrf'] == z['docid']), 0)
-            elif z['wt'] > 0:
-                z['wj'] = next((w['j'] for w in self.wb if w['pdk'] == z['pid'] * 100000 + z['wt']), 0)
-            else:
-                z['wj'] = 0
-            z['ew'] = z['pid'] if z['pid'] > 0 and z['wt'] == 0 and z['dza'] != 0 else 0
-            # 一栏：对上的那一行×10＋扣减码；车牌比第一次接车还早的＝负的车牌行
-            z['wk'] = z['wj'] * 10 + z['dd'] if z['wj'] > 0 else -z['ew']
+            z['wk'] = 0
+            if z['dza'] == 0:
+                continue
+            same = [w for w in self.wb if w['pk'] and lo(w['pk']) == lo(z['kk'])]
+            ds = [w['du'] for w in same if w['du'] <= z['du'] + DED_BEFORE]
+            if ds:
+                z['wk'] = match([w['pkd'] for w in self.wb], f"{z['kk']}|{gen(max(ds))}") * 10 + z['dd']
+            elif same:
+                z['wk'] = -match([w['pkd'] for w in self.wb], f"{z['kk']}|{gen(min(w_['du'] for w_ in same))}")
+        for x in self.wb:
+            for k in (1, 2):
+                x[f'rw{k}'] = sum(z['dza'] for z in rows if z['wk'] == x['j'] * 10 + k) if x['pk'] else 0.0
+            x['early'] = sum(1 for z in rows if z['wk'] == -x['j']) if x['pk'] else 0
         for x in self.wb:
             if not x['ok']:
-                x.update(nd=0, pfirst=0, early=0, rebs=0.0, ress=0.0)
+                x.update(rebs=0.0, ress=0.0)
                 continue
-            same = [w['du'] for w in self.wb if x['pid'] > 0 and w['pid'] == x['pid']]
-            later = [d for d in same if d > x['du']]
-            x['nd'] = min(later) if later else 0
-            # 这台车这一天的第一行（车牌在销售导入找得到的）
-            x['pfirst'] = 1 if x['pdk'] > 0 and next(w['j'] for w in self.wb if w['pdk'] == x['pdk']) == x['j'] else 0
-            lo = x['du'] - DED_BEFORE
-            hi = x['nd'] - DED_BEFORE if x['nd'] else 1e9
             for key, k in (('rebs', 1), ('ress', 2)):
-                v = 0.0
-                if x['pfirst'] and x['pid'] > 0:
-                    v += sum(z['dza'] for z in rows if z['pid'] == x['pid'] and z['dd'] == k and lo <= z['du'] < hi)
+                v = x[f'rw{k}']
                 if x['xr'] > 0:
-                    v += sum(z['dza'] for z in rows if z['docid'] == x['xr'] and z['dd'] == k)
+                    v += sum(w[f'rw{k}'] for w in self.wb if w['xr'] == x['xr'] and not w['ok'])
+                    v += sum(z['dza'] for z in rows if lo(z['kkd']) == lo(f"{x['mdoc']}|{k}"))
                 x[key] = v
-            x['early'] = (sum(1 for z in rows if z['pid'] == x['pid'] and z['dza'] != 0 and z['du'] < lo)
-                          if x['pfirst'] and x['pid'] > 0 and min(same) == x['du'] else 0)
         for x in self.wb:
             w = x['w']
             j = x['j']
@@ -807,7 +813,8 @@ class Entry:
             r = rate_of(x['rate'])
             x['rate_u'] = (self.yg[e - 1]['rate_u'] if e > 0 else self.rate) if r == '' else r
             xs = self.xs[x['xr'] - 1] if x['xr'] else None
-            x['base'] = w['base'] if w.get('base') is not None else (xs['otot'] if xs else '')
+            x['otot'] = xs['dtot'] if xs else 0
+            x['base'] = w['base'] if w.get('base') is not None else (xs['dtot'] if xs else '')
             x['reb'] = w['reb'] if w.get('reb') is not None else (x['rebs'] if x['ok'] else '')
             x['res'] = w['res'] if w.get('res') is not None else (x['ress'] if x['ok'] else '')
             x['pm'] = w['pm'] if w.get('pm') is not None else (x['fdate'] if x['fdate'] > 0 else '')
@@ -960,7 +967,7 @@ def tips(en):
             (ct == T['借款'] and x['kk'] != '' and not x['loan_ok'], '贷款号不在【贷款台账】（或那一行有问题）'),
             (not numok(r.get('disc')), '优惠／折让要填数字'),
             (N(r.get('disc')) != 0 and ct not in (T['收款'], T['付款']), '注意：优惠／折让只用在收款、付款（这个不算）'),
-            (ct == T['收款'] and not ptyped and en.skp > 0 and x['xo'] == 0, '注意：收款没填往来单位，记给散客'),
+            (ct == T['收款'] and not ptyped and en.skp > 0 and x['kk'] == '', '注意：收款没填往来单位，记给散客'),
             (ct == T['保险管理费'] and en.pv(p) and en.ptype(p) != 3, '注意：保险管理费的往来单位一般是保险公司'),
             (ct == T['发工资'] and ptyped and e <= 0, '注意：发工资的对方不在【员工】（只冲应付工资合计，不算到人）'),
             (ptyped and p <= 0 and e <= 0 and not party_need and ct != T['发工资'], '注意：往来单位不在表里（这个类别不用往来单位，不算）'),
@@ -991,7 +998,6 @@ def tips(en):
     xt = []
     xs_hdr = {k: XS_HEADERS[d - 1] if d else None for k, d in ((k, XS_HEADERS.index(al[0]) + 1 if al[0] in XS_HEADERS else 0)
                                                                for k, n_, al, dd in XS_POS)}
-    wb_pu = {w['j']: w['pu'] for w in en.wb}
     for x in en.xs:
         v = x['v']
         if all(TR(c) == '' for c in v) and TR(x['batch']) == '':
@@ -1000,21 +1006,21 @@ def tips(en):
         tot = any(isinstance(c, str) and c.startswith('合计') for c in v)
         hdr = gen(x['docraw']) == '单号'
         doc = x['doc']
-        same = sum(y['amt'] for y in en.xs if y['doc'] == doc and y['block'] == x['block']) if doc else 0
-        counted = sum(y['amt'] for y in en.xs if y['dkc'] == x['dk'] and y['dkc']) if doc else 0
+        counted = sum(y['amt'] for y in en.xs if y['dkc'] == x['dk'] and y['dkc']) if doc else 0     # 计入的那一批（都在上面）
         xt.append(_chain([
             (doc == '' and (tot or gen(x['docraw']) == '' or hdr), '（不是明细行，不计）'),
             (doc == '' and gen(x['date_raw']) == '', '注意：没有完工日期（还没完工？）先不算，完工后再导入会自动算进去'),
             (doc == '', '日期不对（不是日期），这行没算进去'),
-            (x['cnt'] == 0 and abs(same - counted) > 1e-9, '重复（前面批次导入过，不计）；金额跟前面的不一样：单据改过的话把前面那批的这张单删掉'),
+            (x['cnt'] == 0 and x['lst'] == 1 and xround(x['brun'] - counted, 2) != 0,
+             '重复（前面批次导入过，不计）；金额跟前面的不一样：单据改过的话把前面那批的这张单删掉'),
             (x['cnt'] == 0, '（重复：前面批次导入过，不计）'),
             (doc and x['date'] < en.open, '（开账以前的维修单，不算：开账那天还欠的填【往来单位】期初应收）'),
             (doc and en.mon(x['date']) > N_MON, MON_MSG),
-            (x['pu'] == 0, '付款方找不到（【基础资料】① 散客要在往来单位表）'),
+            (x['pa'] == 0, '付款方找不到（【基础资料】① 散客要在往来单位表）'),
             (x['gzraw'] != '' and not en.pv(x['g']), '注意：挂账单位不在【往来单位】（先加上；现在按车牌、车主找，找不到算散客）'),
-            (x['oft'] == 1 and x['cat'] != '' and x['base'] == 0, '注意：修理类别在【基础资料】③ 没有（按维修算）'),
-            (x['oft'] == 1 and x['wbr'] > 0 and wb_pu.get(x['wbr'], 0) < 0, '注意：【维修单补充】填的付款方不在往来单位（按自动的算）'),
-            (x['oft'] == 1 and N(x['otot']) == 0, '注意：这张单合计是 0')]))
+            (x['oft'] == 1 and x['cat'] == '', '注意：没有修理类别（按维修算）'),
+            (x['oft'] == 1 and x['base'] == 0, '注意：修理类别在【基础资料】③ 没有（按维修算）'),
+            (x['cnt'] == 1 and x['lst'] == 1 and xround(x['brun'], 2) == 0, '注意：这张单合计是 0')]))
     out[XS] = xt
     # ---- 汽修_采购导入
     ct_ = []

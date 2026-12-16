@@ -102,16 +102,26 @@ def cmp_entry(c, wb, en, tp):
             c.eq(f'ZJ{r} cat', g('cat'), x['cat'])
         c.eq(f'ZJ{r} tot', g('tot'), x['tot'])
         c.eq(f'ZJ{r} bal', g('bal'), x['bal'] if x['bal'] is not None else '')
-        for k in ('ok', 'mi', 'eff', 'net', 'pu', 'peer_i', 'dsc', 'intr', 'docid', 'pid', 'dza', 'wk', 'sk', 'lr', 'ln', 'plc', 'dd',
-                  'acc_i'):
+        for k in ('ok', 'mi', 'eff', 'net', 'peer_i', 'dsc', 'intr', 'dza', 'wk', 'kkd', 'sk', 'lr', 'ln', 'plc', 'dd', 'acc_i'):
             c.eq(f'ZJ{r} {k}', g(k), x[k])
+        c.eq(f'ZJ{r} pu', g('pu'), x['pua'])          # 录入本只算自动的（【维修单补充】改的在报表本）
     ys = wb[YS]
     for i, x in enumerate(en.ys):
         r = R0 + i
         g = lambda k: ys[f'{YSc[k]}{r}'].value
         c.eq(f'YS{r} tip', g('tip'), tp[YS][i])
-        for k in ('ok', 'mi', 'hamt', 'docid', 'pid', 'dza', 'wk', 'sk', 'plc', 'p'):
+        for k in ('ok', 'mi', 'hamt', 'dza', 'wk', 'kkd', 'sk', 'plc', 'p'):
             c.eq(f'YS{r} {k}', g(k), x[k])
+    # 扣减键的段统计（【基础资料】隐藏）：正的最小、最大，负的几笔，有扣减额的几笔
+    jcs = wb[JC]
+    segs = [[z for z in en.zj if (s_ - 1) * ZJ_SEG < z['j'] <= s_ * ZJ_SEG] for s_ in range(1, N_SEG + 1)] + [list(en.ys)]
+    for s_, zs in enumerate(segs, 1):
+        pos = [z['wk'] for z in zs if z['wk'] > 0]
+        L_ = cp_col(s_)
+        c.eq(f'扣减键段{s_} lo', jcs[f'{L_}{SEG_LO}'].value, min(pos) if pos else 1e9)
+        c.eq(f'扣减键段{s_} hi', jcs[f'{L_}{SEG_HI}'].value, max(pos) if pos else 0)
+        c.eq(f'扣减键段{s_} neg', jcs[f'{L_}{SEG_NEG}'].value, sum(1 for z in zs if z['wk'] < 0))
+        c.eq(f'扣减键段{s_} doc', jcs[f'{L_}{SEG_DOC}'].value, sum(1 for z in zs if z['dza'] != 0 and z['wk'] == 0))
     xs = wb[XS]
     for i, x in enumerate(en.xs):
         r = R0 + i
@@ -119,11 +129,11 @@ def cmp_entry(c, wb, en, tp):
         c.eq(f'XS{r} tip', g('tip'), tp[XS][i])
         if not x['doc']:
             continue
-        c.eq(f'XS{r} payer', g('payer'), TR(en.dw[x['pu'] - 1]['name']) if x['pu'] > 0 else '')
-        c.eq(f'XS{r} btype', g('btype'), BTYPES[max(1, x['tc']) - 1])
+        c.eq(f'XS{r} payer', g('payer'), TR(en.dw[x['pa'] - 1]['name']) if x['pa'] > 0 else '')     # 自动的
+        c.eq(f'XS{r} btype', g('btype'), BTYPES[max(1, x['tauto']) - 1])
         c.eq(f'XS{r} cat', g('cat'), x['cat'])
-        c.eq(f'XS{r} otot', g('otot'), x['otot'] if x['oft'] == 1 else '')
-        for k in ('cnt', 'amt', 'pu', 'tc', 'ok', 'mi', 'oft', 'pa', 'tauto', 'wbr'):
+        c.eq(f'XS{r} otot', g('otot'), x['otot'] if x['otot'] is not None else '')
+        for k in ('cnt', 'amt', 'ok', 'mi', 'oft', 'pa', 'tauto', 'first', 'brun', 'lst'):
             c.eq(f'XS{r} {k}', g(k), x[k])
     cg = wb[CG]
     for i, x in enumerate(en.cg):
@@ -132,7 +142,7 @@ def cmp_entry(c, wb, en, tp):
         c.eq(f'CG{r} tip', g('tip'), tp[CG][i])
         if not x['doc']:
             continue
-        for k in ('cnt', 'amt', 'ok', 'mi', 'mode_i', 'p', 'oft'):
+        for k in ('cnt', 'amt', 'ok', 'mi', 'mode_i', 'p', 'oft', 'okl', 'brun', 'lst'):
             c.eq(f'CG{r} {k}', g(k), x[k])
         c.eq(f'CG{r} otot', g('otot'), x['otot'] if x['otot'] is not None else '')
     ll = wb[LL]
@@ -156,7 +166,7 @@ def cmp_entry(c, wb, en, tp):
         r = R0 + i
         g = lambda k: wbs[f'{WBc[k]}{r}'].value
         c.eq(f'WB{r} tip', g('tip'), tp[WB][i])
-        for k in ('xr', 'pmi', 'perfu', 'e', 'pu', 'tu', 'ok', 'fdate', 'rebs', 'ress', 'pid', 'xrf', 'pdk', 'pfirst', 'early'):
+        for k in ('xr', 'pmi', 'perfu', 'e', 'pu', 'tu', 'ok', 'fdate', 'rebs', 'ress', 'pkd', 'rw1', 'rw2', 'early', 'otot'):
             c.eq(f'WB{r} {k}', g(k), x[k])
         c.eq(f'WB{r} perf', g('perf'), x['perf'])
         c.eq(f'WB{r} payer', g('payer'), TR(x['payer']))
@@ -166,7 +176,7 @@ def cmp_entry(c, wb, en, tp):
                 c.eq(f'WB{r} {k}', g(k), x[k])
         xr_ = en.xs[x['xr'] - 1] if x['xr'] else None                 # 维修单的修理类别、合计、车主（导入那张单的）
         c.eq(f'WB{r} cat', g('cat'), xr_['cat'] if xr_ else '')
-        c.eq(f'WB{r} amt', g('amt'), xr_['otot'] if xr_ else '')
+        c.eq(f'WB{r} amt', g('amt'), xr_['dtot'] if xr_ else '')
         c.eq(f'WB{r} owner', g('owner'), xr_['owner'] if xr_ else '')
     gz = wb[GZ]
     for i, x in enumerate(en.gz):
@@ -236,6 +246,20 @@ def cmp_report(c, wb, en, rp, tp):
         r = z['j'] + 1
         c.eq(f'流水镜像 {z["j"]} oid', mz[f'{mcol("zj_", "oid")}{r}'].value, z['oid'])
         c.eq(f'流水镜像 {z["j"]} rcv', mz[f'{mcol("zj_", "rcv")}{r}'].value, z['rcv'])
+        c.eq(f'流水镜像 {z["j"]} pu', mz[f'{mcol("zj_", "pu")}{r}'].value, z['pu'])        # 按【维修单补充】换过的记给
+        c.eq(f'流水镜像 {z["j"]} xo', mz[f'{mcol("zj_", "xo")}{r}'].value, z['xo'])        # 收钱按车牌／单号对上的维修单
+    # 销售镜像：按【维修单补充】换过的付款方、业务类型（录入本只算自动的）
+    mx = wb[RB.MXS]
+    for i, x in enumerate(en.xs, 1):
+        if not x['doc']:
+            continue
+        for key in ('wbr', 'pu', 'tc'):
+            c.eq(f'销售镜像 {i} {key}', mx[f'{mcol("xs_", key)}{i + 1}'].value, x[key])
+        c.eq(f'销售镜像 {i} otot', mx[f'{mcol("xs_", "otot")}{i + 1}'].value, x['dtot'] if x['dtot'] is not None else 0)
+    mcg = wb[RB.MCG]
+    for i, x in enumerate(en.cg, 1):
+        if x['doc']:
+            c.eq(f'采购镜像 {i} otot', mcg[f'{mcol("cg_", "otot")}{i + 1}'].value, x['dtot'] if x['dtot'] is not None else 0)
     ml = wb[RB.MLL]
     for i, l in enumerate(en.ll, 1):
         c.eq(f'领料镜像 {i} oid', ml[f'{mcol("ll_", "oid")}{i + 1}'].value, l.get('oid', 0))
@@ -349,6 +373,10 @@ def cmp_visible(c, wb, en, v, tp):
     dq = [z for z in en.zj if z['ok'] and z['eff'] == 0 and z['net'] != 0 and 1 <= z['mi'] <= v.end_i]
     c.eq('首页 待查 笔数', hp[f'G{rc + 3}'].value, len(dq))
     c.eq('首页 待查', hp[f'H{rc + 3}'].value, sum(z['net'] for z in dq))
+    nx = [z for z in en.zj if z['ok'] and z['ct'] == T_['收款'] and TR(z['row'].get('party')) == '' and z['kk'] != '' and z['xo'] == 0
+          and z['pua'] > 0 and 1 <= z['mi'] <= v.end_i]
+    c.eq('首页 收钱对不上维修单 笔数', hp[f'G{rc + 9}'].value, len(nx))
+    c.eq('首页 收钱对不上维修单', hp[f'H{rc + 9}'].value, sum(z['net'] for z in nx))
     # ---------------- 对账单
     cmp_stmt(c, wb, en, v, 'kd')
     cmp_stmt(c, wb, en, v, 'gd')
@@ -414,12 +442,12 @@ def cmp_stmt(c, wb, en, v, kind):
     for k, (key, src, x) in enumerate(rows[:RB.N_STMT], 1):
         rr = r0 + k - 1
         if src == 'xs':
-            delta, kd_, doc, item, memo = x['otot'], f"维修单（{BTYPES[max(1, x['tc']) - 1]}）", x['doc'], x['plate'], x['owner']
+            delta, kd_, doc, item, memo = x['dtot'], f"维修单（{BTYPES[max(1, x['tc']) - 1]}）", x['doc'], x['plate'], x['owner']
         elif src == 'ys':
             delta, kd_ = x['hamt'], '登记应收' if x['ki'] == 1 else '登记应付'
             doc, item, memo = gen(x['row'].get('doc')), gen(x['row'].get('ref')), gen(x['row'].get('memo'))
         elif src == 'cg':
-            delta, kd_, doc, item, memo = -x['otot'], '入库单', x['doc'], x['item'], ''
+            delta, kd_, doc, item, memo = -x['dtot'], '入库单', x['doc'], x['item'], ''
         elif src == 'bl':
             delta, kd_ = -x['ap'], BL_KINDS[max(1, x['ki']) - 1]
             doc, item, memo = gen(x['row'].get('doc')), gen(x['row'].get('item')), ''

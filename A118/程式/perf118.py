@@ -2,7 +2,7 @@
 
 用 LibreOffice 量“录一笔要等多久”：打开、整本重算一次，然后做几种改动，每次 calculate()（只算受影响的公式）计时：资金流水改最后一笔的金额、
 改中间一笔的金额（这个账户后面每一行的余额都要接着算）、改第一笔的账户、在最后接着录一笔（4 格）；汽修_销售导入在最后贴一行（维修单合计、
-付款方、业务类型、外勤绩效跟着算）；维修单补充接着录一行；工资表改一个人的基本工资。LibreOffice 只是参考（WPS、Excel 快一些）。"""
+付款方、业务类型、外勤绩效跟着算）；维修单补充接着录一行（接车日期、车牌、外勤一格一格录，每格都计时）；工资表改一个人的基本工资。LibreOffice 只是参考（WPS、Excel 快一些）。"""
 import os
 import sys
 import time
@@ -80,11 +80,12 @@ def main():
             wb = d.Sheets.getByName(WB)
             wl = max(R0, last_row(wb, WBc['rd'], R0, R0 + N_WB - 1))
 
-            def add_wb():
-                setv(wb, f'{WBc["rd"]}{wl + 1}', day)
-                setv(wb, f'{WBc["plate"]}{wl + 1}', s_(wb, f'{WBc["plate"]}{wl}') or '桂A00000')
-                setv(wb, f'{WBc["emp"]}{wl + 1}', s_(wb, f'{WBc["emp"]}{wl}') or '')
-            timed('维修单补充接着录一行（3 格）', add_wb)
+            plate0 = s_(wb, f'{WBc["plate"]}{wl}') or '桂A00000'
+            emp0 = s_(wb, f'{WBc["emp"]}{wl}') or ''
+            # 一格一格录（每一格录完都要等它算完：用的人感觉到的就是这个）
+            timed('维修单补充接着录一行：接车日期', lambda: setv(wb, f'{WBc["rd"]}{wl + 1}', day))
+            timed('　　　　　　　　　　　车牌', lambda: setv(wb, f'{WBc["plate"]}{wl + 1}', plate0))
+            timed('　　　　　　　　　　　外勤', lambda: setv(wb, f'{WBc["emp"]}{wl + 1}', emp0))
             gz = d.Sheets.getByName(GZ)
             gl = max(R0, last_row(gz, GZc['month'], R0, R0 + N_GZ - 1))
             timed('工资表改一个人的基本工资', lambda: setv(gz, f'{GZc["base"]}{gl}', (g(gz, f'{GZc["base"]}{gl}') or 3000) + 100))

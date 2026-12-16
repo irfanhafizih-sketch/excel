@@ -8,14 +8,16 @@ T = CT
 
 
 def mirror(ws, r, prefix, sheet, cmap, keys, n, start_col=1, row0=R0):
-    """one row per entry row (row0 .. row0+n-1) in rows 2..n+1: numeric keys as N(ref), text keys (ending '$') as ref&"" """
+    """one row per entry row (row0 .. row0+n-1) in rows 2..n+1: numeric keys as N(ref), text keys (ending '$') as ref&"";
+    'src>name' mirrors entry column src under the name prefix+name"""
     col = start_col
     for key in keys:
         txt = key.endswith('$')
         k = key.rstrip('$')
+        src_k, k = k.split('>') if '>' in k else (k, k)
         L_ = CL(col)
         head(ws, 1, L_, f'{prefix}{k}', helper=True)
-        src = cmap[k]
+        src = cmap[src_k]
         for i in range(n):
             ref = r.cell(sheet, src, row0 + i)
             ws.cell(2 + i, col, f'={ref}&""' if txt else f'=N({ref})')
@@ -102,7 +104,8 @@ def sheet_lb(ws, r):
 
 
 # ===================================================================== mirrors
-ZJ_KEYS = ['ok', 'du', 'mi', 'acc_i', 'peer_i', 'net', 'eff', 'ct', 'cat_i', 'plc', 'ln', 'pu', 'e', 'lr', 'intr', 'dsc', 'sk', 'tsum',
+ZJ_KEYS = ['ok', 'du', 'mi', 'acc_i', 'peer_i', 'net', 'eff', 'ct', 'cat_i', 'plc', 'ln', 'pu>pua', 'e', 'lr', 'intr', 'dsc', 'sk',
+           'tsum',
            'inc', 'outp', 'acc_t', 'kk$', 'memo$', 'note$', 'ref$', 'party$', 'cat$', 'acct$']
 
 
@@ -123,6 +126,22 @@ def sheet_mzj(ws, r):
     a = lambda k, i: f'{A(k)}{i}'
     ok = lambda i: f'{a("ok", i)}=1'
     eff = lambda i: a('eff', i)
+    # 记给谁：录入本的收钱没填往来单位就记给散客；这里按车牌／单号对上维修单（单号对得上，不然这台车在这一天以前最近一张完工的）
+    # 就记给那张单的付款方（自动的），【维修单补充】改了那张单的付款方就记给改的
+    kk_ = lambda i: a('kk', i)
+    d1 = lambda i: f'_xlfn.MAXIFS(xs_date,xs_pk,{kk_(i)},xs_date,"<="&{a("du", i)})'
+    col = local(ws, 'zj_', 'xo', col, n, lambda i: (f'=IF(AND({a("ct", i)}={T["收款"]},TRIM({a("party", i)})="",{kk_(i)}<>""),'
+                                                  f'IFERROR(MATCH({kk_(i)},xs_dk,0),IF({d1(i)}>0,IFERROR(MATCH({kk_(i)}&"|"&{d1(i)},xs_dpk,0),0),0)),0)'),
+                INT)
+    col = local(ws, 'zj_', 'pu0', col, n, lambda i: (f'=IF(AND({a("xo", i)}>0,{a("pua", i)}>0),IF(N(INDEX(xs_pa,{a("xo", i)}))>0,'
+                                                   f'INDEX(xs_pa,{a("xo", i)}),{a("pua", i)}),{a("pua", i)})'), INT)
+    w_ = lambda i: f'INDEX(xs_wbr,{a("xo", i)})'
+    ovr = lambda i: f'N(INDEX(wb_pu,MAX(1,{w_(i)})))'
+    col = local(ws, 'zj_', 'pu', col, n, lambda i: (f'=IF(AND({a("xo", i)}>0,{a("pu0", i)}>0),IF(N({w_(i)})>0,IF({ovr(i)}>0,{ovr(i)},'
+                                                  f'{a("pu0", i)}),{a("pu0", i)}),{a("pu0", i)})'), INT)
+    # 收钱填了车牌／单号、对不上维修单（记给散客）的（首页列出来）
+    col = local(ws, 'zj_', 'nx', col, n, lambda i: (f'=IF(AND({ok(i)},{a("ct", i)}={T["收款"]},TRIM({a("party", i)})="",{kk_(i)}<>"",'
+                                                  f'{a("xo", i)}=0,{a("pua", i)}>0),1,0)'), INT)
     # 收支明细表：一行的收入、支出（对方账户那边也算：一行记两边的内部调账）
     col = local(ws, 'zj_', 'rin', col, n, lambda i: f'=IF({ok(i)},{a("inc", i)}+IF({a("peer_i", i)}>0,{a("outp", i)},0),0)', MONEY)
     col = local(ws, 'zj_', 'rout', col, n, lambda i: f'=IF({ok(i)},{a("outp", i)}+IF({a("peer_i", i)}>0,{a("inc", i)},0),0)', MONEY)
@@ -170,7 +189,7 @@ def sheet_mzj(ws, r):
     cum(ws, 'zj_', 'mlc', col, n, lambda i: f'IF(AND({ok(i)},{a("mi", i)}=本月序),1,0)')
 
 
-XS_KEYS = ['ok', 'mi', 'date', 'amt', 'otot', 'pu', 'tc', 'oft', 'pk$', 'dk$', 'owner$']
+XS_KEYS = ['ok', 'mi', 'date', 'amt', 'cnt', 'first', 'pa', 'base', 'oft', 'pk$', 'dk$', 'owner$']
 
 
 def sheet_mxs(ws, r):
@@ -178,10 +197,23 @@ def sheet_mxs(ws, r):
     n = XS1 - R0 + 1
     col = mirror(ws, r, 'xs_', XS, XSc, XS_KEYS, n)
     A = lambda k: colof('xs_', k)
+    # 本单合计（第一行）：录入本的本单合计显示在最后一行，这里在第一行按首次行加总计入的行
+    col = local(ws, 'xs_', 'otot', col, n, lambda i: (f'=IF({A("oft")}{i}=1,SUMIFS(xs_amt,xs_first,{A("first")}{i},xs_cnt,1),0)'),
+                MONEY)
+    col = local(ws, 'xs_', 'dpk', col, n, lambda i: f'=IF({A("pk")}{i}="","",{A("pk")}{i}&"|"&{A("date")}{i})', GEN)        # 车牌|完工日
+    # 付款方、业务类型：录入本只算自动的；【维修单补充】有这张单（有效的第一行）、填了付款方／业务类型的按那边
+    col = local(ws, 'xs_', 'wbr', col, n, lambda i: f'=IF({A("dk")}{i}="",0,IFERROR(MATCH({A("dk")}{i},wb_mdocf,0),0))', INT)
+    w = lambda i: f'MAX(1,{A("wbr")}{i})'
+    col = local(ws, 'xs_', 'pu', col, n, lambda i: (f'=IF(AND({A("wbr")}{i}>0,N(INDEX(wb_pu,{w(i)}))>0),INDEX(wb_pu,{w(i)}),'
+                                                  f'{A("pa")}{i})'), INT)
+    ins = lambda i: f'AND({A("pu")}{i}>0,N(INDEX(dw_type_i,MAX(1,{A("pu")}{i})))=3)'
+    col = local(ws, 'xs_', 'tc', col, n, lambda i: (f'=IF({A("dk")}{i}="",0,IF(AND({A("wbr")}{i}>0,N(INDEX(wb_tu,{w(i)}))>0),'
+                                                  f'INDEX(wb_tu,{w(i)}),IF({A("base")}{i}=1,IF({ins(i)},1,2),'
+                                                  f'IF({A("base")}{i}=0,4,{A("base")}{i}-1))))'), INT)
     cum(ws, 'xs_', 'ocum', col, n, lambda i: f'IF(AND({A("oft")}{i}=1,{A("ok")}{i}=1),1,0)')
 
 
-CG_KEYS = ['ok', 'mi', 'date', 'amt', 'otot', 'p', 'mode_i', 'oft', 'dkc$', 'item$']
+CG_KEYS = ['ok', 'mi', 'date', 'amt', 'first', 'p', 'mode_i', 'oft', 'dkc$', 'item$']
 
 
 def sheet_mcg(ws, r):
@@ -189,6 +221,8 @@ def sheet_mcg(ws, r):
     n = CG1 - R0 + 1
     col = mirror(ws, r, 'cg_', CG, CGc, CG_KEYS, n)
     A = lambda k: colof('cg_', k)
+    col = local(ws, 'cg_', 'otot', col, n, lambda i: (f'=IF(AND({A("oft")}{i}=1,{A("ok")}{i}=1),SUMIFS(cg_amt,cg_first,{A("first")}{i},'
+                                                    f'cg_ok,1),0)'), MONEY)
     for k, u, a, b in (('gs', '供_单位序', '供_起', '供_止'), ('ks', '客_单位序', '客_起', '客_止')):
         col = local(ws, 'cg_', k, col, n, lambda i, u=u, a=a, b=b: (f'=IF(AND({A("oft")}{i}=1,{A("ok")}{i}=1,{A("p")}{i}={u},'
                                                                    f'{A("date")}{i}>={a},{A("date")}{i}<={b}),'

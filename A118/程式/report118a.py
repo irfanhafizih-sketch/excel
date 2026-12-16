@@ -364,7 +364,9 @@ def sheet_home(ws):
               ('维修单补充对不上维修单（还没导入、还在修）', '=COUNTIFS(wb_ok,1,wb_xr,0)', ''),
               ('领料成本是 0 的行（系统没成本价）', '=COUNTIFS(ll_ok,1,ll_cost,0,ll_sales,"<>0")', '=SUMIFS(ll_sales,ll_ok,1,ll_cost,0)'),
               ('没对上维修单的领料（在修的车、或维修单没导入）', '=COUNTIFS(ll_ok,1,ll_oid,0)', '=SUMIFS(ll_cost,ll_ok,1,ll_oid,0)'),
-              ('散客月末还欠（散客一般当天收清）', '', '=IF(报散客序>0,INDEX(wl_hE,报散客序),0)')]
+              ('散客月末还欠（散客一般当天收清）', '', '=IF(报散客序>0,INDEX(wl_hE,报散客序),0)'),
+              ('收钱填了车牌／单号、对不上维修单（记给散客）', '=COUNTIFS(zj_nx,1,zj_mi,">=1",zj_mi,"<="&末序)',
+               '=SUMIFS(zj_net,zj_nx,1,zj_mi,">=1",zj_mi,"<="&末序)')]
     for j, (lab, fn, fa) in enumerate(checks):
         rr = rc + 1 + j
         plain(ws, rr, 'F', lab)

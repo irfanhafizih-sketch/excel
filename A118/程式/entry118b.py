@@ -19,15 +19,19 @@ def _named(name, t=None):
 
 
 def ded_cols(c, du):
-    """返点、施救费对到【维修单补充】哪一行，一栏就好（维修单补充一改，这一栏每一行都要重算：栏越少越快）：
-    扣减键＝那一行×10＋扣减码（维修单补充只按这一栏加总）。填的是维修单号＝那张单那一行；填车牌＝这台车接车日期在这一天＋DED_BEFORE 天以前、
-    最晚的那一次（这台车这一天的第一行），也就是接车前 DED_BEFORE 天到下一次接车前 DED_BEFORE 天；比这台车第一次接车还早 DED_BEFORE 天以上的
-    记成负的车牌行（维修单补充那一行提示「接车以前的扣减」）"""
-    mx = f'_xlfn.MAXIFS(补充接车日,补充车牌序,{c("pid")},补充接车日,"<="&({du}+{DED_BEFORE}))'
+    """返点、施救费（扣减额不是 0 的行）对到【维修单补充】哪一行，一栏就好：扣减键＝那一行×10＋扣减码（维修单补充按段加总）。
+    填车牌＝这台车接车日期在这一天＋DED_BEFORE 天以前、最晚的那一次（这台车这一天的第一行），也就是接车前 DED_BEFORE 天到下一次接车前
+    DED_BEFORE 天；比这台车第一次接车还早 DED_BEFORE 天以上的记成负的（这台车最早接车那一行，提示「接车以前的扣减」）；车牌在维修单补充
+    没有的是 0。只看维修单补充自己填的车牌、接车日期（文字的「车牌|接车日」），不看从【汽修_销售导入】带出来的单号、完工日期，也不看有效：
+    贴一次维修清单、录一行维修单补充，这一栏才不会每一行都跟着重算。对上的那一行跟上面的行是同一张维修单（重复的）、填的是维修单号的，
+    都在维修单补充那边加（扣减单号键＝填的车牌／单号｜扣减码，只看这一行自己）"""
+    kk, dd, dza = c('kk'), c('dd'), c('dza')
+    mx = f'_xlfn.MAXIFS(补充接车日,补充车牌键,{kk},补充接车日,"<="&({du}+{DED_BEFORE}))'
+    first_rd = f'_xlfn.MINIFS(补充接车日,补充车牌键,{kk})'
     return {
-        'wk': (f'=IF({c("docid")}>0,IFERROR(MATCH({c("docid")},补充销售行,0)*10+{c("dd")},0),'
-               f'IF({c("pid")}>0,IFERROR(MATCH({c("pid")}*100000+{mx},补充车牌日键,0)*10+{c("dd")},'
-               f'IF({c("dza")}<>0,-{c("pid")},0)),0))'),
+        'wk': (f'=IF({dza}=0,0,IF({mx}>0,IFERROR(MATCH({kk}&"|"&{mx},补充车牌日,0)*10+{dd},0),'
+               f'IF(COUNTIF(补充车牌键,{kk})>0,-IFERROR(MATCH({kk}&"|"&{first_rd},补充车牌日,0),0),0)))'),
+        'kkd': f'=IF({dza}=0,"",{kk}&"|"&{dd})',
     }
 
 
@@ -72,11 +76,8 @@ def build_zj(ws):
                f'AND({tr(c("peer"))}<>"",OR({ct}<>{T["内部调账"]},NOT({peer_ok}))),'
                f'AND({ct}={T["还贷款"]},OR(NOT({loan_ok}),{c("net")}>0)),AND({ct}={T["借款"]},{kk}<>"",NOT({loan_ok})))')
         okr = f'{c("ok")}=1'
-        # 收钱没填往来单位：车牌／单号对上维修单就记给那张单的付款方（【维修单补充】填的优先，不然自动的），不然散客
-        d1 = f'_xlfn.MAXIFS(销售完工日,销售车牌键,{kk},销售完工日,"<="&{du})'
-        xo, wr = c('xo'), c('wr')
-        by_ref = (f'IF({xo}=0,0,IF(AND({wr}>0,N(INDEX(补充付款方序,MAX(1,{wr})))>0),INDEX(补充付款方序,MAX(1,{wr})),'
-                  f'N(INDEX(销售自动付款方,{xo}))))')
+        # 收钱没填往来单位的记给散客；车牌／单号对上维修单、记给那张单的付款方在报表本算（这里要是去查【汽修_销售导入】，
+        # 一贴维修清单资金流水就整栏重算）
         f = {
             'du': '=' + dval(c('date')),
             'acc_i': f'=IF({tr(c("acct"))}="",0,IFERROR(MATCH({esc(tr(c("acct")))},账户,0),-1))',
@@ -92,10 +93,7 @@ def build_zj(ws):
             'p': '=' + idx_or_bad(c('party'), '单位'),
             'e': '=' + idx_or_bad(c('party'), '员工'),
             'kk': f'=IF({tr(c("ref"))}="","",{skey(c("ref"))})',
-            'xo': (f'=IF(AND({ct}={T["收款"]},{tr(c("party"))}="",{kk}<>""),IFERROR(MATCH({kk},销售单号,0),'
-                   f'IF({d1}>0,IFERROR(MATCH({kk}&"|"&{d1},销售车牌日期,0),0),0)),0)'),
-            'wr': f'=IF({xo}>0,IFERROR(MATCH(INDEX(销售单号,{xo}),补充单号全,0),0),0)',
-            'pu': (f'=IF({ct}={T["收款"]},IF({pv(p)},{p},IF(AND({tr(c("party"))}="",散客序>0),IF({by_ref}>0,{by_ref},散客序),0)),'
+            'pu': (f'=IF({ct}={T["收款"]},IF({pv(p)},{p},IF(AND({tr(c("party"))}="",散客序>0),散客序,0)),'
                    f'IF({party_need},IF({pv(p)},{p},0),0))'),
             'lr': f'=IF(OR({ct}={T["借款"]},{ct}={T["还贷款"]}),IF({kk}="",0,IFERROR(MATCH({esc(tr(c("ref")))},贷款号,0),-1)),0)',
             'net': f'=IF({okr},ROUND(N({c("inc")})-ABS(N({c("out")})),2),0)',
@@ -103,10 +101,7 @@ def build_zj(ws):
             'eff': f'=IF(OR({c("ok")}=0,{ct}=0),0,IF({bad},0,{ct}))',
             'peer_i': f'=IF(AND({c("eff")}={T["内部调账"]},{peer_ok}),{praw},0)',
             'dsc': f'=IF(AND({okr},OR({c("eff")}={T["收款"]},{c("eff")}={T["付款"]})),N({c("disc")}),0)',
-            # 返点、施救费（类别有外勤扣减、填了车牌／单号）：扣减额；填的单号、车牌换成在【汽修_销售导入】第几行，再找【维修单补充】哪一行
-            'docid': f'=IF(AND({c("eff")}={T["损益"]},{c("dd")}>0,{kk}<>""),IFERROR(MATCH({kk},销售单号,0),0),0)',
-            'pid': (f'=IF(AND({c("eff")}={T["损益"]},{c("dd")}>0,{kk}<>"",{c("docid")}=0),'
-                    f'IFERROR(MATCH({kk},销售车牌键,0),0),0)'),
+            # 返点、施救费（类别有外勤扣减、填了车牌／单号）：扣减额；对到【维修单补充】哪一行见 ded_cols
             'dza': f'=IF(AND({c("eff")}={T["损益"]},{c("dd")}>0,{kk}<>""),-{c("net")},0)',
             **ded_cols(c, du),
             'sk': f'=IF(OR({c("eff")}={T["收款"]},{c("eff")}={T["付款"]}),{du}*100000+{SK_OFF["zj"] + j},0)',
@@ -157,7 +152,7 @@ def build_zj(ws):
             (f'AND({ct}={T["借款"]},{kk}<>"",NOT({loan_ok}))', '贷款号不在【贷款台账】（或那一行有问题）'),
             (f'NOT({numok(c("disc"))})', '优惠／折让要填数字'),
             (f'AND(N({c("disc")})<>0,{ct}<>{T["收款"]},{ct}<>{T["付款"]})', '注意：优惠／折让只用在收款、付款（这个不算）'),
-            (f'AND({ct}={T["收款"]},NOT({ptyped}),散客序>0,{xo}=0)', '注意：收款没填往来单位，记给散客'),
+            (f'AND({ct}={T["收款"]},NOT({ptyped}),散客序>0,{kk}="")', '注意：收款没填往来单位，记给散客'),
             (f'AND({ct}={T["保险管理费"]},{pv(p)},{ptype}<>3)', '注意：保险管理费的往来单位一般是保险公司'),
             (f'AND({ct}={T["发工资"]},{ptyped},{e}<=0)', '注意：发工资的对方不在【员工】（只冲应付工资合计，不算到人）'),
             (f'AND({ptyped},{p}<=0,{e}<=0,NOT({party_need}),{ct}<>{T["发工资"]})', '注意：往来单位不在表里（这个类别不用往来单位，不算）'),
@@ -202,6 +197,20 @@ def build_cp(wb):
             helper(dk, r, D_, f'={prev}COUNTIF({rg("rk", ss, se)},{i})', INT)
         dk.column_dimensions[D_].hidden = True
     helper(jc, CP_TOT, CL(CP0 - 1), '所有账户合计→')
+    # 返点、施救费的扣减键按段统计：正的最小、最大（没有＝1E+9、0），负的几笔，有扣减额、没对上车牌的几笔（填单号的）；
+    # 应收应付登记当一段（放在最后一段右边一栏）
+    segs = [(cp_col(sg), z, ZJc, R0 + (sg - 1) * ZJ_SEG, min(ZJ1, R0 + sg * ZJ_SEG - 1)) for sg in range(1, N_SEG + 1)]
+    segs.append((cp_col(N_SEG + 1), q(YS), YSc, R0, YS1))
+    for L_, sh, cm, a, b in segs:
+        wk = f'{sh}${cm["wk"]}${a}:${cm["wk"]}${b}'
+        helper(jc, SEG_LO, L_, f'=IF(COUNTIF({wk},">0")=0,1E+9,_xlfn.MINIFS({wk},{wk},">0"))', '0')
+        helper(jc, SEG_HI, L_, f'=_xlfn.MAXIFS({wk},{wk},">0")', '0')
+        helper(jc, SEG_NEG, L_, f'=COUNTIF({wk},"<0")', '0')
+        helper(jc, SEG_DOC, L_, f'=COUNTIFS({sh}${cm["dza"]}${a}:${cm["dza"]}${b},"<>0",{wk},0)', '0')
+    helper(jc, ACC0 - 1, cp_col(N_SEG + 1), '应收应付登记（只有扣减键统计）')
+    jc.column_dimensions[cp_col(N_SEG + 1)].hidden = True
+    for r_, t_ in ((SEG_LO, '扣减键最小（正的）→'), (SEG_HI, '扣减键最大→'), (SEG_NEG, '接车以前的几笔→'), (SEG_DOC, '有扣减额、没对上车牌的几笔→')):
+        helper(jc, r_, CL(CP0 - 1), t_)
     jc.column_dimensions[CL(CP0 - 1)].hidden = True
 
 
@@ -235,8 +244,6 @@ def build_ys(ws):
              'mi': f'=IF({okr},{mon(du)},0)',
              'hamt': f'=IF({okr},IF({c("kind_i")}=1,1,-1)*ROUND(N({c("amt")}),2),0)',
              'kk': f'=IF({tr(c("ref"))}="","",{skey(c("ref"))})',
-             'docid': f'=IF(AND({okr},{c("dd")}>0,{kk}<>""),IFERROR(MATCH({kk},销售单号,0),0),0)',
-             'pid': f'=IF(AND({okr},{c("dd")}>0,{kk}<>"",{c("docid")}=0),IFERROR(MATCH({kk},销售车牌键,0),0),0)',
              'dza': f'=IF(AND({okr},{c("dd")}>0,{kk}<>""),-{c("hamt")},0)',
              **ded_cols(c, du),
              'sk': f'=IF({okr},{du}*100000+{SK_OFF["ys"] + j},0)'}

@@ -20,71 +20,74 @@ def build_xs(ws):
     C = XSc
     last = _sheet_head(ws, f'{CO} 汽修_销售导入（维修清单汇总表 → 维修收入、应收）', '维修清单汇总表', XS_AUTO, C, XS_HIDDEN,
                        XS_HEADERS, XS_POS, XS_POS0)
-    widths(ws, {'AA': 9, C['doc']: 14, C['date']: 12, C['plate']: 11, C['owner']: 12, C['cat']: 11, C['payer']: 14, C['btype']: 14,
+    widths(ws, {'AA': 9, C['doc']: 14, C['date']: 12, C['plate']: 11, C['owner']: 12, C['cat']: 11, C['payer']: 15, C['btype']: 17,
                 C['amt']: 11, C['otot']: 11, C['ym']: 8, C['cnt']: 5, C['tip']: 40})
     stats(ws, C['tip'], C['doc'], C['cnt'], C['amt'], XS1)
-    rg = lambda k: f'${C[k]}${R0}:${C[k]}${XS1}'
     for r in range(R0, XS1 + 1):
         v = lambda k, opt=False: pv_(XS, k, r, opt)
         c = lambda k: f'{C[k]}{r}'
+        up = lambda k: f'${C[k]}${R0}:{C[k]}{r}'
         doc = f'${C["doc"]}{r}'
         dt = c('date')
         g = f'IF({c("gzraw")}="",0,IFERROR(MATCH({esc(c("gzraw"))},单位,0),0))'
         car = f'IFERROR(INDEX(挂账车辆单位序,MATCH({c("pk")},挂账车辆键,0)),0)'
         o = f'IF({c("owner")}="",0,IFERROR(MATCH({esc(c("owner"))},单位,0),0))'
-        wbr = c('wbr')
-        ins = f'AND({c("pu")}>0,N(INDEX(单位类型码,MAX(1,{c("pu")})))=3)'
-        f = batch_f(r, C, XS1)
+        # 付款方、业务类型只算自动的（【维修单补充】改的在报表本才换：这里要是去看维修单补充，录一行维修单补充这张表就整张重算）
+        ins = f'AND({c("pa")}>0,N(INDEX(单位类型码,MAX(1,{c("pa")})))=3)'
+        f = batch_f(r, C)
         f.update({
             'doc': f'IF(AND(ISNUMBER({v("date")}),{v("doc")}&""<>""),TRIM({v("doc")}&""),"")',
-            'first': f'IF({doc}="","",MATCH({esc(doc)},{rg("doc")},0))',
+            # 首次行、修理类别、本批累计都只往上找（到这一行为止）：一贴在最下面，上面已经贴好的行不用重算（往下找的话每贴一次，
+            # 已经贴好的几千行都要重算）；「接着的最后一行」只看下一行
+            'first': f'IF({doc}="","",MATCH({esc(doc)},{up("doc")},0))',
             'cnt': f'IF({doc}="",0,IF({R0 - 1}+{c("first")}>={c("bs")},1,0))',
             'date': f'IF({doc}="","",INT({v("date")}))',
             'plate': f'IF({doc}="","",TRIM({v("plate")}&""))',
             'owner': f'IF({doc}="","",TRIM({v("owner")}&""))',
             'catraw': f'IF({doc}="","",TRIM({v("cat")}&""))',
-            'catk': f'IF({c("catraw")}<>"",{c("dk")},"")',
-            'cat': f'IF({doc}="","",IFERROR(INDEX({rg("catraw")},MATCH({c("dk")},{rg("catk")},0))&"",""))',
+            # 这张单第一行的修理类别（系统导出每一行都有修理类别）
+            'cat': f'IF({doc}="","",INDEX({up("catraw")},{c("first")})&"")',
             'gzraw': f'IF({doc}="","",TRIM({v("gz", True)}&""))',
             'pk': f'IF({doc}="","",{skey(c("plate"))})',
             'dk': f'IF({doc}="","","#"&{doc})',
             'dpk': f'IF({doc}="","",{c("pk")}&"|"&{dt})',
             'oft': f'IF(AND({c("cnt")}=1,{c("first")}={r - R0 + 1}),1,0)',
             'amt': f'IF({doc}="",0,N({v("total")}))',
-            # 本单合计：这张单从第一行（就是这一行）到这一批完为止的行（单号的行都在第一行以后，不用再比开头）
-            'otot': f'IF({c("oft")}=1,SUMIFS({rg("amt")},{rg("dk")},{c("dk")},{rg("rn")},"<"&{c("nbr")}),"")',
+            # 本批累计：这张单在这一批、到这一行为止的产值（按「首次行」比：数字比单号文字快）；接着的最后一行：下一行换了单号或换批
+            'brun': f'IF({doc}="",0,SUMIFS({up("amt")},{up("first")},{c("first")},{up("rn")},">="&{c("bs")}))',
+            'lst': (f'IF({doc}="",0,1)' if r == XS1 else
+                    f'IF({doc}="",0,IF(OR({C["dk"]}{r + 1}<>{c("dk")},{C["bnd"]}{r + 1}=1),1,0))'),
+            # 本单合计：显示在这张单（计入的那一批）最后一行
+            'otot': f'IF(AND({c("cnt")}=1,{c("lst")}=1),{c("brun")},"")',
             'pa': f'IF({doc}="",0,IF({pv(g)},{g},IF({car}>0,{car},IF({pv(o)},{o},散客序))))',
-            'wbr': f'IF({c("cnt")}=1,IFERROR(MATCH({c("dk")},补充单号全,0),0),0)',
-            'pu': f'IF(AND({wbr}>0,N(INDEX(补充付款方序,MAX(1,{wbr})))>0),INDEX(补充付款方序,MAX(1,{wbr})),{c("pa")})',
-            'payer': f'IF({doc}="","",IF({c("pu")}>0,INDEX(单位,{c("pu")})&"",""))',
+            'payer': f'IF({doc}="","",IF({c("pa")}>0,INDEX(单位,{c("pa")})&"",""))',
             'base': f'IF({c("cat")}="",0,IFERROR(INDEX(类别对照码,MATCH({esc(c("cat"))},修理类别,0)),0))',
             'tauto': f'IF({doc}="",0,IF({c("base")}=1,IF({ins},1,2),IF({c("base")}=0,4,{c("base")}-1)))',
-            'tc': f'IF(AND({wbr}>0,N(INDEX(补充类型码,MAX(1,{wbr})))>0),INDEX(补充类型码,MAX(1,{wbr})),{c("tauto")})',
-            'btype': f'IF({doc}="","",{chooser(BTYPES, f"MAX(1,{c('tc')})")})',
-            'ok': f'IF({c("cnt")}<>1,0,IF(AND({c("pu")}>0,{dt}>=开账日,{mon(dt)}<={N_MON}),1,0))',
+            'btype': f'IF({doc}="","",{chooser(BTYPES, f"MAX(1,{c('tauto')})")})',
+            'ok': f'IF({c("cnt")}<>1,0,IF(AND({c("pa")}>0,{dt}>=开账日,{mon(dt)}<={N_MON}),1,0))',
             'mi': f'IF({c("ok")}=1,{mon(dt)},0)',
             'ym': f'IF({doc}="","",YEAR({dt})*100+MONTH({dt}))',
         })
-        first_row = f'({R0 - 1}+{c("first")})'
-        same_block = f'SUMIFS({rg("amt")},{rg("dk")},{c("dk")},{rg("rn")},">="&{c("bs")},{rg("rn")},"<"&{c("nbr")})'
-        counted_amt = f'SUMIFS({rg("amt")},{rg("dk")},{c("dk")},{rg("rn")},"<"&{next_block(C, XS1, first_row)})'
+        # 重复贴的单：在这一批的最后一行，这一批的合计跟计入的那一批（都在上面）比
+        counted_amt = f'SUMIFS({up("amt")},{up("first")},{c("first")},{up("cnt")},1)'
         hdr = f'{v("doc")}&""=INDEX($A$3:$Z$3,{posname(XS, "doc")})&""'
         f['tip'] = codechain([
             (f'AND({doc}="",OR(COUNTIF($A{r}:$Z{r},"合计*")>0,{v("doc")}&""="",{hdr}))', '（不是明细行，不计）'),
             (f'AND({doc}="",{v("date")}&""="")', '注意：没有完工日期（还没完工？）先不算，完工后再导入会自动算进去'),
             (f'{doc}=""', '日期不对（不是日期），这行没算进去'),
-            # IF 不用 AND：AND 每一项都算，合计只在重复的行才算
-            (f'IF({c("cnt")}=0,{same_block}<>{counted_amt},FALSE)', '重复（前面批次导入过，不计）；金额跟前面的不一样：单据改过的话把前面那批的这张单删掉'),
+            # IF 不用 AND：AND 每一项都算，合计只在重复的单最后一行才算
+            (f'IF(AND({c("cnt")}=0,{c("lst")}=1),ROUND({c("brun")}-{counted_amt},2)<>0,FALSE)',
+             '重复（前面批次导入过，不计）；金额跟前面的不一样：单据改过的话把前面那批的这张单删掉'),
             (f'{c("cnt")}=0', '（重复：前面批次导入过，不计）'),
             (f'{dt}<开账日', '（开账以前的维修单，不算：开账那天还欠的填【往来单位】期初应收）'),
             (f'{mon(dt)}>{N_MON}', MON_MSG),
-            (f'{c("pu")}=0', '付款方找不到（【基础资料】① 散客要在往来单位表）'),
+            (f'{c("pa")}=0', '付款方找不到（【基础资料】① 散客要在往来单位表）'),
             (f'AND({c("gzraw")}<>"",NOT({pv(g)}))', '注意：挂账单位不在【往来单位】（先加上；现在按车牌、车主找，找不到算散客）'),
-            (f'AND({c("oft")}=1,{c("cat")}<>"",{c("base")}=0)', '注意：修理类别在【基础资料】③ 没有（按维修算）'),
-            (f'AND({c("oft")}=1,{wbr}>0,N(INDEX(补充付款方序,MAX(1,{wbr})))<0)', '注意：【维修单补充】填的付款方不在往来单位（按自动的算）'),
-            (f'AND({c("oft")}=1,N({c("otot")})=0)', '注意：这张单合计是 0')], empty_if=f'COUNTA($A{r}:$AA{r})=0')
+            (f'AND({c("oft")}=1,{c("cat")}="")', '注意：没有修理类别（按维修算）'),
+            (f'AND({c("oft")}=1,{c("base")}=0)', '注意：修理类别在【基础资料】③ 没有（按维修算）'),
+            (f'AND({c("cnt")}=1,{c("lst")}=1,ROUND({c("brun")},2)=0)', '注意：这张单合计是 0')], empty_if=f'COUNTA($A{r}:$AA{r})=0')
         f['err'] = err_flag(c('tip'))
-        fm = {'date': DATE, 'amt': MONEY, 'otot': MONEY, 'ym': INT, 'cnt': INT}
+        fm = {'date': DATE, 'amt': MONEY, 'otot': MONEY, 'brun': MONEY, 'ym': INT, 'cnt': INT}
         for k, fx in f.items():
             fx = fx if fx.startswith('=') else '=' + fx
             if k in XS_HIDDEN:
@@ -104,16 +107,17 @@ def build_cg(ws):
     widths(ws, {'AA': 9, C['doc']: 14, C['date']: 12, C['sup']: 20, C['item']: 16, C['wh']: 12, C['qty']: 7, C['amt']: 11,
                 C['otot']: 11, C['ym']: 8, C['cnt']: 5, C['mode']: 9, C['tip']: 36})
     stats(ws, C['tip'], C['doc'], C['cnt'], C['amt'], CG1)
-    rg = lambda k: f'${C[k]}${R0}:${C[k]}${CG1}'
     for r in range(R0, CG1 + 1):
         v = lambda k: pv_(CG, k, r)
         c = lambda k: f'{C[k]}{r}'
+        up = lambda k: f'${C[k]}${R0}:{C[k]}{r}'
         doc = f'${C["doc"]}{r}'
         dt = c('date')
-        f = batch_f(r, C, CG1)
+        f = batch_f(r, C)
+        del f['br']
         f.update({
             'doc': f'IF(AND(ISNUMBER({v("date")}),{v("doc")}&""<>""),TRIM({v("doc")}&""),"")',
-            'first': f'IF({doc}="","",MATCH({esc(doc)},{rg("doc")},0))',
+            'first': f'IF({doc}="","",MATCH({esc(doc)},{up("doc")},0))',        # 只往上找（同销售导入）
             'cnt': f'IF({doc}="",0,IF({R0 - 1}+{c("first")}>={c("bs")},1,0))',
             'date': f'IF({doc}="","",INT({v("date")}))',
             'sup': f'IF({doc}="","",TRIM({v("sup")}&""))',
@@ -130,8 +134,11 @@ def build_cg(ws):
             'okl': f'IF({doc}="",0,IF(AND({pv(c("p"))},{dt}>=开账日,{mon(dt)}<={N_MON}),1,0))',
             'ok': f'IF({c("cnt")}<>1,0,{c("okl")})',
             'mi': f'IF({c("ok")}=1,{mon(dt)},0)',
-            'otot': (f'IF(AND({c("oft")}=1,{c("ok")}=1),SUMIFS({rg("amt")},{rg("dk")},{c("dk")},{rg("rn")},"<"&{c("nbr")},'
-                     f'{rg("okl")},1),"")'),
+            # 本批累计、接着的最后一行、本单合计（显示在最后一行）：同销售导入（只算本行有效的）
+            'brun': f'IF({doc}="",0,SUMIFS({up("amt")},{up("first")},{c("first")},{up("rn")},">="&{c("bs")},{up("okl")},1))',
+            'lst': (f'IF({doc}="",0,1)' if r == CG1 else
+                    f'IF({doc}="",0,IF(OR({C["dk"]}{r + 1}<>{c("dk")},{C["bnd"]}{r + 1}=1),1,0))'),
+            'otot': f'IF(AND({c("ok")}=1,{c("lst")}=1),{c("brun")},"")',
             'ym': f'IF({doc}="","",YEAR({dt})*100+MONTH({dt}))',
         })
         hdr = f'{v("doc")}&""=INDEX($A$3:$Z$3,{posname(CG, "doc")})&""'
@@ -147,7 +154,7 @@ def build_cg(ws):
             (f'AND({c("wh")}<>"",ISNA(MATCH({esc(c("wh"))},仓库,0)))', '注意：仓库不在【基础资料】⑤（按入库存算）'),
             (f'{c("amt")}=0', '注意：金额是 0')], empty_if=f'COUNTA($A{r}:$AA{r})=0')
         f['err'] = err_flag(c('tip'))
-        fm = {'date': DATE, 'amt': MONEY, 'otot': MONEY, 'qty': QTY, 'ym': INT, 'cnt': INT}
+        fm = {'date': DATE, 'amt': MONEY, 'otot': MONEY, 'brun': MONEY, 'qty': QTY, 'ym': INT, 'cnt': INT}
         for k, fx in f.items():
             fx = fx if fx.startswith('=') else '=' + fx
             if k in CG_HIDDEN:
@@ -167,7 +174,6 @@ def build_ll(ws):
     widths(ws, {'AA': 9, C['date']: 12, C['plate']: 11, C['item']: 18, C['qty']: 6, C['cost']: 10, C['sales']: 10, C['ym']: 8,
                 C['key']: 16, C['cnt']: 5, C['tip']: 36})
     stats(ws, C['tip'], C['key'], C['cnt'], C['cost'], LL1)
-    rg = lambda k: f'${C[k]}${R0}:${C[k]}${LL1}'
     for r in range(R0, LL1 + 1):
         v = lambda k: pv_(LL, k, r)
         c = lambda k: f'{C[k]}{r}'
@@ -184,7 +190,7 @@ def build_ll(ws):
             'cost': f'IF({d}="",0,ROUND(N({v("cost")}),2))',
             'sales': f'IF({d}="",0,ROUND(N({v("sales")}),2))',
             'key': f'IF({d}="","",LEFT({d}&"|"&{c("plate")}&"|"&{v("code")}&"|"&{c("item")}&"|"&{c("qty")}&"|"&{c("cost")},250))',
-            'first': f'IF({k_}="","",MATCH({esc(k_)},{rg("key")},0))',
+            'first': f'IF({k_}="","",MATCH({esc(k_)},${C["key"]}${R0}:{C["key"]}{r},0))',        # 只往上找（同销售导入）
             'cnt': f'IF({k_}="",0,IF({R0 - 1}+{c("first")}>={c("bs")},1,0))',
             'pk': f'IF({d}="","",{skey(c("plate"))})',
             'ok': f'IF({c("cnt")}<>1,0,IF(AND({d}>=开账日,{mon(d)}<={N_MON}),1,0))',
@@ -282,24 +288,56 @@ def build_wb(ws):
         calc_cell(ws, r, C['reb'], f'=IF({c("ok")}=1,{c("rebs")},"")', MONEY)
         calc_cell(ws, r, C['res'], f'=IF({c("ok")}=1,{c("ress")},"")', MONEY)
         calc_cell(ws, r, C['pm'], f'=IF({c("fdate")}>0,{c("fdate")},"")', MONTH_CN)
-        dup = 'FALSE' if r == R0 else f'AND({c("mdoc")}<>"",COUNTIF(${C["mdoc"]}${R0}:{C["mdoc"]}{r - 1},{c("mdoc")})>0)'
+        # 上面有同一张维修单（导入行一样：跟对上的单号一样，数字比得快）
+        dup = 'FALSE' if r == R0 else f'AND({xr}>0,COUNTIF(${C["xr"]}${R0}:{C["xr"]}{r - 1},{xr})>0)'
         pyr = tr(c('payer'))
         pm_ok = f'AND(ISNUMBER({c("pm")}),N({c("pm")})>0)'
         ta_base = f'IF({c("cat")}="",0,IFERROR(INDEX(类别对照码,MATCH({esc(c("cat"))},修理类别,0)),0))'
 
+        jc = q(JC)
+
+        def segs(term):
+            """资金流水一段一项，应收应付登记一项：term(扣减键范围, 扣减额范围, 扣减单号键范围, 那一段的统计栏)"""
+            out = []
+            for sg in range(1, N_SEG + 2):
+                if sg <= N_SEG:
+                    a, b = R0 + (sg - 1) * ZJ_SEG, min(ZJ1, R0 + sg * ZJ_SEG - 1)
+                    sh, cm = q(ZJ), ZJc
+                else:
+                    a, b, sh, cm = R0, YS1, q(YS), YSc
+                rg_ = lambda k: f'{sh}${cm[k]}${a}:${cm[k]}${b}'
+                out.append(term(rg_('wk'), rg_('dza'), rg_('kkd'), cp_col(sg)))
+            return '+'.join(out)
+
         def deds(k):
-            # 资金流水、应收应付登记那边已经对好是这一行的（扣减键＝这一行×10＋扣减码），这里只加总
-            return f'SUMIF(资金扣减键,{j * 10 + k},资金扣减额)+SUMIF(登记扣减键,{j * 10 + k},登记扣减额)'
+            # 返点、施救费（填车牌的）：资金流水、应收应付登记那边已经对好是这一行的（扣减键＝这一行×10＋扣减码），这里按段加总：
+            # 一段只有扣减键在那一段的最小、最大之间才加（大多数段一下就跳过，录一笔资金流水不用每一行都加总整张）
+            key = f'((ROW()-{R0 - 1})*10+{k})'
+            return segs(lambda wk, amt, kd, L_: (f'IF(AND({key}>={jc}${L_}${SEG_LO},{key}<={jc}${L_}${SEG_HI}),'
+                                                 f'SUMIF({wk},{key},{amt}),0)'))
+
+        def by_doc(k):
+            # 填维修单号的：扣减单号键＝这张单｜扣减码（只加有「扣减额、没对上车牌」的段：一般一段也没有）
+            return segs(lambda wk, amt, kd, L_: (f'IF({jc}${L_}${SEG_DOC}>0,SUMIF({kd},{c("mdoc")}&"|{k}",{amt}),0)'))
+
+        def ded_total(k):
+            # 车牌对上这一行的＋对上下面重复行（同一张维修单：导入行一样、没有效）的＋填这张单单号的；导入行是数字（比单号文字快）
+            rw = f'${C["rw" + str(k)]}${R0}:${C["rw" + str(k)]}${WB1}'
+            xc, okc = f'${C["xr"]}${R0}:${C["xr"]}${WB1}', f'${C["ok"]}${R0}:${C["ok"]}${WB1}'
+            return (f'=IF({c("ok")}=1,{c("rw" + str(k))}+IF({xr}=0,0,SUMIFS({rw},{xc},{xr},{okc},0)+{by_doc(k)}),0)')
         ta_payer = f'IF({c("pu")}>0,{c("pu")},N(INDEX(销售自动付款方,{xr})))'
         f = {
             'du': '=' + dval(c('rd')),
             'pk': f'=IF(AND({du}>0,{tr(c("plate"))}<>""),{skey(c("plate"))},"")',
             'dk': f'=IF({tr(c("doc"))}="","",{skey(c("doc"))})',
-            'fdate': (f'=IF({c("pk")}="",0,IF({c("dk")}<>"",IFERROR(INDEX(销售完工日,MATCH({c("dk")},销售单号,0)),0),'
-                      f'N(_xlfn.MINIFS(销售完工日,销售车牌键,{c("pk")},销售完工日,">="&{du}))))'),
-            'mdoc': (f'=IF({c("fdate")}=0,"",IF({c("dk")}<>"",{c("dk")},IFERROR(INDEX(销售单号,MATCH({c("pk")}&"|"&{c("fdate")},'
-                     f'销售车牌日期,0)),"")))'),
-            'xr': f'=IF({c("mdoc")}="",0,IFERROR(MATCH({c("mdoc")},销售单号,0),0))',
+            # 对上【汽修_销售导入】哪一行（这张单第一行）：填了单号按单号；不然这台车接车以后第一张完工的（完工日最早的，那天的第一行）。
+            # 每一行只扫销售导入一两次（一贴就要重算的就是这几栏）
+            'fa': (f'=IF(OR({c("pk")}="",{c("dk")}<>""),0,N(_xlfn.MINIFS(销售完工日,销售车牌键,{c("pk")},销售完工日,">="&{du})))'),
+            'xr': (f'=IF({c("pk")}="",0,IF({c("dk")}<>"",IFERROR(MATCH({c("dk")},销售单号,0),0),'
+                   f'IF({c("fa")}>0,IFERROR(MATCH({c("pk")}&"|"&{c("fa")},销售车牌日期,0),0),0)))'),
+            'fdate': f'=IF({xr}=0,0,INDEX(销售完工日,{xr}))',
+            'mdoc': f'=IF({xr}=0,"",IF({c("dk")}<>"",{c("dk")},INDEX(销售单号,{xr})))',
+            'nb': f'=IF({xr}=0,0,_xlfn.MINIFS(销售分批行,销售分批行,">"&({R0 - 1}+{xr})))',
             'ok': f'=IF(AND({c("pk")}<>"",NOT({dup})),1,0)',
             'pkf': f'=IF({c("ok")}=1,{c("pk")},"")',
             'mdocf': f'=IF(AND({c("ok")}=1,{c("mdoc")}<>""),{c("mdoc")},"")',
@@ -307,28 +345,27 @@ def build_wb(ws):
             'tu': '=' + code_of(c('btype'), BTYPES),
             'e': '=' + idx_or_bad(c('emp'), '员工'),
             'rate_u': f'=IF({rate_of(c("rate"))}="",IF({e}>0,N(INDEX(员工比例,{e})),外勤比例),{rate_of(c("rate"))})',
-            # 返点、施救费：资金流水、应收应付登记里车牌是这台车、日期在接车前 7 天到下一次接车前 7 天的（这台车这一天第一行才算），
-            # 或者填的是这张维修单的单号：那两张表按车牌在【汽修_销售导入】第几行（pid）和接车日期（pdk）、维修单在第几行（xrf）找到这一行
-            'pid': f'=IF({c("ok")}=1,IFERROR(MATCH({c("pk")},销售车牌键,0),0),0)',
-            'xrf': f'=IF({c("ok")}=1,{xr},0)',
-            'pdk': f'=IF(AND({c("ok")}=1,{c("pid")}>0),{c("pid")}*100000+{du},0)',
-            'pfirst': f'=IF({c("pdk")}>0,IF(IFERROR(MATCH({c("pdk")},补充车牌日键,0),0)={j},1,0),0)',
-            'rebs': f'=IF({c("ok")}=1,{deds(1)},0)',
-            'ress': f'=IF({c("ok")}=1,{deds(2)},0)',
-            'early': (f'=IF(AND({c("pfirst")}=1,{c("pid")}>0),IF(_xlfn.MINIFS(补充接车日,补充车牌序,{c("pid")})={du},'
-                      f'COUNTIF(资金扣减键,-{c("pid")})+COUNTIF(登记扣减键,-{c("pid")}),0),0)'),
+            # 给资金流水、应收应付登记找这一行用的：车牌|接车日（只看这一行自己填的，不看有效、不看销售导入：见 entry118b.ded_cols）
+            'pkd': f'=IF({c("pk")}="","",{c("pk")}&"|"&{du})',
+            'rw1': f'=IF({c("pk")}="",0,{deds(1)})',
+            'rw2': f'=IF({c("pk")}="",0,{deds(2)})',
+            'rebs': ded_total(1),
+            'ress': ded_total(2),
+            # 这台车第一次接车 DED_BEFORE 天以前就记的返点、施救费（扣不到外勤绩效：扣减键是负的这一行），提示在这台车最早接车那一行
+            'early': (f'=IF({c("pk")}="",0,'
+                      + segs(lambda wk, amt, kd, L_: f'IF({jc}${L_}${SEG_NEG}>0,COUNTIF({wk},-{j}),0)') + ')'),
             'perf': (f'=IF(AND({c("ok")}=1,{e}>0,{xr}>0,{numok(c("base"), c("reb"), c("res"))}),'
                      f'ROUND(N({c("base")})*{c("rate_u")}-N({c("reb")})-N({c("res")}),2),"")'),
             'pmi': f'=IF(AND({c("ok")}=1,{e}>0,{pm_ok}),{mon(c("pm"))},0)',
             'perfu': f'=IF(AND({ev(e)},{c("pmi")}>=1,{c("pmi")}<={N_MON},ISNUMBER({c("perf")})),{c("perf")},0)',
             'fd': f'=IF({c("fdate")}>0,{c("fdate")},"")',
             'owner': f'=IF({xr}>0,INDEX(销售车主,{xr})&"","")',
-            'cat': f'=IF({xr}>0,IFERROR(INDEX(销售类别本行,MATCH({c("mdoc")},销售类别键,0))&"",""),"")',
+            'cat': f'=IF({xr}>0,INDEX(销售类别本行,{xr})&"","")',        # 这张单第一行的（同销售导入）
             'amt': f'=IF({xr}>0,{c("otot")},"")',
-            # 这张维修单的合计：从第一行到下一批开始以前，单号一样的行（跟【汽修_销售导入】本单合计一样，只用那张表每一行自己的栏）
-            'otot': (f'=IF({xr}>0,SUMIFS(销售产值,销售单号,{c("mdoc")},销售行号,">="&({R0 - 1}+{xr}),销售行号,"<"&'
-                     f'IF(_xlfn.MINIFS(销售分批行,销售分批行,">"&({R0 - 1}+{xr}))=0,1E+9,'
-                     f'_xlfn.MINIFS(销售分批行,销售分批行,">"&({R0 - 1}+{xr})))),0)'),
+            # 这张维修单的合计：这张单在第一行（销售导入第 xr 行）那一批的行（下一批开始以前；这张单的行不会在第一行以前），
+            # 跟【汽修_销售导入】本单合计一样。只用销售导入每一行自己的栏（单号、行号、分批行）：首次行、计入在贴的那一行下面每一行都会变，
+            # 这里要是用它们，一贴就要等
+            'otot': f'=IF({xr}>0,SUMIFS(销售产值,销售单号,{c("mdoc")},销售行号,"<"&IF({c("nb")}=0,1E+9,{c("nb")})),0)',
             # 自动的业务类型：修理类别对照；事故维修按付款方（这一行的付款方，没有就自动的）分保险、自费
             'ta': (f'=IF({xr}=0,0,IF({ta_base}=1,IF(N(INDEX(单位类型码,MAX(1,{ta_payer})))=3,1,2),IF({ta_base}=0,4,{ta_base}-1)))'),
         }
@@ -352,7 +389,7 @@ def build_wb(ws):
             empty_if=f'NOT({content})')
         f['err'] = err_flag(c('tip'))
         put(ws, r, C, f, WB_HIDDEN, {'du': DATE, 'fdate': DATE, 'rate_u': '0.0000', 'rebs': MONEY, 'ress': MONEY, 'perfu': MONEY,
-                                     'otot': MONEY, 'xrf': INT, 'pdk': INT,
+                                     'otot': MONEY, 'rw1': MONEY, 'rw2': MONEY, 'early': INT,
                                      'fd': DATE_CN, 'amt': MONEY, 'perf': MONEY, 'pk': GEN, 'dk': GEN, 'mdoc': GEN, 'pkf': GEN,
                                      'mdocf': GEN})
     finish(ws, C, WB_HIDDEN, C['tip'], WB1, last)

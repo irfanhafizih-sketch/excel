@@ -69,7 +69,7 @@ class Report:
         for i, x in enumerate(en.xs, 1):
             if x['oft'] == 1 and x['ok'] == 1:
                 ti = en.dw[x['pu'] - 1]['ti'] if x['pu'] > 0 else 0
-                self.dd.append(dict(xi=i, du=x['date'], mi=x['mi'], pu=x['pu'], tc=x['tc'], amt=x['otot'], pk=x['pk'], dk=x['dk'],
+                self.dd.append(dict(xi=i, du=x['date'], mi=x['mi'], pu=x['pu'], tc=x['tc'], amt=x['dtot'], pk=x['pk'], dk=x['dk'],
                                     pkd=f"{x['pk']}|{gen(x['date'])}", owner=x['owner'], kind=1 if ti == 3 else 2 if ti == 2 else 3))
         pkd = [d['pkd'] for d in self.dd]
         dks = [d['dk'] for d in self.dd]
