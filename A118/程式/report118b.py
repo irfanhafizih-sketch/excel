@@ -1,4 +1,4 @@
-"""A118 report book, part b: 经营分析 (with charts), 维修单回款, 应收账款, 客户对账单, 应付账款, 供应商对账单."""
+"""A118 report book (第二版), part b: 经营分析 (with charts), 维修单回款, 应收账款, 客户对账单, 应付账款, 供应商对账单, 往来借款."""
 from openpyxl.chart import BarChart, LineChart, PieChart, Reference
 from openpyxl.chart.label import DataLabelList
 from openpyxl.styles import Alignment
@@ -17,7 +17,7 @@ def dv_sel(ws, ref, formula):
     d.add(ref)
 
 
-NO_TOTAL = ('days', 'age', 'rate', 'n', 'rate_u', 'pct')
+NO_TOTAL = ('days', 'age', 'rate', 'n', 'rate_u', 'pct', 'bal')   # bal：每一笔记完的账户余额，加起来没有意义
 
 
 def table(ws, cols, r_head, r0, n, cum, hc, body, total_row=None, wrap_h=44, start=1):
@@ -30,7 +30,7 @@ def table(ws, cols, r_head, r0, n, cum, hc, body, total_row=None, wrap_h=44, sta
     ws.row_dimensions[r_head].height = wrap_h
     for k in range(1, n + 1):
         rr = r0 + k - 1
-        helper(ws, rr, hc, f'=IFERROR(MATCH({k},{cum},0),0)', INT)
+        helper(ws, rr, hc, f'={kth(k, cum)}', INT)
         i = f'${hc}{rr}'
         for j, (key, h, w, f) in enumerate(cols):
             c = ws.cell(rr, start + j, f'=IF({i}=0,"",{body(key, i)})')
@@ -58,15 +58,15 @@ def btype_name(x):
 def sheet_jy(ws):
     ws.sheet_properties.tabColor = TAB_NAVY
     title(ws, '=报账套名&"　汽修经营分析　"&期间名', 'N')
-    note(ws, '① 按业务类型（事故维修分保险、自费；保养；维修）：完工的维修单台次、产值（维修单合计金额，工时和配件不分开）、配件成本（领料成本按车牌对到维修单）、'
-             '配件毛利（产值－配件成本，没扣人工和费用）、单车产值、回款（收修车的钱按维修单算到月末：已收、还欠）。② 按付款方（保险公司、挂账单位、自费）。'
-             '③ 选的那年每个月（利润表口径）。④ 保险管理费、外勤绩效。下面三张图跟着首页选的年月变。', 'N', height=56)
+    note(ws, '① 按业务类型（事故维修分保险、自费；保养；维修）：结算单计入的台次、产值（应收金额）、成本（结算单的成本）、'
+             '毛利（产值－成本，没扣人工和费用）、单车产值、回款（收修车的钱按结算单算到月末：已收、还欠）。② 按付款方（保险公司、挂账单位、自费）。'
+             '③ 选的那年每个月（利润表口径）。④ 保险管理费、接车提成。下面三张图跟着首页选的年月变。', 'N', height=56)
     _w = {'A': 18, **{CL(c): 12 for c in range(2, 15)}}
     widths(ws, _w)
     # ① 按业务类型
     section(ws, 4, '① 按业务类型（本月：完工在选的那个月的；本年：1 月到选的月份）')
-    hdr = ['业务类型', '本月台次', '本月产值', '本月配件成本', '本月配件毛利', '毛利率', '单车产值',
-           '本年台次', '本年产值', '本年配件成本', '本年配件毛利', '毛利率', '本年已收', '本年还欠']
+    hdr = ['业务类型', '本月台次', '本月产值', '本月成本', '本月毛利', '毛利率', '单车产值',
+           '本年台次', '本年产值', '本年成本', '本年毛利', '毛利率', '本年已收', '本年还欠']
     heads(ws, 5, 'A', hdr, height=36)
     mo = 'dd_mi,本月序'
     yr = between('dd_mi', '年起序', '末序')
@@ -105,8 +105,8 @@ def sheet_jy(ws):
     ROWS['jy2'] = (r2 + 2, t2)
     # ③ 每个月
     r3 = t2 + 2
-    section(ws, r3, '③ 选的那年每个月（利润表口径：完工那个月算收入）')
-    mh = ['月份', '台次'] + BTYPES + ['产值合计', '营业收入', '毛利', '净利润', '收修车的钱']
+    section(ws, r3, '③ 选的那年每个月（利润表口径：结算单收入那天算）')
+    mh = ['月份', '台次'] + [b.replace('（', '\n（') for b in BTYPES] + ['产值合计', '营业收入', '毛利', '净利润', '收修车的钱']
     heads(ws, r3 + 1, 'A', mh, height=36)
     m0 = r3 + 2
     for m in range(1, 13):
@@ -127,20 +127,21 @@ def sheet_jy(ws):
     ROWS['jy3'] = (m0, mt)
     # ④ 保险管理费、外勤绩效
     r4 = mt + 2
-    section(ws, r4, '④ 保险管理费、外勤绩效')
-    items = [('本年保险公司转入的管理费', '=SUMIFS(zj_gin,' + between('zj_mi', '年起序', '末序') + ')'),
-             ('本年退回保险公司的', '=SUMIFS(zj_gout,' + between('zj_mi', '年起序', '末序') + ')'),
-             ('月末还没退回的（保险管理费表）', '=SUMIFS(wl_mE,wl_mE,">0")'),
-             ('超过提醒天数还没退的', '=SUMIFS(zj_gin,zj_du,"<="&(月末日-报管理费天数),zj_mi,">=1")'
-                                    '-SUMIFS(zj_gret,zj_du,"<="&(月末日-报管理费天数),zj_mi,">=1")'),
-             ('本月外勤接的车（台次）', '=COUNTIFS(wb_pmi,本月序,wb_e,">0")'),
-             ('本月外勤绩效合计', '=SUMIFS(wb_perfu,wb_pmi,本月序)'),
-             ('本月扣的客户返点＋施救费', '=SUMIFS(wb_reb,wb_pmi,本月序,wb_e,">0")+SUMIFS(wb_res,wb_pmi,本月序,wb_e,">0")')]
+    section(ws, r4, '④ 保险管理费、接车提成')
+    yr_ = between('gl_m', '年起序', '末序')
+    items = [('本年保险管理费计提', f'=SUMIFS(gl_A,{yr_})'),
+             ('本年保险公司另外转来的管理费', f'=SUMIFS(gl_I,{yr_})'),
+             ('本年实际付给保险公司的', f'=SUMIFS(gl_P,{yr_})'),
+             ('本年计提跟实付的差额转收入', f'=SUMIFS(gl_T,{yr_})'),
+             ('月末计提了还没付的', '=SUMIFS(wl_mE,wl_mE,">0")'),
+             ('本月接车人应提成（结算单）', f'={md_sum("comm", "本月序", "本月序")}'),
+             ('本月从提成扣的返点、施救费', f'={md_sum("ded", "本月序", "本月序")}'),
+             ('本月工资表的提成', '=SUMIFS(gz_perf,gz_mi,本月序,gz_ok,1)')]
     for j, (lab, f) in enumerate(items):
         rr = r4 + 1 + j
         ws.merge_cells(f'A{rr}:C{rr}')
         plain(ws, rr, 'A', lab)
-        auto(ws, rr, 'D', f, CNT if '台次' in lab else MONEYZ)
+        auto(ws, rr, 'D', f, MONEYZ)
     ROWS['jy4'] = r4 + 1
     # 图
     rc = r4 + len(items) + 3
@@ -177,9 +178,9 @@ def sheet_jy(ws):
 
 
 # ===================================================================== 维修单回款
-HK_COLS = [('du', '完工日期', 12, DATE), ('doc', '单号', 16, GEN), ('plate', '车牌', 11, GEN), ('owner', '车主', 12, GEN),
-           ('payer', '付款方', 18, GEN), ('btype', '业务类型', 15, GEN), ('amt', '产值\n（维修单合计）', 13, MONEYZ),
-           ('got', '已收', 13, MONEYZ), ('due', '还欠\n（负数＝多收）', 13, MONEYZ), ('age', '完工几天', 9, CNT), ('wq', '外勤', 9, GEN),
+HK_COLS = [('du', '收入日期', 12, DATE), ('plate', '车牌', 11, GEN), ('model', '车型', 16, GEN), ('cust', '客户', 12, GEN),
+           ('payer', '付款方', 18, GEN), ('btype', '业务类型', 15, GEN), ('amt', '产值\n（应收金额）', 13, MONEYZ),
+           ('got', '已收', 13, MONEYZ), ('due', '还欠\n（负数＝多收）', 13, MONEYZ), ('age', '几天', 8, CNT), ('er', '接车人', 9, GEN),
            ('state', '状态', 9, GEN)]
 
 
@@ -196,23 +197,24 @@ def sheet_hk(ws):
     dv_sel(ws, 'E3', '"是"')
     ws.merge_cells(f'F3:{last}3')
     c = ws['F3']
-    c.value = ('=IF(回_单位序<0,"付款方不在往来单位表",IF(COUNTIF(dd_hkc,">0")>' + str(N_OLIST) +
+    c.value = ('=IF(回_单位序<0,"付款方不在往来单位表",IF(dd_hkc_n>' + str(N_OLIST) +
                ',"只列了前 ' + str(N_OLIST) + ' 张（选一个付款方，或只看还欠的）",""))')
     c.font = F_WARN
-    note(ws, '每张完工的维修单（汽修_销售导入）收了多少、还欠多少（算到首页选的那个月月底）：资金流水收修车的钱填了车牌或单号的，先算到那张单（单号对得上，'
-             '或者这台车完工在收钱以前最近的一张）；没填的按付款方先欠先还（先冲开账时欠的，再按完工先后冲）。列出选的那年完工的和以前还欠的。', last, row=2, height=44)
+    note(ws, '每张计入的结算单（汽修_结算单导入）收了多少、还欠多少（算到首页选的那个月月底）：资金流水收修车的钱填了车牌的，先算到这台车'
+             '那张单（收钱以前最近的一张，没有就以后第一张）；没填的按付款方先欠先还（先冲开账时欠的，再按收入日期先后冲）。'
+             '列出选的那年的和以前还欠的。', last, row=2, height=44)
     body = lambda k, i: {
-        'du': f'INDEX(dd_du,{i})', 'doc': f'MID(INDEX(dd_dk,{i}),2,99)', 'plate': f'MID(INDEX(dd_pk,{i}),2,99)',
-        'owner': f'INDEX(dd_owner,{i})', 'payer': f'INDEX(dw_name,MAX(1,INDEX(dd_pu,{i})))',
+        'du': f'INDEX(dd_du,{i})', 'plate': f'INDEX(dd_plate,{i})', 'model': f'INDEX(dd_model,{i})',
+        'cust': f'INDEX(dd_cust,{i})', 'payer': f'INDEX(dw_name,MAX(1,INDEX(dd_pu,{i})))',
         'btype': btype_name(f'INDEX(dd_tc,{i})'), 'amt': f'INDEX(dd_amt,{i})', 'got': f'INDEX(dd_got,{i})', 'due': f'INDEX(dd_due,{i})',
-        'age': f'IF(INDEX(dd_due,{i})>0.005,INDEX(dd_age,{i}),"")', 'wq': f'INDEX(dd_wq,{i})',
+        'age': f'IF(INDEX(dd_due,{i})>0.005,INDEX(dd_age,{i}),"")', 'er': f'INDEX(dd_er,{i})',
         'state': (f'IF(INDEX(dd_due,{i})<-0.005,"多收",IF(INDEX(dd_due,{i})<=0.005,"已收清",'
                   f'IF(INDEX(dd_age,{i})>INDEX(dw_days_u,MAX(1,INDEX(dd_pu,{i}))),"超账期",IF(INDEX(dd_got,{i})>0.005,"部分收","未收"))))')}[k]
     table(ws, HK_COLS, 5, 7, N_OLIST, 'dd_hkc', CL(len(HK_COLS) + 2), body, total_row=6)
     cf_bad(ws, f'L7:L{6 + N_OLIST}', 'L7="超账期"')
     cf_remind(ws, f'L7:L{6 + N_OLIST}', 'L7="多收"')
     ws.freeze_panes = 'C7'
-    helper(ws, 2, CL(len(HK_COLS) + 3), f'=MAX(7,6+MIN({N_OLIST},COUNTIF(dd_hkc,">0")))', INT)
+    helper(ws, 2, CL(len(HK_COLS) + 3), f'=MAX(7,6+MIN({N_OLIST},dd_hkc_n))', INT)
     ws.column_dimensions[CL(len(HK_COLS) + 3)].hidden = True
     ROWS['hk'] = 7
     hc = CL(len(HK_COLS) + 3)
@@ -225,17 +227,16 @@ YSR_COLS = [('name', '单位', 20, GEN), ('type', '类型', 9, GEN), ('days', '�
             ('sy', '本年维修产值', 13, MONEYZ), ('ry', '本年收款\n（含优惠）', 13, MONEYZ), ('oth', '其他增减\n（登记、退款…）', 12, MONEYZ),
             ('hE', '月末余额\n（负数＝预收）', 13, MONEYZ), ('a1', '30 天以内', 12, MONEYZ), ('a2', '31～60 天', 12, MONEYZ),
             ('a3', '61～90 天', 12, MONEYZ), ('a4', '90 天以上', 12, MONEYZ), ('unp0', '开账时欠的\n还没收', 12, MONEYZ),
-            ('rest', '其他\n（登记、预收…）', 12, MONEYZ), ('over', '超过账期\n没收的', 12, MONEYZ), ('mE', '保险管理费\n还没退的', 12, MONEYZ)]
+            ('rest', '其他\n（登记、预收…）', 12, MONEYZ), ('over', '超过账期\n没收的', 12, MONEYZ), ('mE', '保险管理费\n还没付的', 12, MONEYZ)]
 
 
 def sheet_ysr(ws):
     ws.sheet_properties.tabColor = TAB_BLUE
     last = CL(len(YSR_COLS))
     title(ws, '="应收账款（保险公司、挂账单位、客户）　"&期间名&"月末"', last)
-    note(ws, '客户、挂账单位、保险公司、挂靠修理厂：年初欠多少、选的那年修了多少（维修单完工的）、收了多少、月末还欠多少（负数＝预收）。账龄按维修单完工日期'
-             '（维修单回款的还欠），开账时欠的单独一栏；「其他」＝应收应付登记、退款、预收这些没对到维修单的。超过账期＝完工超过往来单位的账期还没收的。'
-             '保险公司另列还没退回的管理费（不是我们的钱，要退回去）。', last, height=44)
-
+    note(ws, '客户、挂账单位、保险公司、挂靠修理厂：年初欠多少、选的那年修了多少（结算单计入的）、收了多少、月末还欠多少（负数＝预收）。账龄按结算单'
+             '收入日期（维修单回款的还欠），开账时欠的单独一栏；「其他」＝应收应付登记、退款、预收这些没对到结算单的。超过账期＝超过往来单位的账期'
+             '还没收的。保险公司另列计提了还没付的管理费（要付给保险公司的）。', last, height=44)
     def body(k, i):
         if k == 'type':
             return chooser(DW_TYPES, f'MAX(1,INDEX(dw_type_i,{i}))')
@@ -263,8 +264,8 @@ def sheet_ysr(ws):
 
 # ===================================================================== 应付账款（供应商、其他往来、借款）
 YF_COLS = [('name', '单位', 20, GEN), ('type', '类型', 9, GEN), ('pY', '年初应付\n（负数＝预付）', 13, MONEYZ),
-           ('by', '本年进货\n（入库、补录）', 13, MONEYZ), ('yy', '本年登记应付\n（外修费等）', 13, MONEYZ), ('py', '本年付款\n（含优惠）', 13, MONEYZ),
-           ('oth', '其他增减\n（退款、维修单…）', 12, MONEYZ), ('pE', '月末应付\n（负数＝预付）', 13, MONEYZ)]
+           ('by', '本年配件进货\n（月结、补录）', 13, MONEYZ), ('yo', '本年其他登记应付\n（外修费等）', 14, MONEYZ),
+           ('py', '本年付款\n（含优惠）', 13, MONEYZ), ('oth', '其他增减\n（退款、结算单…）', 12, MONEYZ), ('pE', '月末应付\n（负数＝预付）', 13, MONEYZ)]
 YO_COLS = [('name', '单位', 20, GEN), ('type', '类型', 9, GEN), ('oY', '年初\n（正＝他欠我们）', 13, MONEYZ),
            ('chg', '本年变动', 13, MONEYZ), ('oE', '月末\n（正＝他欠我们）', 13, MONEYZ)]
 DK_COLS = [('id', '贷款号', 12, GEN), ('lender', '出借方', 16, GEN), ('principal', '本金', 13, MONEYZ), ('rate', '年利率', 8, '0.00%'),
@@ -281,10 +282,13 @@ def _party_body(k, i):
         return f'-INDEX(wl_hY,{i})'
     if k == 'pE':
         return f'-INDEX(wl_hE,{i})'
-    if k == 'yy':
-        return f'-INDEX(wl_yy,{i})'
+    if k == 'by':
+        return f'INDEX(wl_pjy,{i})+INDEX(wl_bly,{i})'
+    if k == 'yo':
+        return f'-(INDEX(wl_yy,{i})+INDEX(wl_pjy,{i}))'
     if k == 'oth':
-        return f'-INDEX(wl_hE,{i})-(-INDEX(wl_hY,{i})+INDEX(wl_by,{i})-INDEX(wl_yy,{i})-INDEX(wl_py,{i}))'
+        return (f'-INDEX(wl_hE,{i})-(-INDEX(wl_hY,{i})+INDEX(wl_pjy,{i})+INDEX(wl_bly,{i})-(INDEX(wl_yy,{i})+INDEX(wl_pjy,{i}))'
+                f'-INDEX(wl_py,{i}))')
     if k == 'chg':
         return f'INDEX(wl_oE,{i})-INDEX(wl_oY,{i})'
     return f'INDEX(wl_{k},{i})'
@@ -294,8 +298,8 @@ def sheet_yf(ws):
     ws.sheet_properties.tabColor = TAB_BLUE
     last = CL(len(YF_COLS))
     title(ws, '="应付账款（供应商、外修厂…）　"&期间名&"月末"', last)
-    note(ws, '供应商、外修厂、股东、其他：年初欠多少（负数＝预付）、选的那年进了多少货（汽修_采购导入、补录）、登记的应付（外修费、答应返的点…）、付了多少，'
-             '月末还欠多少。押金、借出借入和借款在【往来借款】。', last, height=40)
+    note(ws, '供应商、外修厂、股东、其他：年初欠多少（负数＝预付）、选的那年配件月结和补录的进货、其他登记的应付（外修费、答应返的点…）、付了多少，'
+             '月末还欠多少。现买现付的配件（资金流水支-采购配件）不经过应付。押金、借出借入和借款在【往来借款】。', last, height=40)
     table(ws, YF_COLS, 4, 6, N_PLIST, 'wl_apc', CL(len(YF_COLS) + 2), _party_body, total_row=5)
     ws.freeze_panes = 'B6'
     hc = CL(len(YF_COLS) + 3)
@@ -346,15 +350,14 @@ def sheet_wj(ws):
 
 
 # ===================================================================== 对账单（客户、供应商）
-ST_COLS = [('date', '日期', 12, DATE), ('kind', '类型', 14, GEN), ('doc', '单号', 16, GEN), ('item', '车牌／品名', 16, GEN),
+ST_COLS = [('date', '日期', 12, DATE), ('kind', '类型', 16, GEN), ('doc', '进厂时间／单号', 16, GEN), ('item', '车牌／品名', 16, GEN),
            ('memo', '摘要', 30, GEN), ('inc', '增加', 14, MONEYZ), ('dec', '减少', 14, MONEYZ), ('bal', '余额', 15, MONEY)]
 
 
 def _h_at(u, op, d):
     """往来 h of unit u for dates op d (op '<' or '<='): opening h0 + every source by date"""
-    return (f'INDEX(wl_h0,{u})+SUMIFS(xs_amt,xs_pu,{u},xs_ok,1,xs_date,"{op}"&{d})+SUMIFS(ys_hamt,ys_p,{u},ys_du,"{op}"&{d})'
-            f'-SUMIFS(cg_amt,cg_p,{u},cg_ok,1,cg_date,"{op}"&{d})-SUMIFS(bl_ap,bl_p,{u},bl_du,"{op}"&{d})'
-            f'-SUMIFS(zj_hn,zj_pu,{u},zj_du,"{op}"&{d})')
+    return (f'INDEX(wl_h0,{u})+SUMIFS(js_amt,js_pa,{u},js_ok,1,js_rd,"{op}"&{d})+SUMIFS(ys_hamt,ys_p,{u},ys_du,"{op}"&{d})'
+            f'-SUMIFS(bl_ap,bl_p,{u},bl_du,"{op}"&{d})-SUMIFS(zj_hn,zj_pu,{u},zj_du,"{op}"&{d})')
 
 
 def sheet_stmt(ws, kind):
@@ -379,11 +382,11 @@ def sheet_stmt(ws, kind):
     c.value = f'=IF({u}=0,"单位不在往来单位表","单位空着＝{dflt}，日期空着＝首页那个月")'
     c.font = F_NOTE
     if kind == 'kd':
-        txt = ('维修单（汽修_销售导入，完工日期）、应收应付登记、收付款（资金流水），按日期排；余额＝他欠我们（负数＝预收）。'
-               '同一天先维修单、登记，收款最后。')
+        txt = ('结算单（汽修_结算单导入，收入日期）、应收应付登记、收付款（资金流水），按日期排；余额＝他欠我们（负数＝预收）。'
+               '同一天先结算单、登记，收款最后。')
         inc_h, dec_h, bal_h = '增加\n（他欠我们的）', '减少\n（收到的、优惠）', '余额\n（正＝他欠我们）'
     else:
-        txt = ('入库单（汽修_采购导入）、补录调整、应收应付登记、付款（资金流水），按日期排；余额＝我们欠他（负数＝预付）。')
+        txt = ('配件月结、外修费等登记的应付（应收应付登记）、补录调整、付款（资金流水），按日期排；余额＝我们欠他（负数＝预付）。')
         inc_h, dec_h, bal_h = '增加\n（我们欠他的）', '减少\n（付给他的、优惠）', '余额\n（正＝我们欠他）'
     note(ws, txt, last, row=2, height=30)
     x = 5
@@ -416,20 +419,20 @@ def sheet_stmt(ws, kind):
         head(ws, r_head, CL(1 + j), hh)
         ws.column_dimensions[CL(1 + j)].width = w
     ws.row_dimensions[r_head].height = 44
-    srcs = [('xs', '维修单'), ('ys', '登记'), ('cg', '入库单'), ('bl', '补录'), ('zj', '收付款')]
     pfx = 'kd' if kind == 'kd' else 'gd'
     for k in range(1, n + 1):
         rr = r0 + k - 1
         key, s_, i = f'INDEX({pfx}_key,{k})', f'INDEX({pfx}_src,{k})', f'INDEX({pfx}_row,{k})'
         pick = lambda *v: f'CHOOSE(MAX(1,{s_}),' + ','.join(v) + ')'
         date = f'INT({key}/100000)'
-        kindt = pick(f'"维修单（"&{btype_name(f"INDEX(xs_tc,{i})")}&"）"', f'IF(INDEX(ys_kind_i,{i})=1,"登记应收","登记应付")', '"入库单"',
+        kindt = pick(f'"结算单（"&{btype_name(f"INDEX(js_tc,{i})")}&"）"', f'IF(INDEX(ys_kind_i,{i})=1,"登记应收","登记应付")',
                      f'{chooser(BL_KINDS, f"MAX(1,INDEX(bl_kind_i,{i}))")}',
                      f'IF(INDEX(zj_eff,{i})={T["收款"]},"收款","付款")&IF(INDEX(zj_dsc,{i})<>0,"（含优惠 "&TEXT(INDEX(zj_dsc,{i}),"0.00")&"）","")')
-        doc = pick(f'MID(INDEX(xs_dk,{i}),2,99)', f'INDEX(ys_doc,{i})', f'MID(INDEX(cg_dkc,{i}),2,99)', f'INDEX(bl_doc,{i})', '""')
-        item = pick(f'MID(INDEX(xs_pk,{i}),2,99)', f'INDEX(ys_ref,{i})', f'INDEX(cg_item,{i})', f'INDEX(bl_item,{i})', f'INDEX(zj_ref,{i})')
-        memo = pick(f'INDEX(xs_owner,{i})', f'INDEX(ys_memo,{i})', '""', '""', f'INDEX(zj_memo,{i})&"（"&INDEX(zj_acct,{i})&"）"')
-        delta = pick(f'INDEX(xs_otot,{i})', f'INDEX(ys_hamt,{i})', f'-INDEX(cg_otot,{i})', f'-INDEX(bl_ap,{i})', f'-INDEX(zj_hn,{i})')
+        doc = pick(f'INDEX(js_itxt,{i})', f'INDEX(ys_doc,{i})', f'INDEX(bl_doc,{i})', '""')
+        item = pick(f'INDEX(js_plate,{i})', f'INDEX(ys_ref,{i})', f'INDEX(bl_item,{i})', f'INDEX(zj_ref,{i})')
+        memo = pick(f'TRIM(INDEX(js_model,{i})&" "&INDEX(js_cust,{i}))', f'INDEX(ys_memo,{i})', '""',
+                    f'INDEX(zj_memo,{i})&"（"&INDEX(zj_acct,{i})&"）"')
+        delta = pick(f'INDEX(js_amt,{i})', f'INDEX(ys_hamt,{i})', f'-INDEX(bl_ap,{i})', f'-INDEX(zj_hn,{i})')
         helper(ws, rr, 'J', f'=IF({key}=0,0,{sign}({delta}))', MONEY)
         prev_bal = f'$B${x}' if k == 1 else f'H{rr - 1}'
         vals = {'date': date, 'kind': kindt, 'doc': doc, 'item': item, 'memo': memo,

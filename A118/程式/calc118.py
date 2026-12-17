@@ -79,3 +79,39 @@ def skey(x):
 
 def q2(x):
     return f'ROUND({x},2)'
+
+
+def clean(x):
+    """text of a pasted number: thousands separators, currency signs and spaces taken out"""
+    return f'SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE({x}&"",",",""),"¥",""),"￥",""),"$","")'
+
+
+def num(x):
+    """exports keep numbers as text ("552.5", "1,234.50"): the number, 0 when empty or not a number"""
+    return f'IF(ISNUMBER({x}),{x},IFERROR(--TRIM({clean(x)}),0))'
+
+
+def isnumtxt(x):
+    """empty, a number, or text that reads as a number"""
+    return f'OR({tr(x)}="",ISNUMBER({x}),ISNUMBER(--TRIM({clean(x)})))'
+
+
+def dtext(x):
+    """the text of a pasted date cell made ready for dval(): 2026/11/26 0:00:00, 2026-11-26, 2026.11.26 → "2026/11/26 0:00:00 " (a space at
+    the end; "" when the cell is a real date number)"""
+    return f'IF(ISNUMBER({x}),"",SUBSTITUTE(SUBSTITUTE(TRIM({x}&""),"-","/"),".","/")&" ")'
+
+
+def dval(x, s, with_time=False):
+    """the date (with the time of day when with_time) of a pasted cell x whose dtext() is in s: a real date number, or text yyyy/m/d
+    [h:mm:ss] with one- or two-digit month and day (the 汽修 export writes 2026/11/1 0:00:00); 0 when empty or not a date"""
+    r1 = f'MID({s},6,99)'
+    m = f'LEFT({r1},FIND("/",{r1})-1)'
+    r2 = f'MID({r1},FIND("/",{r1})+1,99)'
+    d = f'LEFT({r2},FIND(" ",{r2})-1)'
+    val = f'DATE(LEFT({s},4),{m},{d})'
+    if with_time:
+        val += f'+IFERROR(TIMEVALUE(TRIM(MID({r2},FIND(" ",{r2})+1,99))),0)'
+    num_ = x if with_time else f'INT({x})'
+    return (f'IF(ISNUMBER({x}),IF(AND({x}>=36526,{x}<73051),{num_},0),IF({s}=" ",0,'
+            f'IFERROR(IF(AND(--LEFT({s},4)>=2000,--LEFT({s},4)<=2100),{val},0),0)))')

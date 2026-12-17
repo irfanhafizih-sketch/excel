@@ -1,10 +1,10 @@
 """Shared pieces of the entry book (entry118*.py): message codes for the 问题提示 columns, list-sheet layout, range helpers,
-the paste area of the three 汽修 imports (from A078)."""
+the paste area of the 汽修 settlement import, the 有内容 (content) flags of the trimmed sheets (轻量版)."""
 from openpyxl.utils import get_column_letter as CL, column_index_from_string as CI
 from openpyxl.worksheet.datavalidation import DataValidation
 from common import *
 from layout118 import *
-from calc118 import esc, tr, idx, idx_or_bad, rate_of, mon, numok, skey, code_of, chooser, q2
+from calc118 import esc, tr, idx, idx_or_bad, rate_of, mon, numok, skey, code_of, chooser, q2, num, isnumtxt, dtext, dval
 
 DATE_CN = 'yyyy"年"m"月"d"日"'
 MONTH_CN = 'yyyy"年"m"月"'
@@ -21,6 +21,8 @@ def q(sheet):
 
 MSGS = ['']
 ENTRY_PRINT = {}
+PHYS = {}            # 轻量版：每张录入的表有公式到第几行（build_entry 按资料的行数＋预留的空行定）
+USED = {}            # 轻量版：每张录入的表资料用了几行（填写说明算预留了几行）
 
 
 def code(msg):
@@ -86,6 +88,7 @@ def dv(ws, formula1, sqref, warn=False, prompt=None, stop=True):
 
 
 def list_sheet(ws, spec, cmap, inputs_, hidden, r1, title_text, note_text, widths_, freeze, tab, note_h=64, hdr_h=58, fmts=None):
+    """r1: the last row the sheet has formulas and input cells in (on a trimmed sheet: the rows used + the reserve)"""
     ws.sheet_properties.tabColor = tab
     vis = [k for k, _ in spec if k not in hidden]
     last = cmap[vis[-1]]
@@ -156,7 +159,8 @@ def datechk(d, du, missing=None, before=None):
     return out
 
 
-def dval(d):
+def dday(d):
+    """a typed date cell → the day (0 when not a date)"""
     return f'IF(ISNUMBER({d}),INT({d}),0)'
 
 
@@ -174,11 +178,9 @@ def dw_(k): return rng(DW, DWc[k], R0, DW1)
 def yg_(k): return rng(YG, YGc[k], R0, YG1)
 def zj_(k): return rng(ZJ, ZJc[k], R0, ZJ1)
 def ys_(k): return rng(YS, YSc[k], R0, YS1)
-def xs_(k): return rng(XS, XSc[k], R0, XS1)
-def cg_(k): return rng(CG, CGc[k], R0, CG1)
-def ll_(k): return rng(LL, LLc[k], R0, LL1)
+def js_(k): return rng(JS, JSc[k], R0, JS1)
 def bl_(k): return rng(BL, BLc[k], R0, BL1)
-def wb_(k): return rng(WB, WBc[k], R0, WB1)
+def gf_(k): return rng(GF, GFc[k], R0, GF1)
 def gz_(k): return rng(GZ, GZc[k], R0, GZ1)
 def dk_(k): return rng(DK, DKc[k], R0, DK1)
 def qc_(k): return rng(QC, QCc[k], R0, QC1)
@@ -186,15 +188,30 @@ def lb_(k): return rng(LB, LBc[k], R0, CAT1)
 def ln_(k): return rng(LB, LNc[k], R0, LN1)
 
 
-# ===================================================================== 汽修 imports (paste area; from A078)
-POS = {XS: (XS_POS, XS_POS0), CG: (CG_POS, CG_POS0), LL: (LL_POS, LL_POS0)}
+# ===================================================================== 有内容 (the trimmed sheets: the report reads a row only when it has something)
+def flag_f(r, cols):
+    """=1 when any of the input cells cols (column letters, typed by hand: no default formulas) of row r has something"""
+    groups, run = [], []
+    for c in sorted(cols, key=CI):
+        if run and CI(c) == CI(run[-1]) + 1:
+            run.append(c)
+        else:
+            if run:
+                groups.append(run)
+            run = [c]
+    groups.append(run)
+    parts = ','.join(f'{g[0]}{r}' if len(g) == 1 else f'{g[0]}{r}:{g[-1]}{r}' for g in groups)
+    return f'=IF(COUNTA({parts})=0,0,1)'
+
+
+# ===================================================================== 汽修 settlement import (paste area)
+POS = {JS: (JS_POS, JS_POS0)}
 
 
 def posname(sheet, key):
-    """the defined name of a field's column position in the paste area (e.g. 销_单号列)"""
-    pfx = {XS: '销', CG: '购', LL: '料'}[sheet]
+    """the defined name of a field's column position in the paste area (e.g. 结_车牌列)"""
     lab = [p[1] for p in POS[sheet][0] if p[0] == key][0]
-    return f'{pfx}_{lab}列'
+    return f'结_{lab}列'
 
 
 def pos_names():
@@ -207,14 +224,15 @@ def pos_names():
 
 
 def paste_area(ws, headers, pos, pos0):
-    """row 3: export headers (A..Z, pasted over by mom if the layout changes), 批次 in AA, header positions from pos0."""
+    """row 3: export headers (A..Z, pasted over by mom if the layout changes), 批次 and the two inputs in AA..AC, header positions from pos0."""
     for i in range(26):
-        ws.column_dimensions[CL(i + 1)].width = 10
+        ws.column_dimensions[CL(i + 1)].width = 12.625 if i < 3 else 10
     for i in range(26):
         h = headers[i] if i < len(headers) else None
         inp(ws, 3, i + 1, h)
     ws.row_dimensions[3].height = 30
-    head(ws, 3, 'AA', '批次\n(可不填)')
+    for k, h in JS_INPUT:
+        head(ws, 3, JSi[k], h)
     for i, (key, label, alias, default) in enumerate(pos):
         c = CL(CI(pos0) + i)
         expr = str(default)
@@ -234,42 +252,10 @@ def pv_(sheet, key, r, optional=False):
     return f'IF({nm_}=0,"",{v})' if optional else v
 
 
-def import_note(ws, what, last):
-    note(ws, f'把汽修系统导出的「{what}」整张复制（全选），粘到下面第一个空行的 A 列（标题、表头、最后的「合计」行一起粘也没关系，会自动跳过）。'
-             '每次粘贴要连最后的「合计」行一起粘，或在 AA 列第一行写个批次（例如 12月上），这样重复导入的单据会自动不算（按单号判断，第一次导入的算）。'
-             '原始数据别改；漏录的、盘点差异记在「汽修_补录调整」。A～Z 是导出原样，灰色列自动；导出格式变了的话把新的表头粘到第 3 行。'
-             '开账以前的单据不算（开账那天还欠的、还有的库存填期初）。', last, height=64)
-
-
 def stats(ws, last_col, key_col, counted_col, amt_col, r1):
-    ws.merge_cells(f'AB1:{last_col}1')
-    c = ws['AB1']
+    ws.merge_cells(f'AD1:{last_col}1')
+    c = ws['AD1']
     k, n, a = (f'${key_col}${R0}:${key_col}${r1}', f'${counted_col}${R0}:${counted_col}${r1}', f'${amt_col}${R0}:${amt_col}${r1}')
-    c.value = (f'="明细 "&COUNTIF({k},"?*")&" 行，计入 "&SUM({n})&" 行，金额 "&TEXT(SUMIFS({a},{n},1),"#,##0.00")'
-               f'&"；重复不计 "&(COUNTIF({k},"?*")-SUM({n}))&" 行"')
+    c.value = (f'="结算单 "&COUNTIF({k},"?*")&" 张，计入 "&SUM({n})&" 张，应收金额 "&TEXT(SUMIFS({a},{n},1),"#,##0.00")'
+               f'&"；重复、不算的 "&(COUNTIF({k},"?*")-SUM({n}))&" 张"')
     c.font, c.fill, c.alignment = F_TOTAL, FILL_TOTAL, A_VC
-
-
-def batch_f(r, C, r1=None):
-    """分批 without a running block number (a running number makes every row below recalc and every lookup on it re-notified):
-    bnd＝1 where a new block starts (a 合计 row: a cell that is exactly 合计 / 合计: / 合计：, not a header like 合计金额; or the 批次
-    label changes; only this row and the one above), bs＝the first row of this row's block (rows go down from the last bnd), br＝the row
-    number where a block starts (blank elsewhere: MINIFS(br,br,">"&x) is the next block after row x), rn＝the row number.
-    A row is counted (not a repeat) when the first row with its key is at or after bs, i.e. in the same block (same as comparing
-    block numbers)."""
-    p = r - 1
-    tot = f'OR(COUNTIF($A{r}:$Z{r},"合计")>0,COUNTIF($A{r}:$Z{r},"合计?")>0)'
-    if r == R0:
-        f = {'bnd': f'IF({tot},1,0)', 'bs': 'ROW()', 'br': '""', 'rn': 'ROW()'}
-    else:
-        f = {'bnd': f'IF(OR(AND($AA{r}<>"",$AA{r}<>$AA{p}),{tot}),1,0)', 'bs': f'IF({C["bnd"]}{r}=1,ROW(),{C["bs"]}{p})',
-             'br': f'IF({C["bnd"]}{r}=1,ROW(),"")', 'rn': 'ROW()'}
-    if r1 is not None:              # nbr＝下一批的第一行（往上带；这一批到 nbr-1 为止）
-        f['nbr'] = '1E+9' if r == r1 else f'IF({C["bnd"]}{r + 1}=1,ROW()+1,{C["nbr"]}{r + 1})'
-    return f
-
-
-def next_block(C, r1, after):
-    """the first row of the next block after row `after` (a big number when there is none)"""
-    br = f'${C["br"]}${R0}:${C["br"]}${r1}'
-    return f'IF(_xlfn.MINIFS({br},{br},">"&{after})=0,1E+9,_xlfn.MINIFS({br},{br},">"&{after}))'

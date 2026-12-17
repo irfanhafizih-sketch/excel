@@ -1,5 +1,5 @@
 """A118：真的两个档案分开开（LibreOffice 只开报表本、更新到录入本的链接，读到两次一样、至少读三次；--nolink 不更新链接，用报表本存的外部链接快取），
-看得到的报表每一格（A～X 栏，含表里隐藏的计算栏）跟合并验算比（合并验算是空的也要是空的），再数所有表（隐藏的底稿也算）显示错误值的公式格，
+看得到的报表每一格（每张表用到的栏，最多 60 栏，含表里隐藏的计算栏）跟合并验算比（合并验算是空的也要是空的），再数所有表（隐藏的底稿也算）显示错误值的公式格，
 再改首页的年、月：资产负债表月末、年初的核对要是 0，首页本月净利润＝利润表本月，首页的两个核对要是 0。
 usage: linkcheck118.py [--nolink] <报表本> <合并验算档> [年 月 …]   （- ＝空着）
 环境变量 LO_LOCK＝一个档案路径：先锁住它再开 LibreOffice（同一台机器一次只跑一个 LibreOffice）。"""
@@ -26,10 +26,10 @@ report, merged = argv[1], argv[2]
 views = [argv[i:i + 2] for i in range(3, len(argv), 2)]
 m = load_workbook(merged, data_only=True, read_only=True)
 sheets = [s for s in VISIBLE if s != SM]
-NCOL = 24
 want = {}
 for s in sheets:
     ws = m[s]
+    NCOL = min(ws.max_column, 60)                 # 每张表用到的栏（含表里隐藏的计算栏；合并验算的栏都没隐藏）
     vals, rows = [], 0
     for r, row in enumerate(ws.iter_rows(max_col=NCOL, values_only=True), 1):
         for c, v in enumerate(row, 1):
@@ -86,7 +86,7 @@ def show(x):
 def invariants(tag):
     global bad
     chk = [cell(d, ZC, f'{c}{ROWS["zc"]["CHK"]}') or 0 for c in 'BC']
-    home_np = cell(d, HOME, 'B13') or 0
+    home_np = cell(d, HOME, f'B{ROWS["home_kpi"]["np"]}') or 0
     lr_np = cell(d, LR, f'B{ROWS["lr_np"]}') or 0
     rc = ROWS['home_checks']
     home_chk = [cell(d, HOME, f'H{rc + k}') or 0 for k in (0, 1)]
@@ -96,7 +96,7 @@ def invariants(tag):
     g = lambda r: show(cell(d, HOME, f'B{r}'))
     print(f'{tag}: {title} | {cell(d, HOME, "E4")} | 资产负债表核对 月末／年初 {[show(x) for x in chk]} {"ok" if oks[0] else "XX"} | '
           f'本月净利润 {show(home_np)} = 利润表 {show(lr_np)} {"ok" if oks[1] else "XX"} | 首页核对 {[show(x) for x in home_chk]} '
-          f'{"ok" if oks[2] else "XX"} | 营业收入 本月 {g(10)} | 资金结余 {g(17)}')
+          f'{"ok" if oks[2] else "XX"} | 营业收入 本月 {g(ROWS["home_kpi"]["rev"])} | 资金结余 {g(ROWS["home_bal"])}')
 
 
 try:

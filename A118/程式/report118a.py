@@ -1,4 +1,4 @@
-"""A118 report book, part a: 首页, 收支明细表 (her old monthly format), 收支年表, 利润表, 资产负债表."""
+"""A118 report book (第二版), part a: 首页, 收支明细表 (her old monthly format), 收支年表, 利润表, 资产负债表."""
 from openpyxl.styles import Alignment, Font, Border, PatternFill
 from openpyxl.formatting.rule import FormulaRule
 from rbase118 import *
@@ -16,14 +16,15 @@ def _w(ws, d):
 # ===================================================================== 利润表
 PL_ROWS = [('一、营业收入', 'rev', True), ('　　事故维修（保险）', 'r1', False), ('　　事故维修（自费）', 'r2', False), ('　　保养', 'r3', False),
            ('　　维修', 'r4', False), ('　　其他维修', 'r5', False), ('　　减：销售折让（收款时的优惠）', '-sdisc', False),
-           ('　　其他业务收入（洗车、年检、点位、废旧…）', 'oth', False),
-           ('二、营业成本', 'cost', True), ('　　配件材料（维修领料的成本）', 'parts', False), ('　　直接进成本的采购（含补录直接领用）', 'direct', False),
-           ('　　盘点及其他调整', 'adj', False), ('　　车间人工（工资表）', 'lab1', False), ('　　其他营业成本（外修费、耗材、背车费…）', 'ex2', False),
-           ('　　减：采购优惠（付款时的优惠）', '-pdisc', False),
+           ('　　其他业务收入（洗车、年检、点位、废旧等）', 'oth', False),
+           ('　　保险管理费多计提转收入（付多了为负）', 'mfx', False),
+           ('二、营业成本', 'cost', True), ('　　配件材料（结算单的成本）', 'parts', False), ('　　补录直接领用', 'direct', False),
+           ('　　盘点及其他调整', 'adj', False), ('　　车间人工（工资表）', 'lab1', False), ('　　保险管理费（每个月计提）', 'mfee', False),
+           ('　　其他营业成本（外修费、耗材、背车费…）', 'ex2', False), ('　　减：采购优惠（付款时的优惠）', '-pdisc', False),
            ('三、毛利', 'gross', True), ('　　毛利率', '%', False),
-           ('四、销售费用（含外勤、前台工资）', 'sell', False), ('五、管理费用（含管理人员工资）', 'admin', False),
-           ('六、财务费用（含贷款利息）', 'fin', False), ('七、税金及附加', 'tax', False), ('八、营业利润', 'opp', True),
-           ('九、营业外收支（收入为正）', 'nonop', False), ('十、净利润', 'np', True)]
+           ('四、管理费用（含工资、业务费、房租水电…）', 'admin', False),
+           ('五、财务费用（含贷款利息）', 'fin', False), ('六、税金及附加', 'tax', False), ('七、营业利润', 'opp', True),
+           ('八、营业外收支（收入为正）', 'nonop', False), ('九、净利润', 'np', True)]
 
 
 def pl_cell(key, a, b):
@@ -35,8 +36,9 @@ def pl_cell(key, a, b):
 def sheet_lr(ws):
     ws.sheet_properties.tabColor = TAB_BLUE
     title(ws, '=报账套名&"　利润表　"&期间名', 'P')
-    note(ws, '权责发生：维修单完工那天算收入（汽修_销售导入），领出去的配件算成本（汽修_领料导入），工资按工资表那个月算；收修车的钱（收-维修收入、'
-             '收-维修回款）只冲应收，不算收入。内账、含税。本年累计＝选的那年 1 月到选的月份；后面是那年每个月。', 'P', height=40)
+    note(ws, '权责发生：结算单算收入和成本（应收金额、成本；算在开单日期还是结算日期看录入本【基础资料】①），工资按工资表那个月算，'
+             '保险管理费每个月计提、下个月实付跟计提的差额转收入；收修车的钱（收-维修收入、收-维修回款）只冲应收，不算收入。'
+             '内账、含税；费用都算管理费用（没有销售费用）。本年累计＝选的那年 1 月到选的月份；后面是那年每个月。', 'P', height=52)
     heads(ws, 3, 'A', ['项目', '本月', '本年累计'] + [f'{m}月' for m in range(1, 13)] + ['开账以来'], height=30)
     _w(ws, {'A': 40, **{CL(c): 13 for c in range(2, 17)}})
     ws.freeze_panes = 'B4'
@@ -85,7 +87,8 @@ def _bs_parts(t):
         'oar': (f'SUMIFS({o},{o},">0")-SUMIFS({m_},{m_},"<0")-SUMIFS(zj_dq,zj_dq,"<0",{up("zj_mi")})+MAX(0,-{tu})+{qc(3)}'
                 f'+MAX(0,-{wage})+MAX(0,-{loans})'),
         'dq': f'SUMIFS(zj_dq,{up("zj_mi")})',
-        'inv': f'({qc(1)}+SUMIFS(cg_amt,cg_mode_i,1,{up("cg_mi")})+SUMIFS(bl_inv,{up("bl_mi")})-SUMIFS(ll_cost,{up("ll_mi")}))',
+        'inv': (f'({qc(1)}+SUMIFS(zj_pj,{up("zj_mi")})+SUMIFS(ys_pj,{up("ys_mi")})+SUMIFS(bl_inv,{up("bl_mi")})'
+                f'-SUMIFS(js_cost,{up("js_mi")}))'),
         'fa': f'({qc(2)}+SUMIFS(zj_fa,{up("zj_mi")}))',
         'ap': f'-SUMIFS({h},dw_side,2,{h},"<0")',
         'adv': f'-SUMIFS({h},dw_side,1,{h},"<0")',
@@ -101,11 +104,11 @@ def _bs_parts(t):
 
 
 BS_ROWS = [('资产', None, 'h'), ('　　货币资金（对公、现金、微信；个人卡、备用金是正数的）', 'cash', ''), ('　　应收账款（保险公司、挂账单位、客户欠的）', 'ar', ''),
-           ('　　预付账款（先付给供应商的）', 'pre', ''), ('　　其他应收款（押金、借出、多退的管理费…）', 'oar', ''),
-           ('　　存货（配件库存）', 'inv', ''), ('　　固定资产', 'fa', ''), ('资产合计', 'A', 't'),
+           ('　　预付账款（先付给供应商的）', 'pre', ''), ('　　其他应收款（押金、借出、多付的管理费…）', 'oar', ''),
+           ('　　存货（配件：已买还没算进结算单成本的）', 'inv', ''), ('　　固定资产', 'fa', ''), ('资产合计', 'A', 't'),
            ('负债', None, 'h'), ('　　应付账款（欠供应商的）', 'ap', ''), ('　　预收账款（客户、保险先付的）', 'adv', ''),
            ('　　应付职工薪酬（欠的工资、社保）', 'wage', ''), ('　　其他应付款（押金、借入、个人卡和备用金垫的…）', 'oap', ''),
-           ('　　保险管理费（还没退回保险公司的）', 'mgmt', ''), ('　　借款', 'loan', ''), ('负债合计', 'L', 't'),
+           ('　　保险管理费（计提了还没付的）', 'mgmt', ''), ('　　借款', 'loan', ''), ('负债合计', 'L', 't'),
            ('所有者权益', None, 'h'), ('　　实收资本（含股东往来）', 'cap', ''), ('　　未分配利润（开账倒算＋开账以来的利润）', 'ret', ''),
            ('所有者权益合计', 'E', 't'), ('负债和所有者权益合计', 'LE', 't'), ('核对（0 才对）', 'CHK', 't'),
            ('', None, ''), ('其中：分不了类的钱（待查：类别、往来单位没选对；正＝其他应付，负＝其他应收）', 'dq', 'n'),
@@ -115,8 +118,9 @@ BS_ROWS = [('资产', None, 'h'), ('　　货币资金（对公、现金、微�
 def sheet_zc(ws):
     ws.sheet_properties.tabColor = TAB_BLUE
     title(ws, '=报账套名&"　资产负债表　"&期间名&"月末"', 'C')
-    note(ws, '每一行都从录入本算：应收、应付按每个单位分正负（预收、预付），个人卡和备用金是负数的算其他应付（公司欠他），保险管理费是欠保险公司的钱，'
-             '未分配利润＝开账那天倒算＋开账以来的利润。最后一行核对要是 0。年初＝选的那年 1 月 1 日（开账那年＝开账那天）。', 'C', height=52)
+    note(ws, '每一行都从录入本算：应收、应付按每个单位分正负（预收、预付），个人卡和备用金是负数的算其他应付（公司欠他），保险管理费是计提了还没付给'
+             '保险公司的，存货是买了还没算进结算单成本的配件，未分配利润＝开账那天倒算＋开账以来的利润。最后一行核对要是 0。'
+             '年初＝选的那年 1 月 1 日（开账那年＝开账那天）。', 'C', height=64)
     heads(ws, 3, 'A', ['项目', '月末', '年初'])
     _w(ws, {'A': 58, 'B': 16, 'C': 16})
     pe, py = _bs_parts('末序'), _bs_parts('年初序')
@@ -208,7 +212,7 @@ def sheet_sz(ws):
         cells = {
             'A': (f'=CHOOSE({L}+1,"",IF({blk}<>{prevb},CHOOSE({blk},{blocks}),""),"","","","日期",'
                   f'TEXT({zi("du", j)},"yyyy年m月d日"))', GEN),
-            'B': (f'=CHOOSE({L}+1,"",INDEX(ln_name,MAX(1,{li}))&"","没分行的类别","本月收支合计","月初结余 → 月末结余（所有账户）","内容",'
+            'B': (f'=CHOOSE({L}+1,"",INDEX(ln_name,MAX(1,{li}))&"","没分行的类别","本月收支合计","月初 → 月末结余","内容",'
                   f'{zi("memo", j, True)})', GEN),
             'C': (f'=CHOOSE({L}+1,"",{rin(li)},{rin(0)},SUMIFS($C${r0}:$C${r1},$L${r0}:$L${r1},"<=2",$L${r0}:$L${r1},">=1"),SUM(zh_bP),'
                   f'"收支类别名称",{zi("cat", j, True)})', MONEYZ),
@@ -223,7 +227,7 @@ def sheet_sz(ws):
                   MONEY),
             'I': (f'=IF({k}<={na},INDEX(zh_bE,MAX(1,{ai})),IF({k}={na}+1,SUM(zh_bE),IF({k}={na}+2,ROUND(SUM(zh_bP)+{tot}-SUM(zh_bE),2),'
                   f'IF({L}=5,"往来单位",IF({L}=6,{zi("party", j, True)},"")))))', MONEY),
-            'J': (f'=IF({L}=5,"车牌／单号",IF({L}=6,{zi("ref", j, True)},""))', GEN),
+            'J': (f'=IF({L}=5,"车牌",IF({L}=6,{zi("ref", j, True)},""))', GEN),
         }
         for c_, (f, fm) in cells.items():
             c = ws[f'{c_}{rr}']
@@ -303,20 +307,22 @@ def sheet_sn(ws):
 def sheet_home(ws):
     ws.sheet_properties.tabColor = TAB_NAVY
     title(ws, '=报账套名&"　汽修财务报表"', 'H')
-    note(ws, '选年、月（空着＝最后记账的那个月），每张报表都跟着变。录入本（A118-1）要跟这本放在同一个资料夹；打开这本时选「更新」。', 'H', height=30)
+    note(ws, '选年、月（空着＝最后记账的那个月），每张报表都跟着变。录入本（A118-1）要跟这本放在同一个文件夹；先保存录入本，再打开这本选「更新」。',
+         'H', height=30)
     label(ws, 'A4', '年')
     sel(ws, 'B4', INT)
     label(ws, 'C4', '月')
     sel(ws, 'D4', INT)
     ws.merge_cells('E4:H4')
     c = ws['E4']
-    c.value = '="现在看："&期间名&"（空着＝最后记账的那个月）"'
+    c.value = '="　现在看："&期间名&"（空着＝最后记账的那个月）"'
     c.font = F_SECTION
-    _w(ws, {'A': 34, 'B': 16, 'C': 16, 'D': 16, 'E': 4, 'F': 30, 'G': 12, 'H': 12})
+    _w(ws, {'A': 40, 'B': 16, 'C': 16, 'D': 16, 'E': 4, 'F': 40, 'G': 12, 'H': 14})
     section(ws, 6, '① 本月、本年')
     heads(ws, 7, 'A', ['', '本月', '本年累计'])
-    kpis = [('维修台次', 'cnt', CNT), ('维修产值（维修单合计）', 'PROD', MONEYZ), ('营业收入', 'rev', MONEYZ), ('毛利', 'gross', MONEYZ),
-            ('毛利率', '%', PCTZ), ('净利润', 'np', MONEYZ), ('收修车的钱（收-维修收入＋回款）', 'cash', MONEYZ)]
+    kpis = [('维修台次（结算单计入的）', 'cnt', CNT), ('维修产值（结算单应收金额）', 'PROD', MONEYZ), ('营业收入', 'rev', MONEYZ),
+            ('毛利', 'gross', MONEYZ), ('毛利率', '%', PCTZ), ('净利润', 'np', MONEYZ), ('收修车的钱（收-维修收入＋回款）', 'cash', MONEYZ),
+            ('接车人应提成（结算单）', 'comm', MONEYZ), ('保险管理费计提', 'mfee', MONEYZ)]
     for j, (lab, key, fm) in enumerate(kpis):
         rr = 8 + j
         plain(ws, rr, 'A', lab)
@@ -328,16 +334,21 @@ def sheet_home(ws):
             else:
                 f = md_sum(key, a, b)
             auto(ws, rr, col_, '=' + f, fm)
+    ROWS['home_kpi'] = {key: 8 + j for j, (_, key, _) in enumerate(kpis)}
     r2 = 8 + len(kpis) + 1
+    ROWS['home_bal'] = r2 + 1
     section(ws, r2, '② 月末余额')
+    zc_row = lambda k: 4 + [x for _, x, _ in BS_ROWS].index(k)
     bal = [('资金结余合计（所有账户，备用金是负数的照算）', '=SUM(zh_bE)'),
            ('应收账款：保险公司', '=SUMIFS(wl_hE,dw_type_i,3,wl_hE,">0")'),
            ('应收账款：挂账单位', '=SUMIFS(wl_hE,dw_type_i,2,wl_hE,">0")'),
            ('应收账款：客户、散客、挂靠修理厂', '=SUMIFS(wl_hE,dw_side,1,dw_type_i,"<>2",dw_type_i,"<>3",wl_hE,">0")'),
-           ('保险管理费还没退回的', '=SUMIFS(wl_mE,wl_mE,">0")'),
+           ('保险管理费计提了还没付的', '=SUMIFS(wl_mE,wl_mE,">0")'),
            ('应付账款（欠供应商）', '=-SUMIFS(wl_hE,dw_side,2,wl_hE,"<0")'),
-           ('应付工资', f"='{ZC}'!B{4 + [k for _, k, _ in BS_ROWS].index('wage')}"),
-           ('本月外勤绩效', '=SUMIFS(wb_perfu,wb_pmi,本月序)')]
+           ('应付工资', f"='{ZC}'!B{zc_row('wage')}"),
+           ('配件（已买还没算进结算单成本的）', f"='{ZC}'!B{zc_row('inv')}"),
+           ('销项：已收钱还没开票的（开账以来）', '=SUMIFS(wl_xgap,wl_xgap,">0")'),
+           ('进项：已付钱还没收票的（开账以来）', '=SUMIFS(wl_jgap,wl_jgap,">0")')]
     for j, (lab, f) in enumerate(bal):
         rr = r2 + 1 + j
         plain(ws, rr, 'A', lab)
@@ -354,19 +365,22 @@ def sheet_home(ws):
         cf_remind(ws, f'H{rr}', f'H{rr}>0')
     rc = 8 + len(COUNT_SHEETS) + 1
     heads(ws, rc, 'F', ['检查', '数', '金额'])
-    zc_chk = 4 + [k for _, k, _ in BS_ROWS].index('CHK')
+    zc_chk = zc_row('CHK')
+    mo = 'js_ok,1,js_mi,本月序'
     checks = [('资产负债表核对（0 才对）', '', f"='{ZC}'!B{zc_chk}"),
               ('收支明细表核对（0 才对）', '', f"=ROUND(SUM(zh_bP)+'{SZ}'!$Q$8-SUM(zh_bE),2)"),
               ('内部调账没配平（只记了一边）', f'=COUNTIFS(zj_tu,"<>0",zj_mi,">=1",zj_mi,"<="&末序)', '=SUMIFS(zj_tu,zj_mi,">=1",zj_mi,"<="&末序)'),
               ('分不了类的钱（待查）', f'=COUNTIFS(zj_dq,"<>0",zj_mi,">=1",zj_mi,"<="&末序)', '=SUMIFS(zj_dq,zj_mi,">=1",zj_mi,"<="&末序)'),
-              ('保险管理费超过提醒天数没退', '=SUMPRODUCT((zj_gin>0)*(zj_du<=月末日-报管理费天数)*(zj_gin-zj_gret>0.005))',
-               '=SUMPRODUCT((zj_gin>0)*(zj_du<=月末日-报管理费天数)*(zj_gin-zj_gret))'),
-              ('维修单补充对不上维修单（还没导入、还在修）', '=COUNTIFS(wb_ok,1,wb_xr,0)', ''),
-              ('领料成本是 0 的行（系统没成本价）', '=COUNTIFS(ll_ok,1,ll_cost,0,ll_sales,"<>0")', '=SUMIFS(ll_sales,ll_ok,1,ll_cost,0)'),
-              ('没对上维修单的领料（在修的车、或维修单没导入）', '=COUNTIFS(ll_ok,1,ll_oid,0)', '=SUMIFS(ll_cost,ll_ok,1,ll_oid,0)'),
+              ('保险管理费：上月计提了、本月没付（全转收入）',
+               '=IF(本月序>报最后月序,0,COUNTIFS(gl_m,本月序,gl_u,">0",gl_Lp,">0",gl_P,0))',
+               '=IF(本月序>报最后月序,0,SUMIFS(gl_Lp,gl_m,本月序,gl_u,">0",gl_Lp,">0",gl_P,0))'),
+              ('本月结算单没写接车人（不算提成）', f'=COUNTIFS({mo},js_e1,0)', f'=SUMIFS(js_amt,{mo},js_e1,0)'),
+              ('本月结算单接车人不在员工表', f'=COUNTIFS({mo},js_e1,"<0")+COUNTIFS({mo},js_e1,">0",js_e2,"<0")', ''),
+              ('配件是负数（结算单成本比买的多：期初、进货没记全？）', '', f"=MIN(0,'{ZC}'!B{zc_row('inv')})"),
               ('散客月末还欠（散客一般当天收清）', '', '=IF(报散客序>0,INDEX(wl_hE,报散客序),0)'),
-              ('收钱填了车牌／单号、对不上维修单（记给散客）', '=COUNTIFS(zj_nx,1,zj_mi,">=1",zj_mi,"<="&末序)',
-               '=SUMIFS(zj_net,zj_nx,1,zj_mi,">=1",zj_mi,"<="&末序)')]
+              ('收钱填了车牌、对不上结算单（记给散客）', '=COUNTIFS(zj_nx,1,zj_mi,">=1",zj_mi,"<="&末序)',
+               '=SUMIFS(zj_net,zj_nx,1,zj_mi,">=1",zj_mi,"<="&末序)'),
+              ('保险公司超过 ' + str(N_INS) + ' 家（管理费只算前面的）', f'=MAX(0,wl_insc_n-{N_INS})', '')]
     for j, (lab, fn, fa) in enumerate(checks):
         rr = rc + 1 + j
         plain(ws, rr, 'F', lab)
@@ -381,16 +395,20 @@ def sheet_home(ws):
     # ④ 报表目录
     rd = max(r2 + len(bal) + 2, rc + len(checks) + 2)
     section(ws, rd, '④ 报表目录')
-    docs = [(SZ, '照原来的收支出明细表：每个收支类别、每个账户，下面是这个月的流水'), (SN, '每个月的收支、月初月末资金'),
-            (LR, '营业收入（按业务类型）、成本、费用、利润'), (ZC, '资产、负债、未分配利润'),
-            (JY, '保险和自费、保养、维修：台次、产值、毛利、回款，月度趋势和图表'), (HK, '每张维修单收了多少、还欠多少'),
-            (YSR, '每个客户、保险公司、挂账单位欠多少、账龄'), (KD, '选一个单位、一段日期：维修单、收款、逐笔余额'),
-            (YF, '每个供应商欠多少'), (GDZ, '选一个供应商、一段日期：入库、付款、逐笔余额'), (WJ, '押金、借出借入，借款（贷款台账）'),
-            (GL, '保险公司转入、退回、还没退的管理费'), (WQ, '每个外勤、每台车的绩效'), (GZH, '每个人的工资、已发、还欠'),
-            (FYM, '每个收支类别每个月'), (ZJH, '每个账户的收支、转账、余额'), (KCB, '配件入库、领料、盘点、月末库存'), (SM, '这本报表怎么看')]
+    docs = [(SZ, '照原来的收支出明细表：每个收支类别、每个账户，下面是这个月的流水'),
+            (ZR, '选一天：每个账户的收入、支出、余额，那天的每一笔；那个月每天的余额'),
+            (SN, '每个月的收支、月初月末资金'), (LR, '营业收入（按业务类型）、成本、费用、利润'), (ZC, '资产、负债、未分配利润'),
+            (JY, '保险和自费、保养、维修：台次、产值、毛利、回款，月度趋势和图表'),
+            (DC, '每辆车修了几次、收入、成本、提成、管理费、单车利润；选一辆车看明细'),
+            (HK, '每张结算单收了多少、还欠多少'), (YSR, '每个客户、保险公司、挂账单位欠多少、账龄'),
+            (KD, '选一个单位、一段日期：结算单、收款、逐笔余额'), (YF, '每个供应商欠多少'),
+            (GDZ, '选一个供应商、一段日期：配件月结、付款、逐笔余额'), (WJ, '押金、借出借入，借款（贷款台账）'),
+            (GL, '每家保险公司每个月计提、实付、差额转收入、还要付的'), (TC, '每个接车人的提成、扣的返点施救费，每张单'),
+            (GZH, '每个人的工资、已发、还欠'), (FP, '每个单位收了多少、开了多少票；每一笔收款开票没有'),
+            (FYM, '每个收支类别每个月'), (ZJH, '每个账户的收支、转账、余额'), (KCB, '买的配件、结算单成本、盘点、月末'), (SM, '这本报表怎么看')]
     for j, (sh, d) in enumerate(docs):
         rr = rd + 1 + j
         jump(ws, rr, 'A', sh, f"'{sh}'!A1")
-        ws.merge_cells(f'B{rr}:D{rr}')
+        ws.merge_cells(f'B{rr}:H{rr}')
         plain(ws, rr, 'B', d)
     page(ws, landscape=False)

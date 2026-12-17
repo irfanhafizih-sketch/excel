@@ -1,6 +1,7 @@
-"""A118 报表本共用的：表名、名称登记、录入本的参照、首页选的年月、黄格、人民币大写、清单。
-报表本读录入本只用镜像（隐藏的表一行对录入本一行，一格一格直接参照：WPS、Excel 在录入本关着时也照快取算；
-SUMIFS 直接读关着的录入本会是 #VALUE!），计算都在报表本自己的镜像和底稿上。"""
+"""A118 报表本（第二版）共用的：表名、名称登记、录入本的参照、首页选的年月、黄格、人民币大写、清单。
+报表本读录入本只用镜像（隐藏的表一行对录入本一行），计算都在报表本自己的镜像和底稿上。轻量版（她 12-17 的模板）：录入的表（资金流水、
+结算单导入…）的镜像按位置读：INDEX(录入本那一栏, ROW()+2)，那一栏用名称 src_<第几张表>_<栏>（录入本插行、删行，位置不会跑掉），
+这一行的「有内容」是 0 就不读；基础资料、往来单位这些主档照样一格一格直接参照。"""
 from openpyxl.utils import get_column_letter as CL, column_index_from_string as CI
 from openpyxl.styles import Alignment, Border, Font
 from openpyxl.formatting.rule import FormulaRule
@@ -8,13 +9,14 @@ from common import *
 from layout118 import *
 from calc118 import esc, tr, check_name, mon, chooser
 
-HOME, SZ, SN, LR, ZC, JY, HK, YSR, KD, YF, GDZ, WJ, GL, WQ, GZH, FYM, ZJH, KCB, SM = (
-    '首页', '收支明细表', '收支年表', '利润表', '资产负债表', '经营分析', '维修单回款', '应收账款', '客户对账单', '应付账款', '供应商对账单',
-    '往来借款', '保险管理费', '外勤绩效', '工资汇总', '费用明细', '资金汇总', '配件库存', '使用说明')
-LBR, MZJ, MXS, MCG, MLL, MXB, MZD, DDG, MDG, WLD, ZHD, DZD = (
-    '列表', '流水镜像', '销售镜像', '采购镜像', '领料镜像', '小表镜像', '主档镜像', '维修单底稿', '月度底稿', '往来底稿', '账户底稿', '对账底稿')
-VISIBLE = [HOME, SZ, SN, LR, ZC, JY, HK, YSR, KD, YF, GDZ, WJ, GL, WQ, GZH, FYM, ZJH, KCB, SM]
-HIDDEN = [LBR, MZJ, MXS, MCG, MLL, MXB, MZD, DDG, MDG, WLD, ZHD, DZD]
+HOME, SZ, ZR, SN, LR, ZC, JY, DC, DCM, HK, YSR, KD, YF, GDZ, WJ, GL, TC, GZH, FP, FYM, ZJH, KCB, SM = (
+    '首页', '收支明细表', '资金日报', '收支年表', '利润表', '资产负债表', '经营分析', '单车利润', '单车明细', '维修单回款', '应收账款',
+    '客户对账单', '应付账款', '供应商对账单', '往来借款', '保险管理费', '员工提成', '工资汇总', '发票跟踪', '费用明细', '资金汇总', '配件库存',
+    '使用说明')
+LBR, MZJ, MJS, MXB, MFP, MZD, DDG, MDG, GLD, WLD, ZHD, DZD = (
+    '列表', '流水镜像', '结算镜像', '小表镜像', '发票镜像', '主档镜像', '维修单底稿', '月度底稿', '管理费底稿', '往来底稿', '账户底稿', '对账底稿')
+VISIBLE = [HOME, SZ, ZR, SN, LR, ZC, JY, DC, DCM, HK, YSR, KD, YF, GDZ, WJ, GL, TC, GZH, FP, FYM, ZJH, KCB, SM]
+HIDDEN = [LBR, MZJ, MJS, MXB, MFP, MZD, DDG, MDG, GLD, WLD, ZHD, DZD]
 REPORT_SHEETS = VISIBLE + HIDDEN
 assert not set(REPORT_SHEETS) & set(ENTRY_SHEETS)
 
@@ -27,13 +29,18 @@ CNT = '#,##0;[Red]-#,##0;"-"'
 PCTZ = '0.0%;[Red]-0.0%;"-"'
 GEN = 'General'
 
-N_ORD = 150 if SMALL else 4000         # 维修单底稿最多几张单
+N_ORD = 150 if SMALL else 4000         # 维修单底稿最多几张单（结算单计入的）
 N_OLIST = 100 if SMALL else 2000       # 维修单回款最多列几行
 N_STMT = 80 if SMALL else 1500         # 对账单最多列几行
 N_MLIST = 80 if SMALL else 1500        # 收支明细表下面最多列几笔流水
-N_GLIST = 60 if SMALL else 500         # 保险管理费最多列几笔转入
-N_WLIST = 60 if SMALL else 400         # 外勤绩效每台车最多列几行
+N_TLIST = 60 if SMALL else 600         # 员工提成③最多列几张单
 N_PLIST = N_DW                         # 应收、应付账款最多列几家
+N_INS = 20 if SMALL else 40            # 保险管理费：最多几家保险公司（管理费底稿每家开账起每个月一行）
+N_CARL = 80 if SMALL else 1000         # 单车利润①最多几辆车
+N_CDL = 30 if SMALL else 100           # 单车利润②③④一辆车最多列几行
+N_DLIST = 60 if SMALL else 300         # 资金日报②那一天最多列几笔
+N_FPU = 30 if SMALL else 150           # 发票跟踪①②最多几家
+N_RLIST = 60 if SMALL else 500         # 发票跟踪③④一家最多列几笔
 
 NAMES = {}
 ROWS = {}
@@ -64,6 +71,12 @@ class R:
     def cell(self, sheet, col_, row):
         return f"{self.X(sheet)}${col_}${row}"
 
+    def src(self, sheet, col_):
+        """the defined name of a whole column of a trimmed entry sheet, rows 1 .. the last row the report reads (轻量版：按位置读)"""
+        name = f'src_{SHEET_NO[sheet]}_{col_}'
+        nm(name, f"{self.X(sheet)}${col_}$1:${col_}${CAP1[sheet]}")
+        return name
+
     def setting(self, k):
         return self.cell(JC, 'B', SET[k])
 
@@ -84,6 +97,22 @@ def jump(ws, row, col_, text, target):
     c.hyperlink = f'#{target}'
     c.font = F_LINK
     return c
+
+
+def section_jumps(ws, col0=6, far=60):
+    """long sheets (a later section starts below row `far`): on the first section's title row, links 跳到② 跳到③ … from column col0
+    (one per column) to the other sections (titles ①…⑨ in column A)"""
+    secs = [(r, ws.cell(r, 1).value) for r in range(3, ws.max_row + 1)          # 第 1、2 行是标题和说明
+            if isinstance(ws.cell(r, 1).value, str) and ws.cell(r, 1).value[:1] in '①②③④⑤⑥⑦⑧⑨']
+    if len(secs) < 2 or secs[-1][0] <= far:
+        return
+    from openpyxl.cell.cell import MergedCell
+    r0, col = secs[0][0], col0
+    for r, v in secs[1:]:
+        while isinstance(ws.cell(r0, col), MergedCell) or ws.cell(r0, col).value not in (None, ''):
+            col += 1                                   # 这一列在这一栏有东西（合并的、说明）：往右找空的格子
+        jump(ws, r0, CL(col), '跳到' + v[:1], f"'{ws.title}'!A{r}")
+        col += 1
 
 
 def sel(ws, ref, fmt=None):
@@ -167,11 +196,16 @@ def cn_upper(x):
             f'IF({jiao}>0,{D(jiao)}&"角",IF({yuan}>0,"零",""))&IF({fen}>0,{D(fen)}&"分","整")))')
 
 
+def kth(k, cum):
+    """the row whose running count `cum` reaches k (0: none); the count's last cell (name cum_n) skips the MATCH below the list"""
+    return f'IF({k}>{cum}_n,0,IFERROR(MATCH({k},{cum},0),0))'
+
+
 def listing(ws, r0, n, cum, hc, specs):
     """k-th row (r0 + k − 1) shows the row whose running count `cum` reaches k. specs: (col, fn(idx) → formula body, fmt)."""
     for k in range(1, n + 1):
         x = r0 + k - 1
-        helper(ws, x, hc, f'=IFERROR(MATCH({k},{cum},0),0)', INT)
+        helper(ws, x, hc, f'={kth(k, cum)}', INT)
         i = f'${hc}{x}'
         for col_, fn, fmt in specs:
             c = ws.cell(x, CI(col_), f'=IF({i}=0,"",{fn(i)})')

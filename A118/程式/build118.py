@@ -2,7 +2,8 @@
 computed values are written into the real (linked) books so they open with numbers, and the report book's external-link cache is
 filled (Excel / WPS show those values when the link is not updated).
 usage: build118.py <输出资料夹> <recalc.py> [<原版资料夹>] [--merged <合并验算档>]   (with 原版资料夹: migrate118 fills the screenshot data = 最新版/;
-       test118.py --pair builds 示范/)"""
+       test118.py --pair builds 示范/ (file names A118-1_录入本（示范）.xlsx, A118-2_报表本（示范）.xlsx: the report book links to the 示范 entry book).
+第二版（轻量版）: the trimmed entry sheets get formulas down to the rows the book uses + a reserve (fill118.sizes(book))."""
 import json
 import os
 import re
@@ -21,7 +22,8 @@ from entry118 import build_entry
 from ebase118 import ENTRY_PRINT
 from report118 import build_report
 from rbase118 import REPORT_SHEETS, PRINT
-from layout118 import ENTRY_SHEETS, ENTRY_FILE, REPORT_FILE
+from layout118 import ENTRY_SHEETS, ENTRY_FILE, REPORT_FILE, DEMO_ENTRY_FILE, DEMO_REPORT_FILE
+import fill118
 from inject import inject
 from shared import share
 from extlink import write_cache
@@ -40,10 +42,10 @@ def run_recalc(path, recalc, timeout=3000):
         return {'raw': res.stdout[-2000:], 'err': res.stderr[-2000:]}
 
 
-def recalc_merged(path, recalc, fill_entry=None, fill_report=None):
+def recalc_merged(path, recalc, fill_entry=None, fill_report=None, sizes=None):
     """entry + report sheets in one workbook (local refs); fill_entry(wb) adds data to the entry sheets,
     fill_report(wb) sets selectors on the report sheets; then recalc in LibreOffice."""
-    wb = build_entry()
+    wb = build_entry(sizes)
     if fill_entry:
         fill_entry(wb)
     build_report(wb, ext=False)
@@ -100,12 +102,16 @@ def check_cached(path):
     return bad
 
 
-def main(outdir, recalc, fill=None, fill_report=None, merged_name='_merged_recalc.xlsx', shared=True, merged_path=None):
+def main(outdir, recalc, book=None, fill_report=None, merged_name='_merged_recalc.xlsx', shared=True, merged_path=None, demo=False):
+    """book: the data (fill118.fill); demo: the 示范 file names"""
+    entry_file, report_file = (DEMO_ENTRY_FILE, DEMO_REPORT_FILE) if demo else (ENTRY_FILE, REPORT_FILE)
+    sizes = fill118.sizes(book) if book else {}
+    fill = (lambda wb: fill118.fill(wb, book)) if book else None
     os.makedirs(outdir, exist_ok=True)
     t0 = time.time()
     merged = merged_path or os.path.join(outdir, merged_name)
     t1 = time.time()
-    info = recalc_merged(merged, recalc, fill, fill_report)
+    info = recalc_merged(merged, recalc, fill, fill_report, sizes)
     info['recalc_s'] = round(time.time() - t1)
     print('merged recalc (build + LibreOffice):', info['recalc_s'], 's', flush=True)
     print('recalc:', {k: info.get(k) for k in ('status', 'total_errors', 'total_formulas')}, info.get('error_summary') or info.get('raw'),
@@ -113,8 +119,8 @@ def main(outdir, recalc, fill=None, fill_report=None, merged_name='_merged_recal
     src = load_workbook(merged, data_only=True)
     print('merged loaded', round(time.time() - t0), 's', flush=True)
 
-    entry_path = os.path.join(outdir, ENTRY_FILE)
-    wb = build_entry()
+    entry_path = os.path.join(outdir, entry_file)
+    wb = build_entry(sizes)
     if fill:
         fill(wb)
     calc_settings(wb)
@@ -122,7 +128,7 @@ def main(outdir, recalc, fill=None, fill_report=None, merged_name='_merged_recal
     write_print_areas(entry_path, ENTRY_PRINT)
     print('entry injected:', inject(entry_path, src, ENTRY_SHEETS), flush=True)
 
-    report_path = os.path.join(outdir, REPORT_FILE)
+    report_path = os.path.join(outdir, report_file)
     wb = Workbook()
     wb.remove(wb.active)
     build_report(wb, ext=True)
@@ -130,7 +136,7 @@ def main(outdir, recalc, fill=None, fill_report=None, merged_name='_merged_recal
         fill_report(wb)
     el = ExternalLink(externalBook=ExternalBook(sheetNames=ExternalSheetNames(sheetName=list(ENTRY_SHEETS)), id='rId1'))
     el.file_link = Relationship(Type='http://schemas.openxmlformats.org/officeDocument/2006/relationships/externalLinkPath',
-                                Target=ENTRY_FILE, TargetMode='External', Id='rId1')
+                                Target=entry_file, TargetMode='External', Id='rId1')
     wb._external_links.append(el)
     calc_settings(wb)
     wb.save(report_path)
@@ -153,13 +159,13 @@ if __name__ == '__main__':
     mp = sys.argv[sys.argv.index('--merged') + 1] if '--merged' in sys.argv else None
     if mp in args:
         args.remove(mp)
-    fill = None
+    book = None
     if len(args) > 2:                               # 原版资料夹：截图上的账户、期初、12 月 1 日的流水（就是最新版）
         import migrate118
-        master = migrate118.load(args[2])
+        migrate118.load(args[2])
         migrate118.prepare()
-        fill = lambda wb: migrate118.apply(wb, master)
-    info = main(args[0], args[1], fill=fill, merged_path=mp)
+        book = migrate118.book()
+    info = main(args[0], args[1], book=book, fill_report=None, merged_path=mp)
     if len(args) > 2:
         bad = migrate118.verify(info['src'])
         print('verify:', 'ok' if not bad else bad)
