@@ -1,0 +1,25 @@
+{
+  "projectCode": "A118",
+  "date": "2026-12-17",
+  "fileCount": 3,
+  "files": [
+    {
+      "filename": "A118-1_录入本（示范）(1).xlsx",
+      "path": "A118-1_录入本（示范）(1).xlsx",
+      "bytes": 2007817,
+      "sha256": "e9962613ac66af5a7f0731f61b6c7a7a63078ec3f862ee54952fb2d90e9e1651"
+    },
+    {
+      "filename": "A118-2_报表本（示范）(1).xlsx",
+      "path": "A118-2_报表本（示范）(1).xlsx",
+      "bytes": 7175890,
+      "sha256": "aea46eb4c81a45d4336809bca702cb69e2584db52289acd198a4a7e98aae58a5"
+    },
+    {
+      "filename": "结算单和调整内容(1).xlsx",
+      "path": "结算单和调整内容(1).xlsx",
+      "bytes": 27846,
+      "sha256": "9e2a88a79e392cb326d15233568958615de5ea876ac10f70f0b3dbd89783e423"
+    }
+  ]
+}
