@@ -5,11 +5,11 @@ from common import *
 from layout114 import *
 from calc114 import esc, tr, chooser, check_name, rate_of
 
-HOME, ZLR, LR, ZCB, JY, QS, DF, CDZ, PTD, ZL, ZJH, FYM, ZJM, GD_, SM = (
-    '首页', '站点利润表', '利润表', '资产负债表', '站点经营分析', '站点月度趋势', '电费分析', '场地租金分成', '平台对账', '往来账龄', '资金汇总',
-    '费用明细', '折旧摊销', '股东投入', '使用说明')
+HOME, ZLR, LR, ZCB, JY, FS, QK, QS, DF, CDZ, PTD, ZL, ZJH, FYM, ZJM, GD_, SM = (
+    '首页', '站点利润表', '利润表', '资产负债表', '站点经营分析', '分时电量分析', '枪口利用率', '站点月度趋势', '电费分析', '场地租金分成', '平台对账',
+    '往来账龄', '资金汇总', '费用明细', '折旧摊销', '股东投入', '使用说明')
 ZDM, ZDD, YDD, WLG, ZCD, ZHD, LBD = ('站点矩阵', '站点底稿', '月度底稿', '往来底稿', '资产底稿', '账户底稿', '类别底稿')
-VISIBLE = [HOME, ZLR, LR, ZCB, JY, QS, DF, CDZ, PTD, ZL, ZJH, FYM, ZJM, GD_, SM]
+VISIBLE = [HOME, ZLR, LR, ZCB, JY, FS, QK, QS, DF, CDZ, PTD, ZL, ZJH, FYM, ZJM, GD_, SM]
 HIDDEN = [ZDM, ZDD, YDD, WLG, ZCD, ZHD, LBD]
 REPORT_SHEETS = VISIBLE + HIDDEN
 assert not set(REPORT_SHEETS) & set(ENTRY_SHEETS)
@@ -26,7 +26,7 @@ GEN = 'General'
 PERIODS = ['本月', '本年累计', '开账以来']
 
 # 利润表（含税内账：收入、成本都按含税金额，交的税记税金及附加）
-PL_LINES = [('re', '售电收入—电费（实收）'), ('rs', '售电收入—服务费（实收）'), ('ro', '其他业务收入'), ('rev', '一、营业收入'),
+PL_LINES = [('re', '售电收入（电费，实收）'), ('rs', '服务费收入（实收）'), ('ro', '其他业务收入'), ('rev', '一、营业收入'),
             ('ce', '电费（电费账单）'), ('rent', '场地租金'), ('shr', '场地分成'), ('cd', '折旧摊销（计入营业成本）'),
             ('co', '其他营业成本（运维、材料、平台软件…）'), ('cogs', '二、营业成本'), ('gp', '三、毛利'),
             ('et', '税金及附加'), ('es', '销售费用'), ('ea', '管理费用'), ('ef', '财务费用（手续费－利息收入）'), ('op', '四、营业利润'),
@@ -41,6 +41,8 @@ PL_PARTS = {'re': ['re'], 'rs': ['rs'], 'ro': ['z8'], 'ce': ['ce'], 'rent': ['re
 PL_SUB = {'rev': '{re}+{rs}+{ro}', 'cogs': '{ce}+{rent}+{shr}+{cd}+{co}', 'gp': '{rev}-{cogs}',
           'op': '{gp}-{et}-{es}-{ea}-{ef}', 'pbt': '{op}+{o1}+{o2}+{o3}-{o5}', 'np': '{pbt}-{it}'}
 BASE = ['kwh', 'ord', 'kb', 're', 'rs', 'tot', 'ce', 'rent', 'shr', 'd1', 'd2', 'd3', 'gain'] + [f'z{g}' for g in range(1, 11)]
+HRS = '#,##0.0;[Red]-#,##0.0;"-"'
+PCT1 = '0.0%;[Red]-0.0%;"-"'
 
 NAMES = {}               # short defined names (entry ranges, hidden-sheet columns, selectors)
 ROWS = {}                # row / column positions other sheets (and the test) point at
@@ -91,6 +93,7 @@ class R:
     def qc(self, k): return self.n('qc', QC, QCc, k, R0, QC1)
     def dw(self, k): return self.n('dw', DW, DWc, k, R0, DW1)
     def zd(self, k): return self.n('zd', ZD, ZDc, k, R0, ZD1)
+    def yw(self, k): return self.n('yw', YW, YWc, k, R0, YW1)
     def acc(self, k): return self.n('acc', JC, dict(ACCc, type_i=JCh['acctype'], first=JCh['accfirst']), k, ACC0, ACC1)
     def cat(self, k): return self.n('cat', JC, dict(CATc, type_i=JCh['cattype'], first=JCh['catfirst'], lf=JCh['catlf'],
                                                     gsi=JCh['catgs']), k, CAT0, CAT1)
@@ -153,7 +156,10 @@ def home_names(ws, r):
         ('段天数', f'=IF(段月数=0,0,DATE(YEAR(开账日期),MONTH(开账日期)+段止,1)-DATE(YEAR(开账日期),MONTH(开账日期)+段起-1,1))', INT),
         ('段名', '=CHOOSE(选段,期间,选年&"年1～"&选月&"月",TEXT(开账日期,"yyyy年m月")&"～"&期间)', None),
         ('公司名', f'=IF(TRIM({s("name")}&"")="","{CO_NAME}",TRIM({s("name")}&""))', None),
+        ('本年月数', '=MAX(0,末序-年起序+1)', INT),
     ]
+    items += [(f'报_{t}价比', f'=N({hp(t + "价比")})', '0.0000') for t in ('尖', '峰', '谷', '深谷')]
+    items += [(f'报_{t}时数', f'=N({hp(t + "时数")})', '0.00') for t in ('尖', '峰', '平', '谷')]
     hidden_names(ws, items, 'Y', 'Z')
 
 

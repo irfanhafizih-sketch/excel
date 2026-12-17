@@ -3,7 +3,7 @@
 用 LibreOffice 量“录一笔要等多久”：打开（不更新链接）、整本重算一次，然后做几种改动，每次 calculate()（只算受影响的公式）计时。
 录入本：资金台帐改最后一笔的金额、改中间一笔的金额（这个账户后面每一行的余额都要接着算）、改第一笔的账户、在最后接着录一笔（日期、账户、
 摘要、支出、往来单位）；电费账单改最后一张的工商业电费；资产登记改一项原值；站点信息改一个站点的年租金。
-订单本（档名有「平台导出订单」）：最后一个有资料的月份表改最后一行的总费用、在最后接着贴 200 行（复制上面的行）、清掉那 200 行、
+订单本（档名有「平台导出订单」）：最后一个有资料的月份表改最后一行的总收入（总费用）、在最后接着贴 200 行（复制上面的行）、清掉那 200 行、
 平台基础资料改一个站点的别名。LibreOffice 只是参考（WPS、Excel 的计算引擎快一些）。"""
 import os
 import sys
@@ -53,9 +53,9 @@ def order_book(o, p):
     rows5 = sheet.getCellRangeByName('A1:Z5').getDataArray()
     hr = next(i for i, r in enumerate(rows5) if '站点名称' in r)
     head = list(rows5[hr])
-    ct = head.index('总费用')
+    ct = head.index('总收入_元') if '总收入_元' in head else head.index('总费用')
     amt = sheet.getCellRangeByName(f'{col_of(ct)}{nrow}')
-    timed('月份表改最后一行的总费用', lambda: setattr(amt, 'Value', amt.Value + 1))
+    timed('月份表改最后一行的总收入', lambda: setattr(amt, 'Value', amt.Value + 1))
     k = min(200, nrow - hr - 1)
     data = sheet.getCellRangeByName(f'A{nrow - k + 1}:Z{nrow}').getDataArray()
     data = (data * (200 // k + 1))[:200]

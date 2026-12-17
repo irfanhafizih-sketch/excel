@@ -11,15 +11,16 @@ def _content(*cells):
 def build_gj(ws):
     C = GJc
     fm = {'d1': DATE_CN, 'd2': DATE_CN, 'kwh': KWH, 'fee': MONEY, 'pf': MONEY, 'amt': MONEY, 'price': '0.0000', 'mon': MONTH_CN,
-          'hh': TEXT}
+          'hh': TEXT, **{f'j{j}': KWH2 for j in range(1, 6)}}
     last = list_sheet(ws, GJ_SPEC, C, GJ_INPUT + GJ_CALC, GJ_HIDDEN, GJ1, f'{CO} 充电站 · 电费账单（一张账单一行）',
-                      '每张电费账单（供电局的、物业代收的、酒店分摊的）记一行：站点、账期开始、账期结束、用电户号、本期电量、工商业电费、功率因数调整电费、本期电费'
+                      '每张电费账单（供电局的、物业代收的、酒店分摊的）记一行：站点、账期开始、账期结束、用电户号、本期电量、尖峰平谷深谷五段电量（账单「峰谷比例」'
+                      '那里的度数，空着＝没填，0＝真的是 0；报表跟平台对账时谷段＝谷＋深谷）、工商业电费、功率因数调整电费、本期电费'
                       '（淡绿＝前两项加起来，账单上有合计就照填）、原始账单的文件名。成本记在用电月份（淡绿＝账期开始那个月，所属期不清楚的自己填），欠「付给」的单位'
                       '（淡绿＝站点信息的电费付给，没填＝往来单位第一个电费单位），付钱在资金台帐记「付电费」选他。几个站点共用一张账单（例如梅林古镇慢充、快充三块表一起）：'
                       '站点填【站点信息】的「合并电费账单名」，按那个月平台电量分到这几个站点。站点空着的算公共（不分到站点）。',
-                      {'st': 34, 'd1': 16, 'd2': 16, 'hh': 16, 'kwh': 13, 'fee': 13, 'pf': 13, 'amt': 15, 'src': 36, 'price': 11, 'note': 40,
-                       'mon': 13, 'party': 32, 'tip': 40},
-                      'B4', TAB_BLUE, note_h=86, hdr_h=58, fmts=fm)
+                      {'st': 34, 'd1': 16, 'd2': 16, 'hh': 16, 'kwh': 13, 'j1': 11, 'j2': 11, 'j3': 11, 'j4': 11, 'j5': 11, 'fee': 13, 'pf': 13,
+                       'amt': 15, 'src': 36, 'price': 11, 'note': 40, 'mon': 13, 'party': 32, 'tip': 40},
+                      'B4', TAB_BLUE, note_h=100, hdr_h=58, fmts=fm)
     first_sup = f'IFERROR(MATCH({DT["电费单位"]},单位类型码,0),0)'
     for r in range(R0, GJ1 + 1):
         c = lambda k: f'{C[k]}{r}'
@@ -33,7 +34,8 @@ def build_gj(ws):
         auto(ws, r, C['price'], f'=IF(AND(ISNUMBER({c("amt")}),N({c("kwh")})>0),{c("amt")}/{c("kwh")},"")', '0.0000')
         mu = c('mu')
         md = mon(mu)
-        nums = (c('kwh'), c('fee'), c('pf'), c('amt'))
+        js = [c(f'j{j}') for j in range(1, 6)]
+        nums = (c('kwh'), c('fee'), c('pf'), c('amt')) + tuple(js)
         stok = f'OR({tr(c("st"))}="",{sv(sti)},{gk}>0)'
         okc = (f'AND(ISNUMBER({c("amt")}),{mu}>=开账日,{md}<={N_MON},{numok(*nums)},{stok},OR({tr(c("party"))}="",{pv(p)}),'
                f'OR({tr(c("d1"))}="",ISNUMBER({c("d1")})),OR({tr(c("d2"))}="",ISNUMBER({c("d2")})))')
@@ -49,6 +51,8 @@ def build_gj(ws):
             'stk': f'=IF(AND({okr},{sti}>0),{sti}*1000+{c("mi")},0)',
             'pub': f'=IF(AND({okr},{sti}=0,{gk}=0),1,0)',
             'sk': f'=IF(AND({okr},{p}>0),{c("du")}*100000+{SK_OFF["gj"] + r - R0 + 1},0)',
+            'jn': '=' + '+'.join(f'IF(ISNUMBER({x}),1,0)' for x in js),
+            'jsum': '=' + '+'.join(f'N({x})' for x in js),
         }
         f['tip'] = codechain([
             (f'AND({tr(c("st"))}<>"",{sti}=0,{gk}=0)', '站点不在【站点信息】（也不是合并电费账单名）'),
@@ -68,6 +72,8 @@ def build_gj(ws):
             (f'AND({p}>0,INDEX(单位类型码,MAX(1,{p}))<>{DT["电费单位"]},INDEX(单位类型码,MAX(1,{p}))<>{DT["房东"]})', '注意：付给的单位不是电费单位、房东类型'),
             (f'AND(ISNUMBER({c("amt")}),OR(ISNUMBER({c("fee")}),ISNUMBER({c("pf")})),ABS(N({c("fee")})+N({c("pf")})-{c("amt")})>0.01)',
              '注意：本期电费跟工商业电费＋功率因数调整电费不一样'),
+            (f'AND({c("jn")}>0,{c("jn")}<5)', '注意：五段电量只填了几段（空着的当 0；真的是 0 的填 0）'),
+            (f'AND({c("jn")}>0,ABS({c("jsum")}-N({c("kwh")}))>0.01)', '注意：尖峰平谷深谷加起来跟本期电量不一样'),
             (f'AND(ISNUMBER({c("d1")}),ISNUMBER({c("d2")}),INT(N({c("d2")}))<INT(N({c("d1")})))', '注意：账期结束早于账期开始'),
             (f'AND(ISNUMBER({c("d1")}),ISNUMBER({c("d2")}),OR(YEAR({c("d2")})<>YEAR({c("d1")}),MONTH({c("d2")})<>MONTH({c("d1")})))',
              '注意：账期跨月（全部算在用电月份）'),

@@ -4,7 +4,7 @@ view's 期间, 往来 (h, o, L), accounts, assets, 资产负债表, and which �
 import datetime as dt
 import math
 from layout114 import (N_MON, N_ST, N_SHOW, ZC_KINDS, ZC_GRP, ZK, ZC_MONTHS, ZC_PL, ZC_PL_DEFAULT, GS_NAMES, CAT_TYPES, CT, DT, FAR,
-                       QC_ITEMS)
+                       QC_ITEMS, OB_FIELDS, OB_ANCHORS, OB_TOTAL, TG)
 from presets114 import CATEGORIES
 import tdata114 as T
 
@@ -41,9 +41,12 @@ GS['其他收益（补贴）'] = 9
 
 
 class Model:
-    def __init__(self, clean=True, alloc='不分摊'):
+    def __init__(self, clean=True, alloc='不分摊', tou=None):
         self.clean = clean
         self.alloc = alloc
+        tou = tou or {}
+        self.ratio = {'尖': tou.get('r1', 1), '峰': tou.get('r2', 1), '平': 1, '谷': tou.get('r4', 1), '深谷': tou.get('r5', 1)}
+        self.hours = {t: tou.get(k, 0) for t, k in (('尖', 'h1'), ('峰', 'h2'), ('平', 'h3'), ('谷', 'h4'))}
         self.stations()
         self.parties()
         self.platform()
@@ -51,6 +54,7 @@ class Model:
         self.cash()
         self.bills()
         self.assets()
+        self.yunwei()
         self.last_record()
         self.matrix()
         self.company()
@@ -108,39 +112,51 @@ class Model:
 
     # ---------------------------------------------------------------- 订单本
     def platform(self):
+        """the month lists: the columns found by header names (OB_FIELDS, the first candidate that is there); rows whose site name is empty,
+        a header word or 合计 do not count; per station (name or alias) and month, and the rows that match no station"""
         names = {}
         for k, (n, a) in T.ORDER_MAP.items():
             names[n] = k
             if a:
                 names[a] = k
+        MEAS = ('n', 'kwh', 'tot', 'fe', 'fs', 'rows', 'off', 'piles', 'guns', 'k1', 'k2', 'k3', 'k4', 'hrs', 'ghrs')
+        zero = lambda: {m: 0.0 for m in MEAS}
         self.pk = {}           # (k, i) -> dict
         self.pm = {}           # i -> company dict (all valid rows)
         self.pu = {}           # i -> unmatched dict
         self.has = {}
-        for (y, m), (at, hdr, rows) in T.ORDERS.items():
+        self.pcols = {}        # i -> the fields that month's list has
+        for (y, m), (at, hdr, rows) in T.orders(self.clean).items():
             i = mon(D(y, m, 1))
-            col = {h: hdr.index(h) for h in hdr}
-            has_n = '订单数量' in col
-            has_fs = '服务费' in col
-            has_fe = '充电费用' in col
-            tot_m = dict(n=0, kwh=0.0, tot=0.0, fe=0.0, fs=0.0, rows=0)
-            self.has[i] = 0
+            col = {}
+            for key, _lab, cands in OB_FIELDS:
+                for cnd in cands:
+                    if cnd in hdr:
+                        col[key] = hdr.index(cnd)
+                        break
+            self.pcols[i] = set(col)
+            tot_m = zero()
             for row in rows:
-                site = row[col['站点名称']]
-                if site in (None, '') or site in ('站点名称', '电站名称', '场站名称', '合计', '总计', '小计'):
+                site = row[col['site']]
+                if site in (None, '') or not isinstance(site, str) or site in OB_ANCHORS + OB_TOTAL or site.startswith('【'):
                     continue
-                v = lambda h: (row[col[h]] or 0) if h in col else 0
-                rec = dict(n=v('订单数量') if has_n else 1, kwh=v('用电量'), tot=v('总费用'), fe=v('充电费用') if has_fe else 0,
-                           fs=v('服务费') if has_fs else 0, rows=1)
+                num = lambda k: (row[col[k]] if isinstance(row[col[k]], (int, float)) else 0) if k in col else 0
+                rec = {k: num(k) for k in ('kwh', 'tot', 'fe', 'fs', 'guns', 'k1', 'k2', 'k3', 'k4', 'hrs', 'ghrs')}
+                rec['n'] = num('n') if 'n' in col else 1
+                rec['piles'] = num('piles') if 'piles' in col else 1
+                rec['rows'] = 1
+                rec['off'] = 1 if ('stat' in col and row[col['stat']] == '离线') else 0
                 for kk in tot_m:
                     tot_m[kk] += rec[kk]
-                k = names.get(str(site).strip())
-                tgt = self.pk.setdefault((k, i), dict(n=0, kwh=0.0, tot=0.0, fe=0.0, fs=0.0, rows=0, fsc=has_fs)) if k else \
-                    self.pu.setdefault(i, dict(n=0, kwh=0.0, tot=0.0, fe=0.0, fs=0.0, rows=0, fsc=has_fs))
+                k = names.get(site)
+                tgt = self.pk.setdefault((k, i), dict(zero(), fsc='fs' in col)) if k else self.pu.setdefault(i, dict(zero(), fsc='fs' in col))
                 for kk in rec:
                     tgt[kk] += rec[kk]
             self.pm[i] = tot_m
             self.has[i] = 1 if tot_m['rows'] > 0 else 0
+            sfmt = 'piles' in col
+            self.pm[i]['dup'] = sum(1 for (kk, ii), d in self.pk.items() if ii == i and sfmt and d['rows'] > 1)
+            self.pm[i]['tou'] = any(f'k{j}' in col for j in range(1, 5))
         for d in list(self.pk.values()) + list(self.pu.values()):
             disc = max(0, d['fe'] + d['fs'] - d['tot'])
             d['rs'] = max(0, min(d['tot'], rnd(d['fs'] - disc))) if d['fsc'] else 0.0
@@ -210,7 +226,7 @@ class Model:
     def bills(self):
         sidx = {s['name']: no for no, s in self.st.items() if s['ok']}
         self.gj = []
-        for (st, d1, d2, hh, kwh, fee, pf, amt, md, payee) in T.BILLS:
+        for (st, d1, d2, hh, kwh, fee, pf, amt, md, payee, five) in T.bills(self.clean):
             amt = amt if amt is not None else rnd((fee or 0) + (pf or 0))
             mu = md or D(d1.year, d1.month, 1)
             ok = mu >= T.OPEN
@@ -218,7 +234,15 @@ class Model:
             gk = self.groups.get(st, 0) if (st and not k) else 0
             pay = self.st[k]['pay'] if k else (self.st[gk]['pay'] if gk else 0)
             p = self.pidx[payee] if payee else (pay or self.first_elec)
-            self.gj.append(dict(k=k, gk=gk, mi=mon(mu) if ok else 0, du=eom(mu), kwh=kwh or 0, amt=amt, p=p, ok=ok))
+            jn = sum(1 for x in five if x is not None)
+            js = sum(x or 0 for x in five)
+            note = ''
+            if 0 < jn < 5:
+                note = '注意：五段电量只填了几段（空着的当 0；真的是 0 的填 0）'
+            elif jn and abs(js - (kwh or 0)) > 0.01:
+                note = '注意：尖峰平谷深谷加起来跟本期电量不一样'
+            self.gj.append(dict(k=k, gk=gk, mi=mon(mu) if ok else 0, du=eom(mu), kwh=kwh or 0, amt=amt, p=p, ok=ok,
+                                b=[x or 0 for x in five], jn=jn, jsum=js, note=note))
 
     # ---------------------------------------------------------------- 资产
     def assets(self):
@@ -256,6 +280,40 @@ class Model:
     def accd(self, a, M):
         n_ = min(M, self.last)
         return a['base'] + a['mdep'] * max(0, min(a['end'], n_) - a['s1'] + 1) + (a['adj'] if (a['adjm'] > 0 and a['adjm'] <= n_) else 0)
+
+    # ---------------------------------------------------------------- 运维登记
+    def yunwei(self):
+        rows = list(T.YW_ROWS) + ([] if self.clean else list(T.BAD_YW))
+        sidx = {s['name']: no for no, s in self.st.items()}
+        self.yw = []
+        seen = set()
+        for st, md, on, flt, nt in rows:
+            k = sidx.get(st, -1)
+            stok = k > 0 and self.st[k]['ok']
+            mi = mon(md) if (k > 0 and md >= T.OPEN) else 0
+            key = k * 1000 + mi if (k > 0 and 1 <= mi <= N_MON) else 0
+            first = 1 if (key and key not in seen) else 0
+            if key:
+                seen.add(key)
+            v = None
+            if on is not None:
+                if isinstance(on, (int, float)):
+                    v = on / 100 if on > 1 else on
+                elif on.endswith('%'):
+                    v = float(on.rstrip('%')) / 100
+                else:
+                    v = float(on) / 100 if float(on) > 1 else float(on)
+            onok = on is None or (v is not None and 0 <= v <= 1)
+            ok = stok and md >= T.OPEN and mi <= N_MON and first == 1 and onok
+            self.yw.append(dict(k=k, mi=mi, key=key, first=first, ok=ok, onu=v if (ok and on is not None) else None,
+                                fltu=flt if (ok and flt is not None) else None, note=nt if ok else None))
+
+    def yw_at(self, k, i):
+        """the 运维登记 row of station k in month i (the first one with that key), or None"""
+        for y in self.yw:
+            if y['key'] == k * 1000 + i:
+                return y
+        return None
 
     # ---------------------------------------------------------------- 最后记录日
     def last_record(self):
@@ -298,6 +356,7 @@ class Model:
                         ce += sum(b['amt'] for b in self.gj if b['ok'] and b['gk'] == s['grp'] and b['mi'] == i) * w
                         kb += sum(b['kwh'] for b in self.gj if b['ok'] and b['gk'] == s['grp'] and b['mi'] == i) * w
                 v['ce'], v['kb'] = ce, kb
+                v['kwhb'] = v['kwh'] if kb > 0.005 else 0.0
                 v['rent'] = s['mrent'] if (g and s['mrent'] > 0 and s['smi'] > 0 and s['smi'] <= i <= s['emi']) else 0
                 v['shr'] = (s['rate'] * (v['rs'] if s['bi'] == 1 else v['tot'])
                             if (g and s['mi'] == 2 and s['rate'] > 0 and max(1, s['smi']) <= i <= s['emi']) else 0)
@@ -310,6 +369,34 @@ class Model:
                                       and z['gi'] == i) if g else 0
                 v['lease'] = v['rent'] + v['shr']
                 v['np'] = v['re'] + v['rs'] - v['ce'] - v['rent'] - v['shr'] - v['d1'] - v['d2'] - v['d3'] + v['gain'] + v['zn']
+                pk = self.pk.get((k, i), {})
+                for x in ('guns', 'k1', 'k2', 'k3', 'k4', 'hrs', 'ghrs'):
+                    v[x] = pk.get(x, 0) if g else 0
+                for j in range(5):
+                    bv = 0.0
+                    if g:
+                        bv = sum(b['b'][j] for b in self.gj if b['ok'] and b['k'] == k and b['mi'] == i)
+                        if s['grp']:
+                            gs_ = sum(self.mx[(kk, i)]['kwh'] for kk in self.okst if self.st[kk]['grp'] == s['grp'])
+                            w = v['kwh'] / gs_ if gs_ > 0.0005 else 1 / max(1, s['gn'])
+                            bv += sum(b['b'][j] for b in self.gj if b['ok'] and b['gk'] == s['grp'] and b['mi'] == i) * w
+                    v[f'b{j + 1}'] = bv
+                for t, zg in enumerate(('zv', 'zo', 'zf', 'zr', 'zc'), 1):
+                    v[zg] = sum(z['net'] for z in self.zj if z['eff'] in (CT['费用'], CT['收入']) and z['sti'] == k and z['gi'] == i
+                                and TG[z['gs']] == t) if g else 0
+                v['mrev'] = v['re'] + v['rs'] + v['zr']
+                v['mgp'] = v['mrev'] - v['ce'] - v['rent'] - v['shr'] - v['d1'] + v['zc']
+        for k in range(1, N_ST + 1):
+            s = self.st.get(k)
+            if not (s and s['ok']):
+                if s:
+                    s['s0'] = 0
+                continue
+            if s['done']:
+                s['s0'] = max(1, mon(s['done']))
+            else:
+                ii = [i for i in range(1, N_MON + 1) if self.mx[(k, i)]['kwh'] > 0]
+                s['s0'] = min(ii) if ii else 0
 
     # ---------------------------------------------------------------- 月度底稿（全公司）
     def company(self):
@@ -364,7 +451,8 @@ class Model:
         out = {}
         s = self.st.get(k)
         rng = range(v['lo'], v['hi'] + 1) if (s and s['ok'] and v['hi'] >= v['lo']) else range(0)
-        for key in ('kwh', 'ord', 'kb', 're', 'rs', 'ce', 'rent', 'shr', 'd1', 'd2', 'd3', 'gain') + tuple(f'z{g}' for g in range(1, 11)):
+        for key in (('kwh', 'ord', 'kb', 're', 'rs', 'ce', 'rent', 'shr', 'd1', 'd2', 'd3', 'gain') + tuple(f'z{g}' for g in range(1, 11))
+                    + ('k1', 'k2', 'k3', 'k4', 'hrs', 'ghrs', 'b1', 'b2', 'b3', 'b4', 'b5')):
             out[key] = sum(self.mx[(k, i)][key] for i in rng)
         lines(out)
         ok = s and s['ok']

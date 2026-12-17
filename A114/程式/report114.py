@@ -1,6 +1,6 @@
-"""Build the report book (A114-3_报表本.xlsx): 首页, 站点利润表, 利润表, 资产负债表 (report114a), 站点经营分析, 站点月度趋势, 电费分析,
-场地租金分成, 平台对账 (report114b), 往来账龄, 资金汇总, 费用明细, 折旧摊销, 股东投入, 使用说明 (report114c), and the hidden 底稿 (ledger114,
-ledger114b). ext=True: formulas point at the entry book ([1]) and the order book ([2]) through external links; ext=False: local refs (merged test
+"""Build the report book (A114-3_报表本.xlsx): 首页, 站点利润表, 利润表, 资产负债表 (report114a), 站点经营分析, 分时电量分析, 枪口利用率,
+站点月度趋势 (report114d), 电费分析, 场地租金分成, 平台对账 (report114b), 往来账龄, 资金汇总, 费用明细, 折旧摊销, 股东投入, 使用说明
+(report114c), and the hidden 底稿 (ledger114, ledger114b). ext=True: formulas point at the entry book ([1]) and the order book ([2]) through external links; ext=False: local refs (merged test
 copy)."""
 from openpyxl.workbook.defined_name import DefinedName
 from openpyxl.formatting.rule import FormulaRule
@@ -8,14 +8,16 @@ from rbase114 import *
 import ledger114 as LG
 import ledger114b as LB
 
-TABS = {HOME: TAB_NAVY, ZLR: TAB_BLUE, LR: TAB_BLUE, ZCB: TAB_BLUE, JY: TAB_GREEN, QS: TAB_GREEN, DF: TAB_GREEN, CDZ: TAB_GREEN,
-        PTD: TAB_GREEN, ZL: TAB_PURPLE, ZJH: TAB_ORANGE, FYM: TAB_ORANGE, ZJM: TAB_ORANGE, GD_: TAB_PURPLE, SM: TAB_GRAY}
+TABS = {HOME: TAB_NAVY, ZLR: TAB_BLUE, LR: TAB_BLUE, ZCB: TAB_BLUE, JY: TAB_GREEN, FS: TAB_GREEN, QK: TAB_GREEN, QS: TAB_GREEN,
+        DF: TAB_GREEN, CDZ: TAB_GREEN, PTD: TAB_GREEN, ZL: TAB_PURPLE, ZJH: TAB_ORANGE, FYM: TAB_ORANGE, ZJM: TAB_ORANGE, GD_: TAB_PURPLE,
+        SM: TAB_GRAY}
 
 
 def build_report(wb, ext=True):
     import report114a as A
     import report114b as B
     import report114c as C_
+    import report114d as D
     NAMES.clear()
     ROWS.clear()
     PRINT.clear()
@@ -36,8 +38,10 @@ def build_report(wb, ext=True):
     A.build_lr(s[LR], r)
     A.build_zc(s[ZCB], r)
     A.build_zlr(s[ZLR], r)
-    B.build_jy(s[JY], r)
-    B.build_qs(s[QS], r)
+    D.build_jy(s[JY], r)
+    D.build_fs(s[FS], r)
+    D.build_qk(s[QK], r)
+    D.build_qs(s[QS], r)
     B.build_df(s[DF], r)
     B.build_cdz(s[CDZ], r)
     B.build_ptd(s[PTD], r)

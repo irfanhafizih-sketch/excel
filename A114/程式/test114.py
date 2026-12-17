@@ -14,11 +14,13 @@ from layout114 import *
 import tdata114 as T
 import tmodel114 as M
 
-VIEWS = [  # (年, 月, 站点报表期间, 公共分摊)
-    (None, None, None, '不分摊'),
-    (2025, 12, '本月', '按收入'),
-    (2026, 2, '开账以来', '按电量'),
+VIEWS = [  # (年, 月, 站点报表期间, 公共分摊, 基础资料① 分时设置, 分时电量分析的站点, 站点月度趋势的站点)
+    (None, None, None, '不分摊', None, None, None),
+    (2025, 12, '本月', '按收入', 'B', '东站', '酒店站'),
+    (2026, 2, '开账以来', '按电量', 'C', '南站', '东站'),
+    (2026, 3, '本年累计', '不分摊', 'B', '北站', '没有的站'),
 ]
+TOU_SETS = {'B': T.TOU_SET_B, 'C': T.TOU_SET_C}
 
 
 def _w(ws, r, col_, v, fmt=None):
@@ -28,11 +30,13 @@ def _w(ws, r, col_, v, fmt=None):
         c.number_format = fmt
 
 
-def fill_entry(wb, clean=True, alloc='不分摊'):
+def fill_entry(wb, clean=True, alloc='不分摊', tou=None):
     ws = wb[JC]
     _w(ws, SET['open'], 'B', T.OPEN)
     _w(ws, SET['name'], 'B', T.SETTINGS['name'])
     _w(ws, SET['alloc'], 'B', alloc)
+    for k, v in (TOU_SETS.get(tou) or {}).items():
+        _w(ws, SET[k], 'B', v)
     for i in range(ACC0, ACC1 + 1):
         for k in ('name', 'type', 'open', 'note'):
             _w(ws, i, ACCc[k], None)
@@ -79,11 +83,14 @@ def fill_entry(wb, clean=True, alloc='不分摊'):
     # 电费账单
     ws = wb[GJ]
     C = GJc
-    for i, (st, d1, d2, hh, kwh, fee, pf, amt, md, payee) in enumerate(T.BILLS):
+    for i, (st, d1, d2, hh, kwh, fee, pf, amt, md, payee, five) in enumerate(T.bills(clean)):
         r = R0 + i
         for k, v in (('st', st), ('d1', d1), ('d2', d2), ('hh', hh), ('kwh', kwh), ('fee', fee), ('pf', pf)):
             if v is not None:
                 _w(ws, r, C[k], v)
+        for j, v in enumerate(five, 1):
+            if v is not None:
+                _w(ws, r, C[f'j{j}'], v)
         if amt is not None:
             _w(ws, r, C['amt'], amt)
         if md is not None:
@@ -113,6 +120,13 @@ def fill_entry(wb, clean=True, alloc='不分摊'):
             _w(ws, r, C['months'], months)
         if pl is not None:
             _w(ws, r, C['pl'], pl)
+    # 运维登记
+    ws = wb[YW]
+    for i, (st, md, on, flt, nt) in enumerate(list(T.YW_ROWS) + ([] if clean else list(T.BAD_YW))):
+        r = R0 + i
+        for k, v in (('st', st), ('mon', md), ('on', on), ('flt', flt), ('note', nt)):
+            if v is not None:
+                _w(ws, r, YWc[k], v)
     # 期初余额
     ws = wb[QC]
     for i, (item, amt) in enumerate(T.QC_ROWS):
@@ -120,7 +134,7 @@ def fill_entry(wb, clean=True, alloc='不分摊'):
         _w(ws, R0 + i, QCc['amt'], amt)
 
 
-def fill_order(wb):
+def fill_order(wb, clean=True):
     from order114 import OBc as _OBc
     ws = wb[OJ]
     for k, (n, a) in T.ORDER_MAP.items():
@@ -128,7 +142,7 @@ def fill_order(wb):
         ws.cell(r, CI(_OBc['sname'])).value = n
         if a:
             ws.cell(r, CI(_OBc['sa1'])).value = a
-    for (y, m), (at, hdr, rows) in T.ORDERS.items():
+    for (y, m), (at, hdr, rows) in T.orders(clean).items():
         sh = wb[ob_sheet(y, m)]
         r0 = 1 if at == 'A1' else 2
         for j, h in enumerate(hdr):
@@ -140,12 +154,14 @@ def fill_order(wb):
 
 
 def fill_view(wb, view):
-    from rbase114 import HOME
-    y, m, p, _alloc = view
+    from rbase114 import HOME, FS, QS
+    y, m, p, _alloc, _tou, fs, qs = view
     ws = wb[HOME]
     ws['B4'] = y
     ws['D4'] = m
     ws['F4'] = p
+    wb[FS]['B3'] = fs
+    wb[QS]['B3'] = qs
 
 
 def run(recalc, outdir, clean=False, reuse=False):
@@ -164,11 +180,11 @@ def run(recalc, outdir, clean=False, reuse=False):
         view = VIEWS[n - 1]
         path = os.path.join(outdir, f'_test_v{n}.xlsx')
         if not reuse:
-            info = build114.recalc_merged(path, recalc, lambda wb: fill_entry(wb, clean, view[3]), lambda wb: fill_view(wb, view),
-                                          fill_order, start=T.START)
+            info = build114.recalc_merged(path, recalc, lambda wb: fill_entry(wb, clean, view[3], view[4]), lambda wb: fill_view(wb, view),
+                                          lambda wb: fill_order(wb, clean), start=T.START)
             print(f'view {n}:', {k: info.get(k) for k in ('status', 'total_errors', 'total_formulas')}, info.get('error_summary'), flush=True)
         wb = load_workbook(path, data_only=True)
-        model = M.Model(clean=clean, alloc=view[3])
+        model = M.Model(clean=clean, alloc=view[3], tou=TOU_SETS.get(view[4]) or {})
         res = V.compare(wb, model, view)
         bad = [x for x in res if not x[3]]
         total_ok += len(res) - len(bad)
@@ -184,7 +200,7 @@ def pair(recalc, outdir, merged_path=None):
     """示范/: the three books with the clean fake data (full size), 首页 empty; the merged copy is then compared with the model once"""
     import build114
     import tview114 as V
-    info = build114.main(outdir, recalc, lambda wb: fill_entry(wb, True, '不分摊'), None, fill_order, merged_path=merged_path,
+    info = build114.main(outdir, recalc, lambda wb: fill_entry(wb, True, '不分摊'), None, lambda wb: fill_order(wb, True), merged_path=merged_path,
                          start=T.START)
     view = VIEWS[0]
     res = V.compare(info['src'], M.Model(clean=True, alloc=view[3]), view)

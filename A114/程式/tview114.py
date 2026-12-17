@@ -3,7 +3,9 @@
 import datetime as dt
 from openpyxl.utils import get_column_letter as CL
 from layout114 import *
-from rbase114 import (HOME, ZLR, LR, ZCB, PTD, CDZ, JY, QS, DF, ZL, ZJH, ZJM, ZDM, ZDD, YDD, WLG, ZHD, D0 as RD0, PL_LINES, NAMES, ROWS)
+from rbase114 import (HOME, ZLR, LR, ZCB, PTD, CDZ, JY, QS, DF, FS, QK, ZL, ZJH, ZJM, ZDM, ZDD, YDD, WLG, ZHD, D0 as RD0, PL_LINES, NAMES,
+                      ROWS)
+from tview114b import compare_new, compare_order
 import ledger114 as LG
 import ledger114b as LB
 import report114a as RA
@@ -195,31 +197,8 @@ def compare(wb, m, view):
         chk(f'场地租金分成 房东 {name} 月末', cz[f'H{rr}'].value, m.h(j, v['end']))
     rr = ROWS['cdz_first2'] + len(owners)
     chk('场地租金分成 房东清单到此为止', cz[f'B{rr}'].value in (None, ''), True, 0)
-    # ---------------------------------------------------------------- 站点经营分析、电费分析（每个有效站点一行，按序号）
-    jy, df = wb[JY], wb[DF]
-    f1, f2 = ROWS['jy_first'], ROWS['df_first']
-    for n_, k in enumerate(m.okst):
-        p = sp[k]
-        r1, r2 = f1 + n_, f2 + n_
-        chk(f'站点经营分析 {k} 序号', jy[f'A{r1}'].value, k)
-        for col_, want in (('E', p['ord']), ('F', p['kwh']), ('G', p['re'] + p['rs']), ('J', p['ce']), ('L', p['rent'] + p['shr']),
-                           ('M', p['gp']), ('O', p['np']), ('P', p['inv']), ('Q', p['c_np'])):
-            chk(f'站点经营分析 {k} {col_}', jy[f'{col_}{r1}'].value, want)
-        for col_, want in (('C', p['kwh']), ('D', p['kb']), ('E', p['kb'] - p['kwh']), ('G', p['ce'])):
-            chk(f'电费分析 {k} {col_}', df[f'{col_}{r2}'].value, want)
-    # ---------------------------------------------------------------- 站点月度趋势（三块：售电收入、充电量、净利润）
-    qs = wb[QS]
-    for bi, key in enumerate(('sal', 'kwh', 'np')):
-        first = ROWS[f'qs_first{bi}']
-        for n_, k in enumerate(m.okst):
-            rr = first + n_
-            for j in range(12):
-                mi = v['y0'] + j
-                if not 1 <= mi <= N_MON:
-                    continue
-                mv = m.mx[(k, mi)]
-                want = mv['re'] + mv['rs'] if key == 'sal' else mv[key]
-                chk(f'站点月度趋势 {key} {k} {j + 1}月', qs[f'{CL(3 + j)}{rr}'].value, want)
+    # ---------------------------------------------------------------- 站点经营分析（三块）、电费分析 ①③、枪口利用率、分时电量分析、站点月度趋势
+    compare_new(wb, m, view, v, sp, chk)
     # ---------------------------------------------------------------- 往来账龄（应收、应付）
     zl = wb[ZL]
     for blk, sign, cond in (('zl_ar', 1, lambda p, he: p['t'] in (1, 2) and he > 0.005),
@@ -267,16 +246,6 @@ def compare(wb, m, view):
         chk(f'折旧摊销 {a["no"]} 本年', zm_[f'I{rr}'].value, cae - cas)
         chk(f'折旧摊销 {a["no"]} 月末累计', zm_[f'J{rr}'].value, m.accd(a, v['end']))
         rr += 1
-    # ---------------------------------------------------------------- 订单本平台统计
-    from order114 import STc
-    ot = wb[OT]
-    for i in range(1, N_MON + 1):
-        rr = OB0 + i - 1
-        pm = m.pm.get(i)
-        if not pm or not m.has.get(i):
-            chk(f'平台统计 {i} 空', ot[f'{STc["tot"]}{rr}'].value in (None, ''), True, 0)
-            continue
-        u = m.pu.get(i, {})
-        for k, want in (('rows', pm['rows']), ('n', pm['n']), ('kwh', pm['kwh']), ('tot', pm['tot']), ('utot', u.get('tot') or '')):
-            chk(f'平台统计 {i} {k}', ot[f'{STc[k]}{rr}'].value, want)
+    # ---------------------------------------------------------------- 订单本平台统计、平台基础资料
+    compare_order(wb, m, chk)
     return out

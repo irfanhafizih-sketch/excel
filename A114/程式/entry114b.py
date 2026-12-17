@@ -92,6 +92,8 @@ def build_zj(ws):
             'k': f'=IF(OR({eff}={T["费用"]},{eff}={T["收入"]}),{gs}*1000+{c("gi")},0)',
             'stk': f'=IF(OR({eff}={T["费用"]},{eff}={T["收入"]}),(MAX(0,{sti})*100+{gs})*1000+{c("gi")},0)',
             'smk': f'=IF(OR({eff}={T["费用"]},{eff}={T["收入"]}),MAX(0,{sti})*1000+{c("gi")},0)',
+            'stg': (f'=IF(OR({eff}={T["费用"]},{eff}={T["收入"]}),(MAX(0,{sti})*10+CHOOSE(MAX(1,{gs}),{",".join(str(TG[g]) for g in range(1, 11))}))'
+                    f'*1000+{c("gi")},0)'),
             'ck': f'=IF(OR({eff}={T["费用"]},{eff}={T["收入"]}),{cat_i}*1000+{c("gi")},0)',
             'hu': f'=IF(OR({eff}={T["收款"]},{eff}={T["付款"]}),{p},0)',
             'ou': f'=IF({eff}={T["往来款"]},{p},0)',
@@ -142,7 +144,8 @@ def build_zj(ws):
             (f'AND({c("ok")}=1,N({K_}{r})<-0.005,{c("acc_t")}<>5)', '注意：这个账户的余额是负数'),
         ], empty_if=f'NOT({content})')
         f['err'] = err_flag(c('tip'))
-        put(ws, r, C, f, ZJ_HIDDEN, {'date_u': DATE, 'net': MONEY, 'amt': MONEY, 'bal': MONEY, 'pbal': MONEY, 'sk': '0', 'stk': '0', 'smk': '0'})
+        put(ws, r, C, f, ZJ_HIDDEN, {'date_u': DATE, 'net': MONEY, 'amt': MONEY, 'bal': MONEY, 'pbal': MONEY, 'sk': '0', 'stk': '0', 'smk': '0',
+                                     'stg': '0'})
     finish(ws, C, ZJ_HIDDEN, C['tip'], ZJ1, last)
     print_to_last(ws, [C['date'], C['memo'], C['inc'], C['out']], C['err'], last, ZJ1)
     dv(ws, '=L_账户', f'{C["acct"]}{R0}:{C["acct"]}{ZJ1}')

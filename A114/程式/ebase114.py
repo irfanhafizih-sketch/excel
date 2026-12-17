@@ -11,6 +11,7 @@ GEN = 'General'
 TEXT = '@'
 RATE = '0.0%'
 KWH = '#,##0.0000;[Red]-#,##0.0000;"-"'
+KWH2 = '#,##0.00;[Red]-#,##0.00;0'        # 电费单五段：0 显示 0（真的是 0），空着就是空的（没填）
 PRICE = '0.000000'
 FILL_CALC = fill('FFE2EFDA')             # light green: a formula by default, can be typed over
 MONEY_Z = '#,##0.00;[Red]-#,##0.00;;@'   # 0 shows nothing (the empty rows)

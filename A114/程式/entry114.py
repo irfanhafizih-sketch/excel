@@ -14,6 +14,7 @@ import guide114
 import entry114b
 import entry114c
 import entry114d
+import entry114e
 
 
 # ===================================================================== workbook
@@ -26,12 +27,12 @@ def build_entry():
     s = {n: wb.create_sheet(n) for n in ENTRY_SHEETS}
     _gd(s[GD])
     for sh, fn in ((JC, _jc), (ZD, _zd), (DW, _dw), (ZJ, entry114b.build_zj), (GJ, entry114c.build_gj), (SD, entry114c.build_sd),
-                   (ZC, entry114d.build_zc), (QC, entry114d.build_qc)):
+                   (YW, entry114e.build_yw), (ZC, entry114d.build_zc), (QC, entry114d.build_qc)):
         CUR[0] = sh
         fn(s[sh])
     CUR[0] = None
     fit_tips(wb, {(JC, 'acc'): [ACCc['tip']], (JC, 'cat'): [CATc['tip']], ZD: [ZDc['tip']], DW: [DWc['tip']], ZJ: [ZJc['tip']], GJ: [GJc['tip']],
-                  SD: [SDc['tip']], ZC: [ZCc['tip']], QC: [QCc['tip']]})
+                  SD: [SDc['tip']], YW: [YWc['tip']], ZC: [ZCc['tip']], QC: [QCc['tip']]})
     m = s[MSG]
     m.sheet_state = 'hidden'
     m['A1'] = '问题提示的文字（公式算出编号，再到这里取字；别改顺序）'
@@ -124,8 +125,9 @@ def _jc(ws):
     note(ws, '淡黄格手填、灰格自动。① 先填开账日期（从这一天开始用这套账，最好是月初 1 号）和账套名称；平台收入记到的往来单位（默认「平台待结算款」，'
              '平台结算到公户冲它）、场地分成默认按什么算、公共费用要不要分到站点按实际改。② 资金账户：工商银行、赣州银行、现金、微信、老板个人卡都在这里，'
              '期初余额填开账那天的。③ 收支类别的「类型」决定资金台帐怎么记：收款、付款冲往来单位（平台待结算、欠电费、欠房东、欠供应商），费用、收入按'
-             '「利润表项目」进利润表，往来款＝备用金、押金、借支，借款＝股东或别人借给公司的，股东投入＝实收资本，内部转账＝账户之间。',
-         'O', height=86)
+             '「利润表项目」进利润表，往来款＝备用金、押金、借支，借款＝股东或别人借给公司的，股东投入＝实收资本，内部转账＝账户之间。'
+             '① 下面的分时电价比例、各时段每天几小时只用在报表本的分时电量分析、单站趋势（平台没有按时段的金额和时长，用这几个数估算）。',
+         'O', height=100)
     ws.freeze_panes = 'A5'
     need = {}
 
@@ -136,10 +138,13 @@ def _jc(ws):
     section(ws, 3, '① 设置', 'A')
     heads(ws, 4, 'A', ['项目', '内容'])
     rates = ('salv', 'loss')
+    ratios = ('r1', 'r2', 'r4', 'r5')
+    hours = ('h1', 'h2', 'h3', 'h4')
     for k, row in SET.items():
         plain(ws, row, 'A', SET_LABELS[k], wrap=True)
-        inp(ws, row, 'B', SET_DEFAULTS.get(k), DATE_CN if k == 'open' else RATE if k in rates else None)
-        want(row, 32)
+        inp(ws, row, 'B', SET_DEFAULTS.get(k), DATE_CN if k == 'open' else RATE if k in rates else '0.00' if k in ratios else
+            '0.0' if k in hours else None)
+        want(row, 32 if k not in ratios + hours or len(SET_LABELS[k]) > 23 else 18)
     ws[f'B{SET["open"]}'] = _datetime.date(2025, 6, 1)
     b = lambda k: f'$B${SET[k]}'
     dates = [f'_xlfn.MAXIFS({zj_("date_u")},{zj_("mi")},">0")', f'_xlfn.MAXIFS({gj_("du")},{gj_("mi")},">0")',
@@ -155,6 +160,8 @@ def _jc(ws):
                ('分成基数码', f'=IF({tr(b("sbase"))}="",1,MAX(1,{code_of(b("sbase"), SHARE_BASES)}))', INT),
                ('分摊方式码', f'=IF({tr(b("alloc"))}="",1,MAX(1,{code_of(b("alloc"), ALLOC_WAYS)}))', INT),
                ('电损提醒', '=' + rate('loss', 0.08), '0.0000')]
+    helpers += [(f'{t}价比', f'=IF(ISNUMBER({b(k)}),MAX(0,{b(k)}),1)', '0.0000') for t, k in (('尖', 'r1'), ('峰', 'r2'), ('谷', 'r4'), ('深谷', 'r5'))]
+    helpers += [(f'{t}时数', f'=IF(ISNUMBER({b(k)}),MAX(0,MIN(24,{b(k)})),0)', '0.00') for t, k in (('尖', 'h1'), ('峰', 'h2'), ('平', 'h3'), ('谷', 'h4'))]
     assert [h[0] for h in helpers] == HC_ITEMS
     helper(ws, 4, HC, '自动（别改）')
     for i, (lab, f, fm) in enumerate(helpers):
@@ -166,7 +173,12 @@ def _jc(ws):
             (f'{tr(b("plat"))}=""', '平台收入记到的往来单位没填（平台的收入记不进往来）'),
             (f'{idx(b("plat"), "单位")}=0', '平台收入的往来单位不在【往来单位】表（先加一行，类型选平台结算）'),
             (f'AND({tr(b("sbase"))}<>"",{code_of(b("sbase"), SHARE_BASES)}=0)', '分成默认只选 ' + '、'.join(SHARE_BASES)),
-            (f'AND({tr(b("alloc"))}<>"",{code_of(b("alloc"), ALLOC_WAYS)}=0)', '公共费用分摊只选 ' + '、'.join(ALLOC_WAYS))]
+            (f'AND({tr(b("alloc"))}<>"",{code_of(b("alloc"), ALLOC_WAYS)}=0)', '公共费用分摊只选 ' + '、'.join(ALLOC_WAYS)),
+            ('OR(' + ','.join(f'AND({tr(b(k))}<>"",OR(NOT(ISNUMBER({b(k)})),N({b(k)})<0))' for k in ratios) + ')', '分时电价比例要填 0 以上的数字（平段＝1）'),
+            ('OR(' + ','.join(f'AND({tr(b(k))}<>"",OR(NOT(ISNUMBER({b(k)})),N({b(k)})<0,N({b(k)})>24))' for k in hours) + ')',
+             '各时段每天几小时要填 0～24 的数字'),
+            (f'AND(OR({",".join(f"ISNUMBER({b(k)})" for k in hours)}),ABS({"+".join(f"N({b(k)})" for k in hours)}-24)>0.001)',
+             '注意：尖峰平谷每天的小时数加起来不是 24')]
     last_set = max(SET.values())
     c = auto(ws, last_set + 1, 'A', codechain(tips), None)
     c.font = F_WARN

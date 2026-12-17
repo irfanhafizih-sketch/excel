@@ -1,6 +1,7 @@
 """Open the report book on its own in LibreOffice, refresh its links to the entry book [1] and the order book [2] (separate files in the
 same folder) until two reads agree (at least three reads), and compare every cell of every visible report sheet (首页, 站点利润表, 利润表,
-资产负债表, 站点经营分析, 站点月度趋势, 电费分析, 场地租金分成, 平台对账, 往来账龄, 资金汇总, 费用明细, 折旧摊销, 股东投入; every column the
+资产负债表, 站点经营分析, 分时电量分析, 枪口利用率, 站点月度趋势, 电费分析, 场地租金分成, 平台对账, 往来账龄, 资金汇总, 费用明细, 折旧摊销, 股东投入;
+every column the
 merged copy has) with the merged-copy recalculation (cells empty in the merged copy must be empty too), count the formula cells of every
 sheet (hidden 底稿 too) that show an error value, then set other 首页 年份、月份、站点报表期间 and show a few figures; each time the
 资产负债表 check (期末、年初、开账) must be 0 and 站点利润表「没有列出来的站点」must be empty.
