@@ -23,7 +23,17 @@ KWH = '#,##0.00;[Red]-#,##0.00;"-"'
 RATE = '0.00%;[Red]-0.00%;"-"'
 UPRICE = '#,##0.0000;[Red]-#,##0.0000;"-"'
 GEN = 'General'
-PERIODS = ['本月', '本年累计', '开账以来']
+PERIODS = ['月度', '年度', '累计']           # 首页 F4、电费分析、站点经营分析的期间（以前的写法 本月／本年累计／开账以来 也认）
+PERIOD_ALT = {1: ['月度', '本月'], 2: ['年度', '本年累计', '本年'], 3: ['累计', '开账以来']}
+
+
+def period_code(cell):
+    """1 月度 2 年度 3 累计 (the old words 本月 / 本年累计 / 开账以来 too); 0 = empty or a word it does not know"""
+    t = f'TRIM({cell}&"")'
+    f = '0'
+    for k in (3, 2, 1):
+        f = 'IF(OR(' + ','.join(f'{t}="{w}"' for w in PERIOD_ALT[k]) + f'),{k},{f})'
+    return f
 
 # 利润表（含税内账：收入、成本都按含税金额，交的税记税金及附加）
 PL_LINES = [('re', '售电收入（电费，实收）'), ('rs', '服务费收入（实收）'), ('ro', '其他业务收入'), ('rev', '一、营业收入'),
@@ -149,7 +159,7 @@ def home_names(ws, r):
         ('初序', f'=MAX(0,MIN({N_MON},年初月序-1))', INT),                     # cumulative to 年初 − 1 (0 = 开账那天)
         ('年起序', '=MAX(1,年初月序)', INT),                                   # 本年：月序 年起序..末序
         ('期间', '=选年&"年"&选月&"月"', None),
-        ('选段', f"=IF(TRIM('{HOME}'!$F$4&\"\")=\"{PERIODS[0]}\",1,IF(TRIM('{HOME}'!$F$4&\"\")=\"{PERIODS[2]}\",3,2))", INT),
+        ('选段', f"=IF({period_code(f"'{HOME}'!$F$4")}=0,2,{period_code(f"'{HOME}'!$F$4")})", INT),
         ('段起', '=CHOOSE(选段,IF(本月序<1,1,本月序),年起序,1)', INT),         # 站点报表的期间：月序 段起..段止（段止<段起＝没有）
         ('段止', '=CHOOSE(选段,IF(本月序<1,0,本月序),末序,末序)', INT),
         ('段月数', '=MAX(0,段止-段起+1)', INT),
@@ -161,6 +171,41 @@ def home_names(ws, r):
     items += [(f'报_{t}价比', f'=N({hp(t + "价比")})', '0.0000') for t in ('尖', '峰', '谷', '深谷')]
     items += [(f'报_{t}时数', f'=N({hp(t + "时数")})', '0.00') for t in ('尖', '峰', '平', '谷')]
     hidden_names(ws, items, 'Y', 'Z')
+
+
+def local_period(ws, row, prefix, label_col, cell_col, note_col, note_last, name_cols):
+    """a yellow cell on a report sheet to pick 月度 / 年度 / 累计 for this sheet only (empty = 首页 F4); the month is 首页 B4 / D4.
+    Names: {prefix}段码 段起 段止 段天数 段名 (hidden helper cells in name_cols)."""
+    from openpyxl.worksheet.datavalidation import DataValidation
+    c = plain(ws, row, label_col, '统计期间（选）：')
+    c.font = F_TOTAL
+    c.alignment = Alignment(horizontal='right', vertical='center')
+    inp(ws, row, cell_col, None)
+    d = DataValidation(type='list', formula1='"' + ','.join(PERIODS) + '"', allow_blank=True)
+    d.showErrorMessage = True
+    d.errorStyle = 'warning'
+    d.error = '只能选 月度、年度、累计（空着＝首页 F4 的）'
+    ws.add_data_validation(d)
+    d.add(f'{cell_col}{row}')
+    ref = f"'{ws.title}'!${cell_col}${row}"
+    code_ = f'{prefix}段码'
+    items = [
+        (code_, f'=IF({period_code(ref)}=0,选段,{period_code(ref)})', INT),
+        (f'{prefix}段起', f'=CHOOSE({code_},IF(本月序<1,1,本月序),年起序,1)', INT),
+        (f'{prefix}段止', f'=CHOOSE({code_},IF(本月序<1,0,本月序),末序,末序)', INT),
+        (f'{prefix}段天数', (f'=IF({prefix}段止<{prefix}段起,0,DATE(YEAR(开账日期),MONTH(开账日期)+{prefix}段止,1)'
+                          f'-DATE(YEAR(开账日期),MONTH(开账日期)+{prefix}段起-1,1))'), INT),
+        (f'{prefix}段名', f'=CHOOSE({code_},期间,选年&"年1～"&选月&"月",TEXT(开账日期,"yyyy年m月")&"～"&期间)', None),
+    ]
+    hidden_names(ws, items, name_cols[0], name_cols[1])
+    t = (f'=IF(AND(TRIM({ref}&"")<>"",{period_code(ref)}=0),"认不出：只能选 月度、年度、累计（现在按首页 F4 的："&{prefix}段名&"）",'
+         f'"现在看："&{prefix}段名&"。月度＝首页选的那个月，年度＝那一年 1 月到选的月份，累计＝开账以来；空着＝首页 F4 的。年份、月份在【首页】B4、D4 选。")')
+    n = plain(ws, row, note_col, t)
+    n.font = F_NOTE
+    n.border = Border()
+    ws.merge_cells(f'{note_col}{row}:{note_last}{row}')
+    cf_bad(ws, f'{note_col}{row}', f'LEFT({note_col}{row},3)="认不出"')
+    return code_
 
 
 def landscape(ws, portrait=False):

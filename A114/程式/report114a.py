@@ -177,7 +177,7 @@ def build_zlr(ws, r):
              f'增加站点：选中最后一栏站点（{lastc} 栏）整栏复制，贴到右边一栏，把第 5 行的序号改成新站点的序号就好（最多到 {LAST_ST} 栏，{N_ST} 个站点）；'
              '同一个序号不要放两栏。公共的损益要分到站点的，在录入本【基础资料】① 选按收入或按电量分（看下面「分摊公共损益」两行，合计不变）。',
          lastc, height=72)
-    auto(ws, 3, 'A', '="期间："&段名&"（首页 F4 改：本月／本年累计／开账以来）"', None)
+    auto(ws, 3, 'A', '="期间："&段名&"（首页 F4 改：月度／年度／累计）"', None)
     ws.cell(3, 1).font = F_TOTAL
     ws.merge_cells('A3:D3')
     widths(ws, {'A': 38, 'B': 15, 'C': 15, 'D': 15})
@@ -292,12 +292,13 @@ def build_zlr(ws, r):
 def build_home(ws, r):
     last = 'H'
     title(ws, '=公司名&" · 首页（"&期间&"）"', last)
-    note(ws, '在 B4 填年份、D4 填月份（空着＝最后记账的那个月），F4 选站点报表看本月、本年累计还是开账以来（空着＝本年累计），所有报表跟着变。'
-             '数字从录入本、订单本取：三本放在同一个文件夹，打开报表本时选「更新链接」。', last, height=44)
+    note(ws, '在 B4 填年份、D4 填月份（空着＝最后记账的那个月），F4 选站点报表看月度、年度还是累计（开账以来；空着＝年度），所有报表跟着变；'
+             '【电费分析】【站点经营分析】第 3 行可以另外选（空着＝这里的）。数字从录入本、订单本取：三本放在同一个文件夹，打开报表本时选「更新链接」。',
+         last, height=44)
     widths(ws, {'A': 46, 'B': 16, 'C': 14, 'D': 16, 'E': 16, 'F': 34, 'G': 34, 'H': 4})
     plain(ws, 4, 'A', '选年份（空＝最后记账的年份）')
     plain(ws, 4, 'C', '月份')
-    plain(ws, 4, 'E', '站点报表期间')
+    plain(ws, 4, 'E', '站点报表期间（月度／年度／累计）')
     from openpyxl.worksheet.datavalidation import DataValidation
     d = DataValidation(type='list', formula1='"' + ','.join(PERIODS) + '"', allow_blank=True)
     ws.add_data_validation(d)

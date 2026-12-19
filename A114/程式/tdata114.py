@@ -8,6 +8,10 @@ a station pasted twice).
 Bills with the five 尖峰平谷深谷 kWh (the Word example 0/628/1752/2098/2109 = 6587), a group bill with two segments only, a bill whose five do
 not add up. 运维登记 rows (在线率 as 0.98 / "97%" / 99, 故障次数, notes; unless clean: a second row for the same month, an unknown station,
 before 开账, 150%).
+Electricity payments (2026-12-19): 付电费 with a station whose amount equals one bill (淡绿 电费账单月份), a typed 电费账单月份, payments that
+cover two bills (先欠先还), a part payment, a prepayment that runs past the last bill (多付), a payment and its 冲正, a 合并电费账单 group paid
+through either station, payments without a station; unless clean: a typed month with no bill, a month that is not a date, a month on a row that
+is not 付电费, a station that has no bill. Invoices on bills: full, part, two numbers; unless clean: more than the bill, text, a bad date.
 Entry: every 收支类别 type, refunds, 归属月份 across months, 备用金, 押金, 借款, 股东, 购置资产 with and without an asset number, 内部转账,
 a 个人卡 account, bills (direct, group, group with no kWh that month, public, before 开账), assets (pre-open, new with and without supplier,
 无形, 长期待摊, 待摊, disposal), 其他售电, 期初 (accounts, parties, 期初余额), and (unless clean) some rows typed wrong."""
@@ -146,6 +150,22 @@ def bills(clean=False):
     return out
 
 
+# 电费账单的开票（开票金额、开票日期、发票号码）：第几张账单（bills() 的顺序，从 0 起）
+BILL_INV = {0: (795.0, D(2025, 11, 10), '25110001'), 1: (300.0, D(2025, 12, 10), '25120001'),
+            6: (302.0, D(2026, 3, 8), '26030011、26030012')}
+BAD_BILL_INV = {2: (200.0, D(2025, 12, 5), '25120002'), 5: ('一千', None, None), 9: (None, 'abc', None)}
+
+
+def bill_inv(clean=False):
+    return dict(BILL_INV) if clean else {**BILL_INV, **BAD_BILL_INV}
+
+
+def east_mar(clean=False):
+    """本期电费 of 东站's 2026-03 bill (the test one is the Word example, the demo one follows the platform kWh)"""
+    b = BILL_DEMO if clean else [x for x in BILLS if (x[0], x[1]) == ('东站', D(2026, 3, 1))][0]
+    return round(b[5] + b[6], 2)
+
+
 # 运维登记: (站点, 月份, 设备在线率, 故障次数, 备注)
 YW_ROWS = [('东站', D(2026, 2, 1), 0.98, 1, '调价'), ('东站', D(2026, 3, 15), '97%', 0, None), ('西站', D(2026, 3, 1), 99, None, '周末活动'),
            ('酒店站', D(2026, 2, 1), None, 2, '2 枪故障停机一周'), ('北站', D(2026, 1, 1), 1, None, None)]
@@ -210,12 +230,22 @@ CASH = [
     (D(2026, 2, 20), '工商银行', '还李老板', None, 10000, '李老板', '股东借款', None, None, None, None),
     (D(2026, 2, 22), '现金', '小张还备用金', 100, None, '员工小张', '备用金', None, None, None, None),
     (D(2026, 2, 25), '工商银行', '维修退款', 80, None, None, '站点运维费', '东站', None, None, None),
-    (D(2026, 3, 1), '赣州银行', '酒店电费', None, 1500, '酒店乙', None, None, None, None, None),
+    (D(2026, 3, 1), '赣州银行', '酒店电费', None, 1500, '酒店乙', None, '酒店站', None, None, None),            # 2100 的账单付一部分
     (D(2026, 3, 5), '工商银行', '罚款', None, 100, None, '营业外支出', None, None, None, None),
     (D(2026, 3, 8), '工商银行', '2月工资', None, 5400, None, '工资', None, D(2026, 2, 1), None, None),
     (D(2026, 3, 10), '工商银行', '3月社保（4月付）', None, None, None, None, None, None, None, None),   # 空行
     (D(2026, 3, 15), '工商银行', '平台结算', 1200, None, '平台待结算款', None, None, None, None, None),
     (D(2026, 3, 20), '现金', '招待', None, 150, None, '业务招待费', '北站', None, None, None),
+    # 付电费（填站点，分到电费账单；第 12 项＝电费账单月份，空＝淡绿默认）
+    (D(2025, 11, 8), '工商银行', '东站10月电费', None, 795, '国网江西', '付电费', '东站', None, None, None),           # 金额对上 10 月那张
+    (D(2025, 12, 9), '工商银行', '东站11月电费（先付一部分）', None, 400, '国网江西', '付电费', '东站', None, None, None),
+    (D(2026, 1, 15), '工商银行', '南站、北站11-12月电费', None, 215, '物业甲', '付电费', '南站', None, None, None),   # 190＋25 两张
+    (D(2026, 2, 10), '工商银行', '南站电费', None, 50, '物业甲', '付电费', '南站', None, None, None),
+    (D(2026, 2, 11), '工商银行', '南站电费 冲正', 50, None, '物业甲', '付电费', '南站', None, None, None),
+    (D(2026, 2, 20), '工商银行', '北站1月电费', None, 95.5, '物业甲', '付电费', '北站', None, None, None),           # 合并账单 1 月那张
+    (D(2026, 3, 20), '工商银行', '西站电费', None, 302, '国网江西', '付电费', '西站', None, None, None, D(2026, 2, 1)),
+    (D(2026, 3, 25), '工商银行', '东站3月电费', None, 'EAST_MAR', '国网江西', '付电费', '东站', None, None, None),
+    (D(2026, 3, 28), '工商银行', '东站预存电费', None, 300, '国网江西', '付电费', '东站', None, None, None),        # 先欠先还，多出来的算 3 月
 ]
 CASH = [c for c in CASH if c[3] or c[4]]
 BAD_CASH = [
@@ -223,4 +253,20 @@ BAD_CASH = [
     (D(2025, 12, 31), '工商银行', '单位不对', 70, None, '没有这个单位', '收其他客户款', None, None, None, None),  # 待查（收进来）
     (D(2026, 1, 31), '工商银行', '站点不对', None, 30, None, '办公费', '没有的站', None, None, None),
     (D(2025, 9, 30), '工商银行', '开账以前', 999, None, None, '其他收入', None, None, None, None),            # 不算
+    (D(2026, 2, 12), '工商银行', '东站电费', None, 10, '国网江西', '付电费', '东站', None, None, None, D(2026, 1, 1)),   # 东站 1 月没有账单
+    (D(2026, 2, 13), '工商银行', '西站电费', None, 20, '国网江西', '付电费', '西站', None, None, None, '一月'),           # 月份不是日期
+    (D(2026, 2, 14), '工商银行', '办公用品', None, 20, None, '办公费', None, None, None, None, D(2026, 1, 1)),           # 不是付电费
+    (D(2026, 3, 2), '工商银行', '中站电费', None, 60, '国网江西', '付电费', '中站', None, None, None),                   # 中站没有账单
 ]
+
+
+def cash(clean=False):
+    """the 资金台帐 rows (12 items: the last one is the 电费账单月份 typed, None = the 淡绿 default)"""
+    rows = list(CASH) + ([] if clean else list(BAD_CASH))
+    out = []
+    for c in rows:
+        c = list(c) + [None] * (12 - len(c))
+        if c[4] == 'EAST_MAR':
+            c[4] = east_mar(clean)
+        out.append(tuple(c))
+    return out

@@ -13,49 +13,72 @@ def _ratio_total(ws, rr, col_, num, den, fmt=RATE):
 
 
 # ===================================================================== 电费分析
+DF_GROUPS = [('B', 'G', '成本'), ('H', 'J', '收入'), ('K', 'M', '盈亏')]     # 两层表头（照老板要的截图：序号、成本、收入、盈亏）
+
+
 def build_df(ws, r):
+    from report114d import pv
     last = 'P'
-    title(ws, '=公司名&" · 电费分析（"&段名&"）"', last)
-    note(ws, '① 每个站点：平台充电量跟电费账单的购电量比（电损＝购电量－充电量），电费单价＝电费÷购电量，售电单价＝售电收入÷充电量，度电价差＝售电单价－电费÷充电量，'
-             '电费占售电收入多少。合并电费账单（几个站点共用一个电表的）按那个月平台电量分到站点。没有电费账单的站点、电损率超过基础资料提醒值的有红字；'
-             '「注意：充电量比购电量多」＝电费账单的账期跟平台月份对不上，或者账单还没记全。② 全公司每个月（选的年份；电损率只算那个月有电费账单的站点）。③ 分时电量核对：每个站点平台的尖峰平谷'
-             '跟电费单的尖峰平谷（谷＝谷＋深谷）比，期间跟①一样；平台四段加起来跟充电量的差、没填分段的账单列在「未分时」。', 'P', height=72)
-    widths(ws, {'A': 6, 'B': 26, 'C': 13, 'D': 13, 'E': 12, 'F': 10, 'G': 13, 'H': 11, 'I': 11, 'J': 11, 'K': 11, 'L': 24, 'M': 13, 'N': 13})
-    sal = lambda i: f'(INDEX(zdd_p_re,{i})+INDEX(zdd_p_rs,{i}))'
-    kwh = lambda i: f'INDEX(zdd_p_kwh,{i})'
-    kb = lambda i: f'INDEX(zdd_p_kb,{i})'
-    ce = lambda i: f'INDEX(zdd_p_ce,{i})'
+    title(ws, '=公司名&" · 电费分析（"&电费段名&"）"', last)
+    note(ws, '① 每个站点（期间在第 3 行选：月度、年度、累计）：成本＝电费账单的购电量、电费，电损＝购电量－充电量（没有电费账单的站点空着，合计只加有账单的），电损率＝电损÷购电量，电费单价＝电费÷购电量；'
+             '收入：充电量是平台的，售电收入＝电费收入＋服务费收入（平台的总收入，【站点经营分析】是分开两栏的，这里合成一栏，看别的表不要再加服务费），'
+             '售电单价＝售电收入÷充电量；盈亏：售电利润＝售电收入－电费，实际毛利价差／度电价差＝售电利润÷充电量（每卖一度电赚多少）。'
+             '合并电费账单（几个站点共用一个电表的）按那个月平台电量分到站点。没有电费账单的站点、电损率超过基础资料提醒值的有红字；'
+             '「注意：充电量比购电量多」＝电费账单的账期跟平台月份对不上，或者账单还没记全。② 全公司每个月（首页选的年份；电损率只算那个月有电费账单的站点）。'
+             '③ 分时电量核对：每个站点平台的尖峰平谷跟电费单的尖峰平谷（谷＝谷＋深谷）比，期间跟①一样；平台四段加起来跟充电量的差、没填分段的账单列在「未分时」。',
+         'P', height=86)
+    widths(ws, {'A': 6, 'B': 26, 'C': 13, 'D': 12, 'E': 10, 'F': 13, 'G': 11, 'H': 13, 'I': 14, 'J': 11, 'K': 13, 'L': 14, 'M': 26, 'N': 13})
+    local_period(ws, 3, '电费', 'B', 'C', 'D', 'P', ('W', 'X'))
+    lo, hi = '电费段起', '电费段止'
+    V = lambda key: (lambda i: pv(key, i, lo, hi))
+    kwh, kb, ce = V('kwh'), V('kb'), V('ce')
+    sal = lambda i: f'({pv("re", i, lo, hi)}+{pv("rs", i, lo, hi)})'
     loss = lambda i: div(f'{kb(i)}-{kwh(i)}', kb(i))
     tip = lambda i: (f'IF(AND({kwh(i)}>0,{kb(i)}=0,{ce(i)}=0),"有充电量、没有电费账单",IF({kb(i)}<=0,"",IF(({kb(i)}-{kwh(i)})/{kb(i)}>报_电损提醒,'
                      f'"电损率超过提醒值",IF({kwh(i)}>{kb(i)},"注意：充电量比购电量多",""))))')
-    cols = [('A', '序号', D_('k'), INT, False), ('B', '站点', D_('name'), None, False), ('C', '充电量（度）', kwh, KWH, True),
-            ('D', '购电量（度）', kb, KWH, True), ('E', '电损（度）', lambda i: f'{kb(i)}-{kwh(i)}', KWH, True), ('F', '电损率', loss, RATE, False),
-            ('G', '电费', ce, MONEY, True), ('H', '电费单价\n（元/度）', lambda i: div(ce(i), kb(i)), UPRICE, False),
-            ('I', '售电单价\n（元/度）', lambda i: div(sal(i), kwh(i)), UPRICE, False),
-            ('J', '度电价差\n（元/度）', lambda i: f'IF({kwh(i)}=0,"",({sal(i)}-{ce(i)})/{kwh(i)})', UPRICE, False),
-            ('K', '电费占\n售电收入', lambda i: div(ce(i), sal(i)), RATE, False), ('L', '提醒', tip, None, False)]
-    section(ws, 3, '① 每个站点', 'A')
-    first, end = table(ws, 4, cols, NL, 'zdd_cnt', 'U', total_label='全部站点')     # U 隐藏（② 的 12 个月在 C～N，③ 到 P）
+    cols = [('A', '序号', D_('k'), INT, False), ('B', '站点', D_('name'), None, False),
+            ('C', '购电量\n（度）', kb, KWH, True), ('D', '电损\n（度）', lambda i: f'IF({kb(i)}<=0,"",{kb(i)}-{kwh(i)})', KWH, True), ('E', '电损率', loss, RATE, False),
+            ('F', '电费', ce, MONEY, True), ('G', '电费单价\n（元/度）', lambda i: div(ce(i), kb(i)), UPRICE, False),
+            ('H', '充电量（度）', kwh, KWH, True), ('I', '售电收入', sal, MONEY, True),
+            ('J', '售电单价\n（元/度）', lambda i: div(sal(i), kwh(i)), UPRICE, False),
+            ('K', '售电利润', lambda i: f'{sal(i)}-{ce(i)}', MONEY, True),
+            ('L', '实际毛利价差/\n度电价差\n（元/度）', lambda i: f'IF({kwh(i)}=0,"",({sal(i)}-{ce(i)})/{kwh(i)})', UPRICE, False),
+            ('M', '提醒', tip, None, False)]
+    section(ws, 4, '="① 每个站点（"&电费段名&"）"', 'A')
+    first, end = table(ws, 6, cols, NL, 'zdd_cnt', 'U', total_label='全部站点')     # U 隐藏（② 的 12 个月在 C～N，③ 到 P）
+    ws.row_dimensions[6].height = 46
+    # 两层表头：第 5 行 序号（跟第 6 行合并）、成本、收入、盈亏
+    head(ws, 5, 'A', '序号')
+    ws['A6'].value = None
+    ws.merge_cells('A5:A6')
+    for c1, c2, lab in DF_GROUPS:
+        for k in range(CI(c1), CI(c2) + 1):
+            head(ws, 5, CL(k), lab if k == CI(c1) else None)
+        ws.merge_cells(f'{c1}5:{c2}5')
+    ws.row_dimensions[5].height = 22
     tr_ = first - 1
-    _ratio_total(ws, tr_, 'F', f'D{tr_}-C{tr_}', f'D{tr_}')
-    _ratio_total(ws, tr_, 'H', f'G{tr_}', f'D{tr_}', UPRICE)
-    _ratio_total(ws, tr_, 'I', 'SUM(zdd_p_re)+SUM(zdd_p_rs)', f'C{tr_}', UPRICE)
-    _ratio_total(ws, tr_, 'K', f'G{tr_}', 'SUM(zdd_p_re)+SUM(zdd_p_rs)')
-    cf_bad(ws, f'L{first}:L{end}', f'AND(L{first}<>"",LEFT(L{first},2)<>"注意")')
-    cf_remind(ws, f'L{first}:L{end}', f'LEFT(L{first},2)="注意"')
+    _ratio_total(ws, tr_, 'E', f'D{tr_}', f'C{tr_}')
+    _ratio_total(ws, tr_, 'G', f'F{tr_}', f'C{tr_}', UPRICE)
+    _ratio_total(ws, tr_, 'J', f'I{tr_}', f'H{tr_}', UPRICE)
+    _ratio_total(ws, tr_, 'L', f'K{tr_}', f'H{tr_}', UPRICE)
+    cf_bad(ws, f'M{first}:M{end}', f'AND(M{first}<>"",LEFT(M{first},2)<>"注意")')
+    cf_remind(ws, f'M{first}:M{end}', f'LEFT(M{first},2)="注意"')
     x = end + 1
     plain(ws, x, 'B', '公共（没分到站点的电费账单）')
-    auto(ws, x, 'D', f'={seg_sum("ydd_kb")}-D{tr_}', KWH)
-    auto(ws, x, 'G', f'={seg_sum("ydd_ce")}-G{tr_}', MONEY)
+    loc_sum = lambda name: f'SUMIFS({name},ydd_m,">="&{lo},ydd_m,"<="&{hi})'
+    auto(ws, x, 'C', f'={loc_sum("ydd_kb")}-C{tr_}', KWH)
+    auto(ws, x, 'F', f'={loc_sum("ydd_ce")}-F{tr_}', MONEY)
     ROWS['df_pub'] = x
     ROWS['df_first'] = first
+    ROWS['df_total'] = tr_
     y = x + 2
-    section(ws, y, '② 全公司每个月（选的年份）', 'A')
+    section(ws, y, '② 全公司每个月（首页选的年份）', 'A')
     heads(ws, y + 1, 'A', ['', '项目'], height=24)
     for j in range(12):
         head(ws, y + 1, CL(3 + j), f'{j + 1}月')
-    rows = [('kwh', '充电量（度）', KWH), ('kb', '购电量（度）', KWH), ('loss', '电损率（有电费账单的站点）', RATE), ('ce', '电费', MONEY),
-            ('pce', '电费单价（元/度）', UPRICE), ('pse', '售电单价（元/度）', UPRICE)]
+    rows = [('kb', '购电量（度）', KWH), ('loss', '电损率（有电费账单的站点）', RATE), ('ce', '电费', MONEY), ('pce', '电费单价（元/度）', UPRICE),
+            ('kwh', '充电量（度）', KWH), ('sal', '售电收入（电费＋服务费）', MONEY), ('pse', '售电单价（元/度）', UPRICE),
+            ('gpm', '售电利润', MONEY), ('gpd', '度电价差（元/度）', UPRICE)]
     rowof = {k: y + 2 + n for n, (k, *_) in enumerate(rows)}
     for k, lab, fmt in rows:
         rr = rowof[k]
@@ -68,27 +91,33 @@ def build_df(ws, r):
                 e = div(f'{at_m("ydd_stkb", j + 1)}-{at_m("ydd_stkwhb", j + 1)}', at_m('ydd_stkb', j + 1))
             elif k == 'pce':
                 e = div(f'{col_}{rowof["ce"]}', f'{col_}{rowof["kb"]}')
+            elif k == 'sal':
+                e = f'{at_m("ydd_re", j + 1)}+{at_m("ydd_rs", j + 1)}'
+            elif k == 'pse':
+                e = div(f'{col_}{rowof["sal"]}', f'{col_}{rowof["kwh"]}')
+            elif k == 'gpm':
+                e = f'{col_}{rowof["sal"]}-{col_}{rowof["ce"]}'
             else:
-                e = div(f'{at_m("ydd_re", j + 1)}+{at_m("ydd_rs", j + 1)}', f'{col_}{rowof["kwh"]}')
+                e = div(f'{col_}{rowof["gpm"]}', f'{col_}{rowof["kwh"]}')
             auto(ws, rr, col_, '=' + e, fmt)
     ROWS['df_m'] = rowof
-    # ③ 分时电量核对（每个站点，首页 F4 的期间）
-    y3 = rowof['pse'] + 2
-    section(ws, y3, '="③ 分时电量核对（"&段名&"；电费单的谷＝谷＋深谷）"', 'A')
-    P = lambda k: lambda i: f'INDEX(zdd_p_{k},{i})'
-    psum = lambda i: '+'.join(f'INDEX(zdd_p_k{j},{i})' for j in range(1, 5))
-    bsum = lambda i: '+'.join(f'INDEX(zdd_p_b{j},{i})' for j in range(1, 6))
+    # ③ 分时电量核对（每个站点，期间跟①一样）
+    y3 = rowof['gpd'] + 2
+    section(ws, y3, '="③ 分时电量核对（"&电费段名&"；电费单的谷＝谷＋深谷）"', 'A')
+    P = lambda k: lambda i: pv(k, i, lo, hi)
+    psum = lambda i: '+'.join(pv(f'k{j}', i, lo, hi) for j in range(1, 5))
+    bsum = lambda i: '+'.join(pv(f'b{j}', i, lo, hi) for j in range(1, 6))
     bseg = {'尖': lambda i: P('b1')(i), '峰': lambda i: P('b2')(i), '平': lambda i: P('b3')(i),
-            '谷': lambda i: f'INDEX(zdd_p_b4,{i})+INDEX(zdd_p_b5,{i})'}
+            '谷': lambda i: f'{pv("b4", i, lo, hi)}+{pv("b5", i, lo, hi)}'}
     cols3 = [('A', '序号', D_('k'), INT, False), ('B', '站点', D_('name'), None, False)]
     for j, (seg, col_) in enumerate(zip(TOU, 'CDEF'), 1):
         cols3.append((col_, f'平台\n{seg}段', P(f'k{j}'), KWH, True))
-    cols3.append(('G', '平台\n未分时', lambda i: f'INDEX(zdd_p_kwh,{i})-({psum(i)})', KWH, True))
+    cols3.append(('G', '平台\n未分时', lambda i: f'{kwh(i)}-({psum(i)})', KWH, True))
     for seg, col_ in zip(TOU, 'HIJK'):
         cols3.append((col_, f'电费单\n{seg}段' + ('\n（含深谷）' if seg == '谷' else ''), bseg[seg], KWH, True))
-    cols3.append(('L', '电费单\n未分时', lambda i: f'INDEX(zdd_p_kb,{i})-({bsum(i)})', KWH, True))
+    cols3.append(('L', '电费单\n未分时', lambda i: f'{kb(i)}-({bsum(i)})', KWH, True))
     for j, (seg, col_) in enumerate(zip(TOU, 'MNOP'), 1):
-        cols3.append((col_, f'差额 {seg}段\n（电费单－平台）', lambda i, seg=seg, j=j: f'{bseg[seg](i)}-INDEX(zdd_p_k{j},{i})', KWH, True))
+        cols3.append((col_, f'差额 {seg}段\n（电费单－平台）', lambda i, seg=seg, j=j: f'{bseg[seg](i)}-{pv(f"k{j}", i, lo, hi)}', KWH, True))
     first3, end3 = table(ws, y3 + 1, cols3, NL, 'zdd_cnt', 'V', total_label='全部站点')
     ws.row_dimensions[y3 + 1].height = 44
     ROWS['df_first3'] = first3
@@ -97,6 +126,7 @@ def build_df(ws, r):
     widths(ws, {'O': 13, 'P': 13})
     ws.freeze_panes = f'C{first}'
     landscape(ws)
+    ws.print_title_rows = '5:6'
     ws.print_area = f'A1:P{end3}'
 
 

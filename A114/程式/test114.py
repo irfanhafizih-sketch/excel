@@ -14,11 +14,11 @@ from layout114 import *
 import tdata114 as T
 import tmodel114 as M
 
-VIEWS = [  # (年, 月, 站点报表期间, 公共分摊, 基础资料① 分时设置, 分时电量分析的站点, 站点月度趋势的站点)
-    (None, None, None, '不分摊', None, None, None),
-    (2025, 12, '本月', '按收入', 'B', '东站', '酒店站'),
-    (2026, 2, '开账以来', '按电量', 'C', '南站', '东站'),
-    (2026, 3, '本年累计', '不分摊', 'B', '北站', '没有的站'),
+VIEWS = [  # (年, 月, 站点报表期间, 公共分摊, 基础资料① 分时设置, 分时电量分析的站点, 站点月度趋势的站点, 电费分析的期间, 站点经营分析的期间)
+    (None, None, None, '不分摊', None, None, None, None, None),
+    (2025, 12, '本月', '按收入', 'B', '东站', '酒店站', '累计', '年度'),
+    (2026, 2, '开账以来', '按电量', 'C', '南站', '东站', None, '月度'),
+    (2026, 3, '年度', '不分摊', 'B', '北站', '没有的站', '本月', '乱写的'),
 ]
 TOU_SETS = {'B': T.TOU_SET_B, 'C': T.TOU_SET_C}
 
@@ -69,11 +69,10 @@ def fill_entry(wb, clean=True, alloc='不分摊', tou=None):
     # 资金台帐
     ws = wb[ZJ]
     C = ZJc
-    cash = list(T.CASH) + ([] if clean else list(T.BAD_CASH))
-    for i, (d, a, memo, inc, out, party, cat, st, gm, peer, asset) in enumerate(cash):
+    for i, (d, a, memo, inc, out, party, cat, st, gm, peer, asset, bm) in enumerate(T.cash(clean)):
         r = R0 + i
         for k, v in (('date', d), ('acct', a), ('memo', memo), ('inc', inc), ('out', out), ('party', party), ('gm', gm), ('peer', peer),
-                     ('asset', asset)):
+                     ('asset', asset), ('bm', bm)):
             if v is not None:
                 _w(ws, r, C[k], v)
         if cat is not None:
@@ -97,6 +96,10 @@ def fill_entry(wb, clean=True, alloc='不分摊', tou=None):
             _w(ws, r, C['mon'], md)
         if payee is not None:
             _w(ws, r, C['party'], payee)
+    for i, (ia, idt, ino) in T.bill_inv(clean).items():
+        for k, v in (('iamt', ia), ('idate', idt), ('ino', ino)):
+            if v is not None:
+                _w(ws, R0 + i, C[k], v)
     # 其他售电
     ws = wb[SD]
     C = SDc
@@ -154,14 +157,16 @@ def fill_order(wb, clean=True):
 
 
 def fill_view(wb, view):
-    from rbase114 import HOME, FS, QS
-    y, m, p, _alloc, _tou, fs, qs = view
+    from rbase114 import HOME, FS, QS, DF, JY
+    y, m, p, _alloc, _tou, fs, qs, dfp, jyp = view
     ws = wb[HOME]
     ws['B4'] = y
     ws['D4'] = m
     ws['F4'] = p
     wb[FS]['B3'] = fs
     wb[QS]['B3'] = qs
+    wb[DF]['C3'] = dfp
+    wb[JY]['C3'] = jyp
 
 
 def run(recalc, outdir, clean=False, reuse=False):

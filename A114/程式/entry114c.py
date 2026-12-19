@@ -11,21 +11,26 @@ def _content(*cells):
 def build_gj(ws):
     C = GJc
     fm = {'d1': DATE_CN, 'd2': DATE_CN, 'kwh': KWH, 'fee': MONEY, 'pf': MONEY, 'amt': MONEY, 'price': '0.0000', 'mon': MONTH_CN,
-          'hh': TEXT, **{f'j{j}': KWH2 for j in range(1, 6)}}
+          'hh': TEXT, **{f'j{j}': KWH2 for j in range(1, 6)}, 'iamt': MONEY, 'idate': DATE_CN, 'ino': TEXT}
     last = list_sheet(ws, GJ_SPEC, C, GJ_INPUT + GJ_CALC, GJ_HIDDEN, GJ1, f'{CO} 充电站 · 电费账单（一张账单一行）',
                       '每张电费账单（供电局的、物业代收的、酒店分摊的）记一行：站点、账期开始、账期结束、用电户号、本期电量、尖峰平谷深谷五段电量（账单「峰谷比例」'
                       '那里的度数，空着＝没填，0＝真的是 0；报表跟平台对账时谷段＝谷＋深谷）、工商业电费、功率因数调整电费、本期电费'
                       '（淡绿＝前两项加起来，账单上有合计就照填）、原始账单的文件名。成本记在用电月份（淡绿＝账期开始那个月，所属期不清楚的自己填），欠「付给」的单位'
                       '（淡绿＝站点信息的电费付给，没填＝往来单位第一个电费单位），付钱在资金台帐记「付电费」选他。几个站点共用一张账单（例如梅林古镇慢充、快充三块表一起）：'
-                      '站点填【站点信息】的「合并电费账单名」，按那个月平台电量分到这几个站点。站点空着的算公共（不分到站点）。',
+                      '站点填【站点信息】的「合并电费账单名」，按那个月平台电量分到这几个站点。站点空着的算公共（不分到站点）。'
+                      '开票：收到电费发票就填开票金额、开票日期、发票号码（分几次开的，开票金额填加起来的、号码用、隔开），未开票金额＝本期电费－开票金额。'
+                      '付款不用在这里填：资金台帐记的付电费（填站点）自动分到这个站点的账单，显示已付款、未付款；资金台帐那一行的「电费账单月份」指定付哪个月的账单'
+                      '（淡绿＝金额跟这个站点某一张账单一样就是那张），没指定的按用电月份从最早没付清的账单分（先欠先还）。开票和付款分开算。',
                       {'st': 34, 'd1': 16, 'd2': 16, 'hh': 16, 'kwh': 13, 'j1': 11, 'j2': 11, 'j3': 11, 'j4': 11, 'j5': 11, 'fee': 13, 'pf': 13,
-                       'amt': 15, 'src': 36, 'price': 11, 'note': 40, 'mon': 13, 'party': 32, 'tip': 40},
-                      'B4', TAB_BLUE, note_h=100, hdr_h=58, fmts=fm)
+                       'amt': 15, 'src': 36, 'price': 11, 'note': 40, 'mon': 13, 'party': 32, 'iamt': 14, 'idate': 16, 'ino': 22, 'uninv': 14,
+                       'paid': 14, 'unpaid': 14, 'tip': 40},
+                      'B4', TAB_BLUE, note_h=130, hdr_h=58, fmts=fm)
+    Cg = lambda k: f'${C[k]}${R0}:${C[k]}${GJ1}'
     first_sup = f'IFERROR(MATCH({DT["电费单位"]},单位类型码,0),0)'
     for r in range(R0, GJ1 + 1):
         c = lambda k: f'{C[k]}{r}'
         p, sti, gk = c('p_i'), c('st_i'), c('gk')
-        content = _content(c('st'), c('d1'), c('kwh'), c('fee'), c('amt'), c('src'))
+        content = _content(c('st'), c('d1'), c('kwh'), c('fee'), c('amt'), c('src'), c('iamt'), c('ino'))
         calc_cell(ws, r, C['amt'], (f'=IF(OR(ISNUMBER({c("fee")}),ISNUMBER({c("pf")})),ROUND(N({c("fee")})+N({c("pf")}),2),"")'), MONEY)
         calc_cell(ws, r, C['mon'], f'=IF(ISNUMBER({c("d1")}),DATE(YEAR({c("d1")}),MONTH({c("d1")}),1),"")', MONTH_CN)
         pay = f'IF({sti}>0,N(INDEX(站点电费单位序,{sti})),IF({gk}>0,N(INDEX(站点电费单位序,{gk})),0))'
@@ -54,6 +59,27 @@ def build_gj(ws):
             'jn': '=' + '+'.join(f'IF(ISNUMBER({x}),1,0)' for x in js),
             'jsum': '=' + '+'.join(f'N({x})' for x in js),
         }
+        # 付款：资金台帐的付电费按电费组（站点；有合并电费账单名的整组）分到账单。先给指定这个月的（同月几张按行的先后，最后一张收多出来的），
+        # 没指定的按用电月份的先后先欠先还（全组分完还多的算在最后一张）。
+        gp, o = c('gp'), c('o')
+        f.update({
+            'gp': (f'=IF({okr},IF({sti}>0,IF(N(INDEX(站点合并组首,{sti}))>0,N(INDEX(站点合并组首,{sti})),{sti}),{gk}),0)'),
+            'amt2': f'=IF({gp}>0,ROUND(N({c("amt")}),2),0)',
+            'o': f'=IF({gp}>0,{mu}*10000+{r - R0 + 1},0)',
+            'pp': f'=IF({gp}>0,SUMIFS(付电费金额,付电费组,{gp},付电费指定月,{mu}),0)',
+            'ap': f'=IF({gp}>0,SUMIFS({Cg("amt2")},{Cg("gp")},{gp},{Cg("mu")},{mu},{Cg("o")},"<"&{o}),0)',
+            'lm': f'=IF({gp}>0,IF(COUNTIFS({Cg("gp")},{gp},{Cg("mu")},{mu},{Cg("o")},">"&{o})=0,1,0),0)',
+            'e': (f'=IF({gp}>0,IF({c("lm")}=1,MAX(0,{c("pp")}-{c("ap")}),MIN({c("amt2")},MAX(0,{c("pp")}-{c("ap")}))),0)'),
+            'rem': f'=IF({gp}>0,MAX(0,{c("amt2")}-{c("e")}),0)',
+            'ff': f'=IF({gp}>0,SUMIFS(付电费金额,付电费组,{gp},付电费指定月,0),0)',
+            'fp': f'=IF({gp}>0,SUMIFS({Cg("rem")},{Cg("gp")},{gp},{Cg("o")},"<"&{o}),0)',
+            'lg': f'=IF({gp}>0,IF(COUNTIFS({Cg("gp")},{gp},{Cg("o")},">"&{o})=0,1,0),0)',
+            'fifo': (f'=IF({gp}>0,IF({c("lg")}=1,MAX(0,{c("ff")}-{c("fp")}),MIN({c("rem")},MAX(0,{c("ff")}-{c("fp")}))),0)'),
+            'ivn': f'=IF(ISNUMBER({c("iamt")}),{c("iamt")},0)',
+            'paid': f'=IF(NOT({content}),"",IF({okr},ROUND({c("e")}+{c("fifo")},2),""))',
+            'unpaid': f'=IF(NOT({content}),"",IF({okr},ROUND(ROUND(N({c("amt")}),2)-N({c("paid")}),2),""))',
+            'uninv': f'=IF(NOT({content}),"",IF(ISNUMBER({c("amt")}),ROUND(ROUND(N({c("amt")}),2)-{c("ivn")},2),""))',
+        })
         f['tip'] = codechain([
             (f'AND({tr(c("st"))}<>"",{sti}=0,{gk}=0)', '站点不在【站点信息】（也不是合并电费账单名）'),
             (f'AND({sti}>0,NOT({sv(sti)}))', '【站点信息】这个站点那一行有问题'),
@@ -77,9 +103,18 @@ def build_gj(ws):
             (f'AND(ISNUMBER({c("d1")}),ISNUMBER({c("d2")}),INT(N({c("d2")}))<INT(N({c("d1")})))', '注意：账期结束早于账期开始'),
             (f'AND(ISNUMBER({c("d1")}),ISNUMBER({c("d2")}),OR(YEAR({c("d2")})<>YEAR({c("d1")}),MONTH({c("d2")})<>MONTH({c("d1")})))',
              '注意：账期跨月（全部算在用电月份）'),
+            (f'AND({tr(c("iamt"))}<>"",NOT(ISNUMBER({c("iamt")})))', '注意：开票金额要填数字（不算）'),
+            (f'AND({tr(c("idate"))}<>"",NOT(ISNUMBER({c("idate")})))', '注意：开票日期要填日期'),
+            (f'AND(ISNUMBER({c("iamt")}),ISNUMBER({c("amt")}),{c("ivn")}>ROUND(N({c("amt")}),2)+0.005)', '注意：开票金额比本期电费多'),
+            (f'AND({okr},N({c("paid")})>ROUND(N({c("amt")}),2)+0.005)',
+             '注意：已付款比本期电费多（多付或预付，未付款是负数）'),
+            (f'AND({okr},{c("fifo")}>0.005,N({c("unpaid")})>0.005)',
+             '注意：只付了一部分（按先欠先还分的；要指定的话在资金台帐填电费账单月份）'),
         ], empty_if=f'NOT({content})')
         f['err'] = err_flag(c('tip'))
-        put(ws, r, C, f, GJ_HIDDEN, {'mu': DATE, 'du': DATE, 'stk': '0', 'sk': '0'})
+        put(ws, r, C, f, GJ_HIDDEN, {'mu': DATE, 'du': DATE, 'stk': '0', 'sk': '0', 'paid': MONEY, 'unpaid': MONEY, 'uninv': MONEY,
+                                     'amt2': MONEY, 'o': '0', 'pp': MONEY, 'ap': MONEY, 'e': MONEY, 'rem': MONEY, 'ff': MONEY, 'fp': MONEY,
+                                     'fifo': MONEY, 'ivn': MONEY})
     finish(ws, C, GJ_HIDDEN, C['tip'], GJ1, last)
     print_to_last(ws, [C['st'], C['amt'], C['kwh']], C['err'], last, GJ1)
     dv(ws, '=L_站点', f'{C["st"]}{R0}:{C["st"]}{GJ1}', warn=True)

@@ -1,4 +1,4 @@
-"""Report book, part D (2026-12-17): 站点经营分析 (three blocks: 本月, 本年累计, 累计 since 开账 / 竣工), 分时电量分析 (one station or all:
+"""Report book, part D (2026-12-17): 站点经营分析 (2026-12-19: one block, period picked on the sheet: 月度 / 年度 / 累计), 分时电量分析 (one station or all:
 尖峰平谷 kWh of the platform and the power bills, the income and the power cost of each period estimated by kWh × the price ratio),
 枪口利用率 (充电总时长 ÷ 可用枪时, month / year / cumulative), 站点月度趋势 (① 单站点趋势 ② 单站盈利趋势 for the year picked on 首页).
 
@@ -38,85 +38,75 @@ def ratio_total(ws, rr, col_, num, den, fmt):
 
 
 # ===================================================================== 站点经营分析
-JY_COLS = [('A', '序号'), ('B', '站点'), ('C', '竣工日期'), ('D', '订单数'), ('E', '充电量（度）'), ('F', '尖段电量'), ('G', '峰段电量'),
-           ('H', '平段电量'), ('I', '谷段电量'), ('J', '售电收入\n（电费）'), ('K', '服务费收入'), ('L', '总收入\n（电费＋服务费）'),
-           ('M', '平均售价\n（元/度）'), ('N', '功率利用率'), ('O', '枪口利用率'), ('P', '电费\n（电费账单）'), ('Q', '度电电费\n（元/度）'),
-           ('R', '场地费\n（租金＋分成）'), ('S', '毛利'), ('T', '毛利率'), ('U', '净利润'), ('V', '投资成本'), ('W', '开账以来\n净利润'),
-           ('X', '回本进度'), ('Y', '运营月数'), ('Z', '月均净利润'), ('AA', '预计回本\n周期（月）'), ('AB', '净利润\n排名')]
-JY_HC = ['AD', 'AE', 'AF']          # listing helper column of each block
+# 2026-12-19：一块，第 3 行选期间（月度、年度、累计；空着＝首页 F4）；拿掉尖峰平谷四段电量、枪口利用率（看【分时电量分析】【枪口利用率】）
+JY_COLS = [('A', '序号'), ('B', '站点'), ('C', '竣工日期'), ('D', '订单数'), ('E', '充电量（度）'), ('F', '售电收入\n（电费）'),
+           ('G', '服务费收入'), ('H', '总收入\n（电费＋服务费）'), ('I', '平均售价\n（元/度）'), ('J', '功率利用率'), ('K', '电费\n（电费账单）'),
+           ('L', '度电电费\n（元/度）'), ('M', '场地费\n（租金＋分成）'), ('N', '毛利'), ('O', '毛利率'), ('P', '净利润'), ('Q', '投资成本'),
+           ('R', '开账以来\n净利润'), ('S', '回本进度'), ('T', '运营月数'), ('U', '月均净利润'), ('V', '预计回本\n周期（月）'), ('W', '净利润\n排名')]
+JY_HC = 'Y'                         # listing helper column (Z: 毛利率合计用的营业收入)
 PICK_LIST, PICK_CELL = 'BX', 'BY'   # 站点下拉的本地清单、选的站点序号（分时电量分析、站点月度趋势：隐藏的 AQ～BN 放每个月、每个期间的数）
 
 
 def build_jy(ws, r):
-    last = 'AB'
-    title(ws, '=公司名&" · 站点经营分析（"&期间&"）"', last)
-    note(ws, '每个站点分三块：① 本月 ② 本年累计 ③ 累计（开账以来；开账以后竣工的站点就是从竣工开始，开账以前竣工的只有开账以后的数）。'
-             '售电收入只算电费，服务费收入另外一栏，总收入＝电费＋服务费（只算一次）；平均售价＝总收入÷充电量。尖峰平谷是平台给的四段电量'
-             '（加起来跟充电量的差看【分时电量分析】的「未分时」）。功率利用率＝充电量÷(总功率×24 小时×天数)；枪口利用率＝平台的充电总时长÷可用枪时'
-             '（多个月也是加起来再除）。毛利、净利润不含公共费用（看站点利润表）。运营月数＝这一块里竣工以后的月数（没填竣工日期的从第一个有电量的月份算），'
-             '月均净利润＝净利润÷运营月数，预计回本周期（月）＝投资成本÷月均净利润（亏损的不算）；回本进度＝开账以来净利润÷投资成本。',
-         last, height=86)
+    last = 'W'
+    title(ws, '=公司名&" · 站点经营分析（"&经营段名&"）"', last)
+    note(ws, '第 3 行选统计期间：月度（首页选的那个月）、年度（那一年 1 月到选的月份）、累计（开账以来；开账以后竣工的站点就是从竣工开始，开账以前竣工的只有开账以后的数）；'
+             '空着＝首页 F4 的。售电收入只算电费，服务费收入另外一栏，总收入＝电费＋服务费（只算一次）；平均售价＝总收入÷充电量。'
+             '功率利用率＝充电量÷(总功率×24 小时×天数)。尖峰平谷电量看【分时电量分析】，枪口利用率看【枪口利用率】。毛利、净利润不含公共费用（看站点利润表）。'
+             '运营月数＝这个期间里竣工以后的月数（没填竣工日期的从第一个有电量的月份算），月均净利润＝净利润÷运营月数，'
+             '预计回本周期（月）＝投资成本÷月均净利润（亏损的不算）；回本进度＝开账以来净利润÷投资成本。',
+         last, height=72)
     period_names(ws)
-    widths(ws, {'A': 6, 'B': 26, 'C': 12, 'D': 9, 'E': 13, 'F': 11, 'G': 11, 'H': 12, 'I': 12, 'J': 14, 'K': 13, 'L': 14, 'M': 10,
-                'N': 10, 'O': 10, 'P': 13, 'Q': 10, 'R': 13, 'S': 13, 'T': 13, 'U': 13, 'V': 14, 'W': 14, 'X': 10, 'Y': 8, 'Z': 12,
-                'AA': 10, 'AB': 7})                 # T 毛利率：刚开的站收入很少时比率很大
-    x = 3
-    for bi, (bk, lab, lo, hi, days) in enumerate(BLOCKS):
-        section(ws, x, lab, 'A')
-        hc = JY_HC[bi]
-        v = lambda key, lo=lo, hi=hi: (lambda i: pv(key, i, lo, hi))
-        sal = lambda i, lo=lo, hi=hi: f'({pv("re", i, lo, hi)}+{pv("rs", i, lo, hi)})'
-        om = lambda i, lo=lo, hi=hi: (f'IF(OR(INDEX(zdd_s0,{i})=0,{hi}<{lo}),0,MAX(0,{hi}-MAX({lo},INDEX(zdd_s0,{i}))+1))')
-        mavg = lambda i, om=om, lo=lo, hi=hi: f'IF({om(i)}=0,"",{pv("np", i, lo, hi)}/{om(i)})'
-        pay = lambda i, om=om, lo=lo, hi=hi: (f'IF(INDEX(zdd_inv,{i})<=0,"",IF({om(i)}=0,"",IF({pv("np", i, lo, hi)}<=0,"亏损",'
-                                              f'INDEX(zdd_inv,{i})/({pv("np", i, lo, hi)}/{om(i)}))))')
-        cols = [('A', '序号', D_('k'), INT, False), ('B', '站点', D_('name'), None, False),
-                ('C', '竣工日期', lambda i: f'IF(INDEX(zdd_done,{i})>0,INDEX(zdd_done,{i}),"")', DATE, False),
-                ('D', '订单数', v('ord'), '#,##0', True), ('E', '充电量（度）', v('kwh'), KWH, True)]
-        cols += [(c_, h, v(k_), KWH, True) for (c_, h), k_ in zip(JY_COLS[5:9], TOUK)]
-        cols += [('J', JY_COLS[9][1], v('re'), MONEY, True), ('K', JY_COLS[10][1], v('rs'), MONEY, True),
-                 ('L', JY_COLS[11][1], sal, MONEY, True),
-                 ('M', JY_COLS[12][1], lambda i, sal=sal, v=v: div(sal(i), v('kwh')(i)), UPRICE, False),
-                 ('N', JY_COLS[13][1], lambda i, v=v, days=days: div(v('kwh')(i), f'INDEX(zdd_kw,{i})*24*{days}'), PCT, False),
-                 ('O', JY_COLS[14][1], lambda i, v=v: div(v('hrs')(i), v('ghrs')(i)), PCT, False),
-                 ('P', JY_COLS[15][1], v('ce'), MONEY, True),
-                 ('Q', JY_COLS[16][1], lambda i, v=v: div(v('ce')(i), v('kwh')(i)), UPRICE, False),
-                 ('R', JY_COLS[17][1], lambda i, v=v: f'{v("rent")(i)}+{v("shr")(i)}', MONEY, True),
-                 ('S', JY_COLS[18][1], v('mgp'), MONEY, True),
-                 ('T', JY_COLS[19][1], lambda i, v=v: div(v('mgp')(i), v('mrev')(i)), PCT, False),
-                 ('U', JY_COLS[20][1], v('np'), MONEY, True), ('V', JY_COLS[21][1], D_('inv'), MONEY, True),
-                 ('W', JY_COLS[22][1], D_('c_np'), MONEY, True),
-                 ('X', JY_COLS[23][1], lambda i: div(f'INDEX(zdd_c_np,{i})', f'INDEX(zdd_inv,{i})'), PCT, False),
-                 ('Y', JY_COLS[24][1], om, INT, False), ('Z', JY_COLS[25][1], mavg, MONEY, True),
-                 ('AA', JY_COLS[26][1], pay, MONTHS1, False), ('AB', JY_COLS[27][1], lambda i: '""', INT, False)]
-        first, end = table(ws, x + 1, cols, NL, 'zdd_cnt', hc, total_label='全部站点')
-        tr_ = first - 1
-        ratio_total(ws, tr_, 'M', f'L{tr_}', f'E{tr_}', UPRICE)
-        ratio_total(ws, tr_, 'N', f'E{tr_}', f'SUM(zdd_kw)*24*{days}', PCT)
-        auto(ws, tr_, 'O', f'=IF({hi}<{lo},"",' + div(f'SUM(AH{first}:AH{end})', f'SUM(AI{first}:AI{end})') + ')', PCT)
-        ws.cell(tr_, CI('O')).font, ws.cell(tr_, CI('O')).fill = F_TOTAL, FILL_TOTAL
-        ratio_total(ws, tr_, 'Q', f'P{tr_}', f'E{tr_}', UPRICE)
-        ratio_total(ws, tr_, 'T', f'S{tr_}', f'SUM(AJ{first}:AJ{end})', PCT)
-        ratio_total(ws, tr_, 'X', f'W{tr_}', f'V{tr_}', PCT)
-        auto(ws, tr_, 'AA', f'=IF(V{tr_}<=0,"",IF(N(Z{tr_})<=0,"",V{tr_}/Z{tr_}))', MONTHS1)
-        ws.cell(tr_, CI('AA')).font, ws.cell(tr_, CI('AA')).fill = F_TOTAL, FILL_TOTAL
-        for rr in range(first, end + 1):
-            i = f'${hc}{rr}'
-            helper(ws, rr, 'AH', f'=IF({i}=0,0,{v("hrs")(i)})', HRS)          # 合计的枪口利用率、毛利率用
-            helper(ws, rr, 'AI', f'=IF({i}=0,0,{v("ghrs")(i)})', HRS)
-            helper(ws, rr, 'AJ', f'=IF({i}=0,0,{v("mrev")(i)})', MONEY)
-            ws.cell(rr, CI('AB')).value = f'=IF({i}=0,"",RANK(U{rr},$U${first}:$U${end}))'
-        cf_bad(ws, f'U{first}:U{end}', f'AND(ISNUMBER(U{first}),U{first}<0)')
-        cf_remind(ws, f'AA{first}:AA{end}', f'AA{first}="亏损"')
-        ROWS[f'jy_first{bi}'] = first
-        ROWS[f'jy_total{bi}'] = tr_
-        x = end + 2
-    for c_ in ('AD', 'AE', 'AF', 'AH', 'AI', 'AJ'):
+    widths(ws, {'A': 6, 'B': 26, 'C': 12, 'D': 9, 'E': 13, 'F': 14, 'G': 13, 'H': 14, 'I': 10, 'J': 10, 'K': 13, 'L': 10, 'M': 13,
+                'N': 13, 'O': 13, 'P': 13, 'Q': 14, 'R': 14, 'S': 10, 'T': 8, 'U': 12, 'V': 10, 'W': 7})     # O 毛利率：刚开的站收入很少时比率很大
+    local_period(ws, 3, '经营', 'B', 'C', 'D', 'W', ('AO', 'AP'))
+    lo, hi, days = '经营段起', '经营段止', '经营段天数'
+    section(ws, 4, '="每个站点（"&经营段名&"）"', 'A')
+    hc = JY_HC
+    v = lambda key: (lambda i: pv(key, i, lo, hi))
+    sal = lambda i: f'({pv("re", i, lo, hi)}+{pv("rs", i, lo, hi)})'
+    om = lambda i: f'IF(OR(INDEX(zdd_s0,{i})=0,{hi}<{lo}),0,MAX(0,{hi}-MAX({lo},INDEX(zdd_s0,{i}))+1))'
+    mavg = lambda i: f'IF({om(i)}=0,"",{pv("np", i, lo, hi)}/{om(i)})'
+    pay = lambda i: (f'IF(INDEX(zdd_inv,{i})<=0,"",IF({om(i)}=0,"",IF({pv("np", i, lo, hi)}<=0,"亏损",'
+                     f'INDEX(zdd_inv,{i})/({pv("np", i, lo, hi)}/{om(i)}))))')
+    H = dict(JY_COLS)
+    cols = [('A', '序号', D_('k'), INT, False), ('B', '站点', D_('name'), None, False),
+            ('C', '竣工日期', lambda i: f'IF(INDEX(zdd_done,{i})>0,INDEX(zdd_done,{i}),"")', DATE, False),
+            ('D', '订单数', v('ord'), '#,##0', True), ('E', H['E'], v('kwh'), KWH, True),
+            ('F', H['F'], v('re'), MONEY, True), ('G', H['G'], v('rs'), MONEY, True), ('H', H['H'], sal, MONEY, True),
+            ('I', H['I'], lambda i: div(sal(i), v('kwh')(i)), UPRICE, False),
+            ('J', H['J'], lambda i: div(v('kwh')(i), f'INDEX(zdd_kw,{i})*24*{days}'), PCT, False),
+            ('K', H['K'], v('ce'), MONEY, True), ('L', H['L'], lambda i: div(v('ce')(i), v('kwh')(i)), UPRICE, False),
+            ('M', H['M'], lambda i: f'{v("rent")(i)}+{v("shr")(i)}', MONEY, True),
+            ('N', H['N'], v('mgp'), MONEY, True), ('O', H['O'], lambda i: div(v('mgp')(i), v('mrev')(i)), PCT, False),
+            ('P', H['P'], v('np'), MONEY, True), ('Q', H['Q'], D_('inv'), MONEY, True), ('R', H['R'], D_('c_np'), MONEY, True),
+            ('S', H['S'], lambda i: div(f'INDEX(zdd_c_np,{i})', f'INDEX(zdd_inv,{i})'), PCT, False),
+            ('T', H['T'], om, INT, False), ('U', H['U'], mavg, MONEY, True),
+            ('V', H['V'], pay, MONTHS1, False), ('W', H['W'], lambda i: '""', INT, False)]
+    first, end = table(ws, 5, cols, NL, 'zdd_cnt', hc, total_label='全部站点')
+    tr_ = first - 1
+    ratio_total(ws, tr_, 'I', f'H{tr_}', f'E{tr_}', UPRICE)
+    ratio_total(ws, tr_, 'J', f'E{tr_}', f'SUM(zdd_kw)*24*{days}', PCT)
+    ratio_total(ws, tr_, 'L', f'K{tr_}', f'E{tr_}', UPRICE)
+    ratio_total(ws, tr_, 'O', f'N{tr_}', f'SUM(Z{first}:Z{end})', PCT)
+    ratio_total(ws, tr_, 'S', f'R{tr_}', f'Q{tr_}', PCT)
+    auto(ws, tr_, 'V', f'=IF(Q{tr_}<=0,"",IF(N(U{tr_})<=0,"",Q{tr_}/U{tr_}))', MONTHS1)
+    ws.cell(tr_, CI('V')).font, ws.cell(tr_, CI('V')).fill = F_TOTAL, FILL_TOTAL
+    for rr in range(first, end + 1):
+        i = f'${hc}{rr}'
+        helper(ws, rr, 'Z', f'=IF({i}=0,0,{v("mrev")(i)})', MONEY)                # 合计的毛利率用
+        ws.cell(rr, CI('W')).value = f'=IF({i}=0,"",RANK(P{rr},$P${first}:$P${end}))'
+    cf_bad(ws, f'P{first}:P{end}', f'AND(ISNUMBER(P{first}),P{first}<0)')
+    cf_remind(ws, f'V{first}:V{end}', f'V{first}="亏损"')
+    ROWS['jy_first'] = first
+    ROWS['jy_total'] = tr_
+    for c_ in ('Y', 'Z'):
         ws.column_dimensions[c_].hidden = True
-    ws.freeze_panes = 'C4'
+    ws.freeze_panes = f'C{first}'
     landscape(ws)
     ws.print_title_cols = 'A:B'
-    ws.print_area = f'A1:{last}{x - 2}'
+    ws.print_title_rows = '5:5'
+    ws.print_area = f'A1:{last}{end}'
 
 
 # ===================================================================== 站点选择（分时电量分析、站点月度趋势）

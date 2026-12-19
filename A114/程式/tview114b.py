@@ -41,68 +41,118 @@ def ps(m, k, key, lo, hi):
 
 def compare_new(wb, m, view, v, sp, chk):
     okst = m.okst
-    # ---------------------------------------------------------------- 站点经营分析（三块）
+    # ---------------------------------------------------------------- 站点经营分析（一块，第 3 行选的期间）
     jy = wb[JY]
-    for bi, (lo, hi, dd) in enumerate(blocks(v)):
-        first = ROWS[f'jy_first{bi}']
-        tot = {c: 0.0 for c in 'DEFGHIJKLPRSUVWZ'}
-        hrs_t = ghrs_t = mrev_t = 0.0
-        for n_, k in enumerate(okst):
-            rr = first + n_
-            s = m.st[k]
-            P = lambda key: ps(m, k, key, lo, hi)
-            sal = P('re') + P('rs')
-            om = 0 if (s['s0'] == 0 or hi < lo) else max(0, hi - max(lo, s['s0']) + 1)
-            inv = sp[k]['inv']
-            npv = P('np')
-            want = {'A': k, 'D': P('ord'), 'E': P('kwh'), 'F': P('k1'), 'G': P('k2'), 'H': P('k3'), 'I': P('k4'), 'J': P('re'), 'K': P('rs'),
-                    'L': sal, 'M': rdiv(sal, P('kwh')), 'N': rdiv(P('kwh'), s['kw'] * 24 * dd), 'O': rdiv(P('hrs'), P('ghrs')),
-                    'P': P('ce'), 'Q': rdiv(P('ce'), P('kwh')), 'R': P('rent') + P('shr'), 'S': P('mgp'), 'T': rdiv(P('mgp'), P('mrev')),
-                    'U': npv, 'V': inv, 'W': sp[k]['c_np'], 'X': rdiv(sp[k]['c_np'], inv), 'Y': om,
-                    'Z': '' if om == 0 else npv / om,
-                    'AA': '' if (inv <= 0 or om == 0) else ('亏损' if npv <= 0 else inv / (npv / om))}
-            for col_, w in want.items():
-                got = jy[f'{col_}{rr}'].value
-                if w == '':
-                    chk(f'站点经营分析 块{bi} {k} {col_} 空', blank(got), True, 0)
-                else:
-                    chk(f'站点经营分析 块{bi} {k} {col_}', got, w)
-            for c in tot:
-                if want[c] != '':
-                    tot[c] += want[c]
-            hrs_t += P('hrs')
-            ghrs_t += P('ghrs')
-            mrev_t += P('mrev')
-        chk(f'站点经营分析 块{bi} 到此为止', blank(jy[f'B{first + len(okst)}'].value), True, 0)
-        tr_ = ROWS[f'jy_total{bi}']
-        for c, w in tot.items():
-            chk(f'站点经营分析 块{bi} 合计 {c}', jy[f'{c}{tr_}'].value, w)
-        kw_all = sum(m.st[k]['kw'] for k in okst)
-        for c, w in (('M', rdiv(tot['L'], tot['E'])), ('N', rdiv(tot['E'], kw_all * 24 * dd)),
-                     ('O', '' if hi < lo else rdiv(hrs_t, ghrs_t)), ('Q', rdiv(tot['P'], tot['E'])), ('T', rdiv(tot['S'], mrev_t)),
-                     ('X', rdiv(tot['W'], tot['V'])), ('AA', '' if (tot['V'] <= 0 or tot['Z'] <= 0) else tot['V'] / tot['Z'])):
-            got = jy[f'{c}{tr_}'].value
-            if w == '':
-                chk(f'站点经营分析 块{bi} 合计 {c} 空', blank(got), True, 0)
-            else:
-                chk(f'站点经营分析 块{bi} 合计 {c}', got, w)
-    # ---------------------------------------------------------------- 电费分析 ① ③（首页 F4 的期间）
-    df = wb[DF]
-    f2, f3 = ROWS['df_first'], ROWS['df_first3']
+    lo, hi, _c = m.local(v, view[8])
+    dd = days(lo, hi)
+    first = ROWS['jy_first']
+    tot = {c: 0.0 for c in 'DEFGHKMNPQRU'}
+    mrev_t = 0.0
     for n_, k in enumerate(okst):
-        p = sp[k]
-        for col_, want in (('C', p['kwh']), ('D', p['kb']), ('E', p['kb'] - p['kwh']), ('G', p['ce'])):
-            chk(f'电费分析 {k} {col_}', df[f'{col_}{f2 + n_}'].value, want)
+        rr = first + n_
+        s = m.st[k]
+        P = lambda key: ps(m, k, key, lo, hi)
+        sal = P('re') + P('rs')
+        om = 0 if (s['s0'] == 0 or hi < lo) else max(0, hi - max(lo, s['s0']) + 1)
+        inv = sp[k]['inv']
+        npv = P('np')
+        want = {'A': k, 'D': P('ord'), 'E': P('kwh'), 'F': P('re'), 'G': P('rs'), 'H': sal, 'I': rdiv(sal, P('kwh')),
+                'J': rdiv(P('kwh'), s['kw'] * 24 * dd), 'K': P('ce'), 'L': rdiv(P('ce'), P('kwh')), 'M': P('rent') + P('shr'),
+                'N': P('mgp'), 'O': rdiv(P('mgp'), P('mrev')), 'P': npv, 'Q': inv, 'R': sp[k]['c_np'], 'S': rdiv(sp[k]['c_np'], inv), 'T': om,
+                'U': '' if om == 0 else npv / om,
+                'V': '' if (inv <= 0 or om == 0) else ('亏损' if npv <= 0 else inv / (npv / om))}
+        for col_, w in want.items():
+            got = jy[f'{col_}{rr}'].value
+            if w == '':
+                chk(f'站点经营分析 {k} {col_} 空', blank(got), True, 0)
+            else:
+                chk(f'站点经营分析 {k} {col_}', got, w)
+        for c in tot:
+            if want[c] != '':
+                tot[c] += want[c]
+        mrev_t += P('mrev')
+    chk('站点经营分析 到此为止', blank(jy[f'B{first + len(okst)}'].value), True, 0)
+    tr_ = ROWS['jy_total']
+    for c, w in tot.items():
+        chk(f'站点经营分析 合计 {c}', jy[f'{c}{tr_}'].value, w)
+    kw_all = sum(m.st[k]['kw'] for k in okst)
+    for c, w in (('I', rdiv(tot['H'], tot['E'])), ('J', rdiv(tot['E'], kw_all * 24 * dd)), ('L', rdiv(tot['K'], tot['E'])),
+                 ('O', rdiv(tot['N'], mrev_t)), ('S', rdiv(tot['R'], tot['Q'])),
+                 ('V', '' if (tot['Q'] <= 0 or tot['U'] <= 0) else tot['Q'] / tot['U'])):
+        got = jy[f'{c}{tr_}'].value
+        if w == '':
+            chk(f'站点经营分析 合计 {c} 空', blank(got), True, 0)
+        else:
+            chk(f'站点经营分析 合计 {c}', got, w)
+    # ---------------------------------------------------------------- 电费分析 ① ③（第 3 行选的期间）
+    df = wb[DF]
+    lo, hi, _c = m.local(v, view[7])
+    f2, f3 = ROWS['df_first'], ROWS['df_first3']
+    t2 = {c: 0.0 for c in 'CDFHIK'}
+    for n_, k in enumerate(okst):
+        P = lambda key: ps(m, k, key, lo, hi)
+        kb, kwh, ce = P('kb'), P('kwh'), P('ce')
+        sal = P('re') + P('rs')
+        tip = ''
+        if kwh > 0 and kb == 0 and ce == 0:
+            tip = '有充电量、没有电费账单'
+        elif kb > 0 and (kb - kwh) / kb > 0.08:
+            tip = '电损率超过提醒值'
+        elif kb > 0 and kwh > kb:
+            tip = '注意：充电量比购电量多'
+        want = {'C': kb, 'D': '' if kb <= 0 else kb - kwh, 'E': rdiv(kb - kwh, kb), 'F': ce, 'G': rdiv(ce, kb), 'H': kwh, 'I': sal, 'J': rdiv(sal, kwh),
+                'K': sal - ce, 'L': '' if kwh == 0 else (sal - ce) / kwh, 'M': tip}
+        for col_, w in want.items():
+            got = df[f'{col_}{f2 + n_}'].value
+            if w == '':
+                chk(f'电费分析 {k} {col_} 空', blank(got), True, 0)
+            else:
+                chk(f'电费分析 {k} {col_}', got, w)
+        for c in t2:
+            t2[c] += 0.0 if want[c] == '' else want[c]
         r3 = f3 + n_
-        pk = [p[f'k{j}'] for j in range(1, 5)]
-        bk = [p['b1'], p['b2'], p['b3'], p['b4'] + p['b5']]
+        pk = [P(f'k{j}') for j in range(1, 5)]
+        bk = [P('b1'), P('b2'), P('b3'), P('b4') + P('b5')]
         want3 = dict(zip('CDEF', pk))
-        want3['G'] = p['kwh'] - sum(pk)
+        want3['G'] = kwh - sum(pk)
         want3.update(dict(zip('HIJK', bk)))
-        want3['L'] = p['kb'] - sum(p[f'b{j}'] for j in range(1, 6))
+        want3['L'] = kb - sum(P(f'b{j}') for j in range(1, 6))
         want3.update({c: bk[j] - pk[j] for j, c in enumerate('MNOP')})
         for col_, w in want3.items():
             chk(f'电费分析③ {k} {col_}', df[f'{col_}{r3}'].value, w)
+    tr2 = ROWS['df_total']
+    for c, w in t2.items():
+        chk(f'电费分析 合计 {c}', df[f'{c}{tr2}'].value, w)
+    for c, w in (('E', rdiv(t2['D'], t2['C'])), ('G', rdiv(t2['F'], t2['C'])), ('J', rdiv(t2['I'], t2['H'])),
+                 ('L', rdiv(t2['K'], t2['H']))):
+        got = df[f'{c}{tr2}'].value
+        if w == '':
+            chk(f'电费分析 合计 {c} 空', blank(got), True, 0)
+        else:
+            chk(f'电费分析 合计 {c}', got, w)
+    # 公共（没分到站点的电费账单）：全公司这个期间的购电量、电费－站点加起来
+    rng_ = range(lo, hi + 1) if hi >= lo else range(0)
+    pr = ROWS['df_pub']
+    chk('电费分析 公共 购电量', df[f'C{pr}'].value, sum(m.yd[i]['kb'] for i in rng_) - t2['C'])
+    chk('电费分析 公共 电费', df[f'F{pr}'].value, sum(m.yd[i]['ce'] for i in rng_) - t2['F'])
+    # ② 全公司每个月：售电收入、售电利润、度电价差
+    rows2 = ROWS['df_m']
+    for j in range(12):
+        mi = v['y0'] + j
+        col_ = CL(3 + j)
+        inb = 1 <= mi <= N_MON
+        y_ = m.yd[mi] if inb else None
+        sal2 = (y_['re'] + y_['rs']) if inb else 0
+        ce2 = y_['ce'] if inb else 0
+        kwh2 = y_['kwh'] if inb else 0
+        chk(f'电费分析② {j + 1}月 售电收入', df[f'{col_}{rows2["sal"]}'].value, sal2)
+        chk(f'电费分析② {j + 1}月 售电利润', df[f'{col_}{rows2["gpm"]}'].value, sal2 - ce2)
+        w = rdiv(sal2 - ce2, kwh2)
+        got = df[f'{col_}{rows2["gpd"]}'].value
+        if w == '':
+            chk(f'电费分析② {j + 1}月 度电价差 空', blank(got), True, 0)
+        else:
+            chk(f'电费分析② {j + 1}月 度电价差', got, w)
     # ---------------------------------------------------------------- 电费分析② 电损率（那个月有电费账单的站点）
     lr = ROWS['df_m']['loss']
     for j in range(12):
@@ -158,13 +208,45 @@ def compare_new(wb, m, view, v, sp, chk):
     compare_qs(wb, m, view, v, chk, names)
     # ---------------------------------------------------------------- 录入本：电费账单五段的提示、运维登记红字
     gj = wb[GJ]
+    new_notes = ('注意：开票', '注意：已付款', '注意：只付了一部分')
     for n_, bill in enumerate(m.gj):
         r = R0 + n_
         tip = gj[f'{GJc["tip"]}{r}'].value or ''
         if bill['note']:
             chk(f'电费账单第 {r} 行提示', tip, bill['note'], 0)
+        else:
+            chk(f'电费账单第 {r} 行没有付款、开票的提示', any(tip.startswith(x) for x in new_notes), False, 0)
         chk(f'电费账单第 {r} 行五段合计', gj[f'{GJc["jsum"]}{r}'].value, bill['jsum'])
         chk(f'电费账单第 {r} 行填了几段', gj[f'{GJc["jn"]}{r}'].value, bill['jn'])
+        # 开票、付款（2026-12-19）
+        for key in ('paid', 'unpaid'):
+            got = gj[f'{GJc[key]}{r}'].value
+            if bill[key] == '':
+                chk(f'电费账单第 {r} 行 {key} 空', blank(got), True, 0)
+            else:
+                chk(f'电费账单第 {r} 行 {key}', got, bill[key])
+        chk(f'电费账单第 {r} 行 未开票', gj[f'{GJc["uninv"]}{r}'].value, bill['uninv'])
+        for key in ('gp', 'pp', 'e', 'rem', 'ff', 'fp', 'fifo'):
+            chk(f'电费账单第 {r} 行 {key}', gj[f'{GJc[key]}{r}'].value, bill[key])
+    zj = wb[ZJ]
+    for idx_, z in enumerate(m.zj):
+        r = R0 + idx_
+        got = zj[f'{ZJc["bm"]}{r}'].value
+        got = None if isinstance(got, dt.time) else got
+        want = z['bm_shown']
+        if isinstance(want, (dt.date, dt.datetime)):
+            chk(f'资金台帐第 {r} 行 电费账单月份', got, want)
+        elif want is None:
+            chk(f'资金台帐第 {r} 行 电费账单月份 空', blank(got), True, 0)
+        else:
+            chk(f'资金台帐第 {r} 行 电费账单月份', got, want, 0)
+        for key in ('isel', 'eg', 'ep'):
+            chk(f'资金台帐第 {r} 行 {key}', zj[f'{ZJc[key]}{r}'].value, z[key])
+        pm = zj[f'{ZJc["pm"]}{r}'].value
+        pm = pm.date() if isinstance(pm, dt.datetime) else (None if (isinstance(pm, dt.time) or not pm) else pm)
+        chk(f'资金台帐第 {r} 行 指定月', str(pm), str(z['pm']), 0)
+        if z['enote'] is not None and (z['enote'] or z['isel'] or z['bm'] is not None):
+            chk(f'资金台帐第 {r} 行 提示', zj[f'{ZJc["tip"]}{r}'].value or '', z['enote'], 0)
     yw = wb[YW]
     for n_, y in enumerate(m.yw):
         r = R0 + n_

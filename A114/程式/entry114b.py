@@ -16,11 +16,13 @@ def build_zj(ws):
                       '自动带：填了对方账户＝内部转账，填了资产编号＝购置资产（站点建设的线材、安装费分不到哪一项的，类别选购置资产、编号空着），填了往来单位按单位的类型（平台待结算款＝平台结算到账，电费单位＝付电费，房东＝付场地租金，'
                       '设备商、施工方、供应商＝付款，员工＝工资），股东的要自己选（股东借款或股东投资款），别的从下拉选。站点（淡绿）：房东只有一个站点的自动带，'
                       '费用、收入是哪个站点的就填哪个（站点利润表按这个算），公司的费用空着＝公共。费用、收入按「归属月份」进利润表（空着＝日期那个月；'
-                      '8 月份工资 9 月发的填 8 月），钱照日期算。红字的行钱照样算在账户上，分类算「待查」（资产负债表一行，首页有提示）。'
+                      '8 月份工资 9 月发的填 8 月），钱照日期算。付电费填站点，自动分到【电费账单】那个站点的账单（显示已付款、未付款）：'
+                      '「电费账单月份」（淡绿＝付的金额跟这个站点某一张账单的本期电费一样，就是那张的月份）指定付哪个月的账单，空着＝按先欠先还分。'
+                      '红字的行钱照样算在账户上，分类算「待查」（资产负债表一行，首页有提示）。'
                       '可以在下面接着记，不要在中间插行；可以按账户、往来单位、类别、站点筛选。',
                       {'date': 16, 'acct': 12, 'memo': 34, 'inc': 13, 'out': 13, 'bal': 14, 'party': 30, 'cat': 15, 'st': 22, 'gm': 14,
-                       'peer': 12, 'asset': 11, 'inv': 8, 'note': 22, 'tip': 44},
-                      'D4', TAB_GREEN, note_h=100, hdr_h=58,
+                       'bm': 15, 'peer': 12, 'asset': 11, 'inv': 8, 'note': 22, 'tip': 44},
+                      'D4', TAB_GREEN, note_h=116, hdr_h=72,
                       fmts={'date': DATE_CN, 'inc': MONEY, 'out': MONEY, 'gm': MONTH_CN, 'asset': TEXT})
     L_, M_, K_, P_ = C['key'], C['pkey'], C['bal'], C['pbal']
 
@@ -103,7 +105,16 @@ def build_zj(ws):
             'sk': f'=IF(AND(OR({eff}={T["收款"]},{eff}={T["付款"]}),{p}>0),{du}*100000+{SK_OFF["zj"] + r - R0 + 1},0)',
             'key': f'=IF({okr},{c("acc_i")},0)',
             'pkey': f'=IF({eff}={T["内部转账"]},{c("peer_i")},0)',
+            # 付电费（类别名称有「电费」的付款）：电费组＝站点（有合并电费账单名的＝那一组的第一个站点），付的钱分到这一组的电费账单
+            'isel': f'=IF({eff}={T["付款"]},IF(ISNUMBER(SEARCH("电费",{c("cat")})),1,0),0)',
+            'eg': (f'=IF(AND({c("isel")}=1,{sti}>0),IF(N(INDEX(站点合并组首,{sti}))>0,N(INDEX(站点合并组首,{sti})),{sti}),0)'),
+            'ep': f'=IF({c("eg")}>0,-{c("net")},0)',
+            'bmv': f'=IF(ISNUMBER({c("bm")}),DATE(YEAR({c("bm")}),MONTH({c("bm")}),1),0)',
+            'pm': (f'=IF(AND({c("eg")}>0,{c("bmv")}>0),IF(COUNTIFS(账单电费组,{c("eg")},账单月份,{c("bmv")})>0,{c("bmv")},0),0)'),
         }
+        amt_ = f'ABS({c("net")})'
+        calc_cell(ws, r, C['bm'], (f'=IF(NOT({content}),"",IF(AND({c("eg")}>0,{amt_}>0),IF(COUNTIFS(账单电费组,{c("eg")},账单金额两位,{amt_})=1,'
+                                   f'_xlfn.MINIFS(账单月份,账单电费组,{c("eg")},账单金额两位,{amt_}),""),""))'), MONTH_CN)
         key, pkey = f'{L_}{r}', f'{M_}{r}'
         f['prow'] = f'=IF({key}=0,0,{prev_row(key, r)})'
         f['pprow'] = f'=IF({pkey}=0,0,{prev_row(pkey, r)})'
@@ -141,11 +152,16 @@ def build_zj(ws):
             (f'AND({ct}={T["付款"]},{c("p_t")}={DT["房东"]},{tr(c("st"))}="")', '注意：付房东的钱没填站点（租金分成表算不到哪个站）'),
             (f'AND({tr(c("st"))}<>"",OR({ct}={T["往来款"]},{ct}={T["借款"]},{ct}={T["股东投入"]},{ct}={T["股东取款"]},{ct}={T["内部转账"]}))',
              '注意：这个类别不分站点（站点不算）'),
+            (f'AND({c("isel")}=1,{tr(c("st"))}="")', '注意：付电费没填站点（这笔钱分不到电费账单；冲正、退回的一对可以不管）'),
+            (f'AND({c("isel")}=1,{c("eg")}>0,COUNTIF(账单电费组,{c("eg")})=0)', '注意：这个站点还没有电费账单（付款先挂着，记了账单自动分）'),
+            (f'AND({tr(c("bm"))}<>"",NOT(ISNUMBER({c("bm")})))', '注意：电费账单月份要填日期（那个月哪天都可以；这一笔先按先欠先还分）'),
+            (f'AND({c("eg")}>0,{c("bmv")}>0,{c("pm")}=0)', '注意：这个站点那个月没有电费账单（这一笔先按先欠先还分）'),
+            (f'AND({tr(c("bm"))}<>"",{c("isel")}=0)', '注意：只有付电费（填了站点）才用电费账单月份（这个不算）'),
             (f'AND({c("ok")}=1,N({K_}{r})<-0.005,{c("acc_t")}<>5)', '注意：这个账户的余额是负数'),
         ], empty_if=f'NOT({content})')
         f['err'] = err_flag(c('tip'))
         put(ws, r, C, f, ZJ_HIDDEN, {'date_u': DATE, 'net': MONEY, 'amt': MONEY, 'bal': MONEY, 'pbal': MONEY, 'sk': '0', 'stk': '0', 'smk': '0',
-                                     'stg': '0'})
+                                     'stg': '0', 'ep': MONEY, 'bmv': DATE, 'pm': DATE})
     finish(ws, C, ZJ_HIDDEN, C['tip'], ZJ1, last)
     print_to_last(ws, [C['date'], C['memo'], C['inc'], C['out']], C['err'], last, ZJ1)
     dv(ws, '=L_账户', f'{C["acct"]}{R0}:{C["acct"]}{ZJ1}')

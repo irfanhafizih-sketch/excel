@@ -40,6 +40,16 @@ GS['财务费用（利息收入）'] = 5
 GS['其他收益（补贴）'] = 9
 
 
+def period_code(word):
+    """月度 / 年度 / 累计 (and the old 本月 / 本年累计 / 开账以来) → 1 / 2 / 3; empty or unknown → 0"""
+    w = (word or '').strip()
+    return {'月度': 1, '本月': 1, '年度': 2, '本年累计': 2, '本年': 2, '累计': 3, '开账以来': 3}.get(w, 0)
+
+
+def span(code, now, ys, end):
+    return {1: (1 if now < 1 else now, 0 if now < 1 else now), 2: (ys, end), 3: (1, end)}[code]
+
+
 class Model:
     def __init__(self, clean=True, alloc='不分摊', tou=None):
         self.clean = clean
@@ -177,13 +187,13 @@ class Model:
 
     # ---------------------------------------------------------------- 资金台帐
     def cash(self):
-        rows = list(T.CASH) + ([] if self.clean else list(T.BAD_CASH))
+        rows = T.cash(self.clean)
         acc = {n: i for i, (n, t, o) in enumerate(T.ACCOUNTS, 1)}
         self.acc = {i: dict(name=n, type=['公户', '现金', '微信', '支付宝', '个人卡', '其他'].index(t) + 1, open=o or 0)
                     for i, (n, t, o) in enumerate(T.ACCOUNTS, 1)}
         sidx = {s['name']: no for no, s in self.st.items()}
         self.zj = []
-        for (d, a, memo, inc, out, party, cat, st, gm, peer, asset) in rows:
+        for (d, a, memo, inc, out, party, cat, st, gm, peer, asset, bm) in rows:
             p = self.pidx.get(party, 0) if party else 0
             ptype = self.pt[p]['t'] if p else 0
             if cat is None:
@@ -220,13 +230,14 @@ class Model:
                 amt = -net if gs == 5 else net
             self.zj.append(dict(d=d, acc=acc[a], peer=acc.get(peer, 0), net=net, ok=ok, eff=eff, ct=ct, gs=gs, gi=gi if eff in (
                 CT['费用'], CT['收入']) else (mon(d) if ok else 0), mi=mon(d) if ok else 0, p=p, sti=max(0, sti) if eff else 0,
-                st_raw=sti, amt=amt, asset=asset or '', red=ok and bad, inc=inc, out=out, memo=memo))
+                st_raw=sti, amt=amt, asset=asset or '', red=ok and bad, inc=inc, out=out, memo=memo, cat=cat, st=st, bm=bm, gm=gm))
 
     # ---------------------------------------------------------------- 电费账单
     def bills(self):
         sidx = {s['name']: no for no, s in self.st.items() if s['ok']}
         self.gj = []
-        for (st, d1, d2, hh, kwh, fee, pf, amt, md, payee, five) in T.bills(self.clean):
+        inv = T.bill_inv(self.clean)
+        for n_, (st, d1, d2, hh, kwh, fee, pf, amt, md, payee, five) in enumerate(T.bills(self.clean)):
             amt = amt if amt is not None else rnd((fee or 0) + (pf or 0))
             mu = md or D(d1.year, d1.month, 1)
             ok = mu >= T.OPEN
@@ -241,8 +252,95 @@ class Model:
                 note = '注意：五段电量只填了几段（空着的当 0；真的是 0 的填 0）'
             elif jn and abs(js - (kwh or 0)) > 0.01:
                 note = '注意：尖峰平谷深谷加起来跟本期电量不一样'
+            ia, idt, ino = inv.get(n_, (None, None, None))
             self.gj.append(dict(k=k, gk=gk, mi=mon(mu) if ok else 0, du=eom(mu), kwh=kwh or 0, amt=amt, p=p, ok=ok,
-                                b=[x or 0 for x in five], jn=jn, jsum=js, note=note))
+                                b=[x or 0 for x in five], jn=jn, jsum=js, note=note, mu=mu, row=n_ + 1, iamt=ia, idate=idt, ino=ino,
+                                d1=d1, d2=d2))
+        self.elec()
+
+    # ---------------------------------------------------------------- 电费账单的付款、开票（2026-12-19）
+    def elec(self):
+        """资金台帐 付电费 (a 付款 whose 类别 has 电费) → the bills of the station's group: first the payments pointed at a month (电费账单月份:
+        typed, or the one bill of the group whose amount is the same), by row within the month, the last bill of the month takes what is left;
+        then the others 先欠先还 by (用电月份, row), the last bill of the group takes what is left."""
+        grp_of = lambda k: (self.st[k]['grp'] or k) if k else 0
+        for b in self.gj:
+            b['gp'] = (grp_of(b['k']) if b['k'] else b['gk']) if b['ok'] else 0
+            b['amt2'] = rnd(b['amt']) if b['gp'] else 0
+            b['o'] = (b['mu'], b['row'])
+        for z in self.zj:
+            z['isel'] = 1 if (z['eff'] == CT['付款'] and '电费' in (z['cat'] or '')) else 0
+            z['eg'] = grp_of(z['sti']) if (z['isel'] and z['sti'] > 0) else 0
+            z['ep'] = -z['net'] if z['eg'] else 0.0
+            # 淡绿默认：这一组只有一张账单的金额跟付的一样 → 那张的月份
+            dflt = None
+            if z['eg'] and abs(z['net']) > 0:
+                hit = [b for b in self.gj if b['gp'] == z['eg'] and b['amt2'] == rnd(abs(z['net']))]
+                if len(hit) == 1:
+                    dflt = hit[0]['mu']
+            bm = z['bm'] if z['bm'] is not None else dflt
+            z['bm_shown'] = bm
+            z['bmv'] = D(bm.year, bm.month, 1) if isinstance(bm, (dt.date, dt.datetime)) else None
+            z['pm'] = z['bmv'] if (z['eg'] and z['bmv'] and any(b['gp'] == z['eg'] and b['mu'] == z['bmv'] for b in self.gj)) else None
+        for b in self.gj:
+            if not b['gp']:
+                b.update(pp=0, ap=0, lm=0, e=0, rem=0, ff=0, fp=0, lg=0, fifo=0)
+                continue
+            same = [x for x in self.gj if x['gp'] == b['gp'] and x['mu'] == b['mu']]
+            b['pp'] = sum(z['ep'] for z in self.zj if z['eg'] == b['gp'] and z['pm'] == b['mu'])
+            b['ap'] = sum(x['amt2'] for x in same if x['row'] < b['row'])
+            b['lm'] = 1 if not any(x['row'] > b['row'] for x in same) else 0
+            left = max(0, b['pp'] - b['ap'])
+            b['e'] = left if b['lm'] else min(b['amt2'], left)
+            b['rem'] = max(0, b['amt2'] - b['e'])
+        for b in self.gj:
+            if not b['gp']:
+                continue
+            grp = [x for x in self.gj if x['gp'] == b['gp']]
+            b['ff'] = sum(z['ep'] for z in self.zj if z['eg'] == b['gp'] and z['pm'] is None)
+            b['fp'] = sum(x['rem'] for x in grp if x['o'] < b['o'])
+            b['lg'] = 1 if not any(x['o'] > b['o'] for x in grp) else 0
+            left = max(0, b['ff'] - b['fp'])
+            b['fifo'] = left if b['lg'] else min(b['rem'], left)
+        for b in self.gj:
+            if b['ok']:
+                b['paid'] = rnd(b['e'] + b['fifo'])
+                b['unpaid'] = rnd(rnd(b['amt']) - b['paid'])
+            else:
+                b['paid'] = b['unpaid'] = ''
+            ivn = b['iamt'] if isinstance(b['iamt'], (int, float)) else 0
+            b['ivn'] = ivn
+            b['uninv'] = rnd(rnd(b['amt']) - ivn)
+            # 这几个提示排在五段的后面（五段的提示先显示）
+            if not b['note']:
+                if b['iamt'] is not None and not isinstance(b['iamt'], (int, float)):
+                    b['note'] = '注意：开票金额要填数字（不算）'
+                elif b['idate'] is not None and not isinstance(b['idate'], (dt.date, dt.datetime)):
+                    b['note'] = '注意：开票日期要填日期'
+                elif isinstance(b['iamt'], (int, float)) and ivn > rnd(b['amt']) + 0.005:
+                    b['note'] = '注意：开票金额比本期电费多'
+                elif b['ok'] and b['paid'] > rnd(b['amt']) + 0.005:
+                    b['note'] = '注意：已付款比本期电费多（多付或预付，未付款是负数）'
+                elif b['ok'] and b['fifo'] > 0.005 and b['unpaid'] > 0.005:
+                    b['note'] = '注意：只付了一部分（按先欠先还分的；要指定的话在资金台帐填电费账单月份）'
+        groups_with_bills = {b['gp'] for b in self.gj if b['gp']}
+        for z in self.zj:
+            note = ''
+            if z['red'] or not z['ok']:
+                note = None                         # 红字、开账以前的：不看
+            elif z['eff'] == CT['付款'] and z['p'] and self.pt[z['p']]['t'] == DT['房东'] and not z['st']:
+                note = '注意：付房东的钱没填站点（租金分成表算不到哪个站）'       # 资金台帐的提示里排在付电费的前面
+            elif z['isel'] and not z['st']:
+                note = '注意：付电费没填站点（这笔钱分不到电费账单；冲正、退回的一对可以不管）'
+            elif z['isel'] and z['eg'] and z['eg'] not in groups_with_bills:
+                note = '注意：这个站点还没有电费账单（付款先挂着，记了账单自动分）'
+            elif z['bm'] is not None and not isinstance(z['bm'], (dt.date, dt.datetime)):
+                note = '注意：电费账单月份要填日期（那个月哪天都可以；这一笔先按先欠先还分）'
+            elif z['eg'] and z['bmv'] and z['pm'] is None:
+                note = '注意：这个站点那个月没有电费账单（这一笔先按先欠先还分）'
+            elif z['bm'] is not None and not z['isel']:
+                note = '注意：只有付电费（填了站点）才用电费账单月份（这个不算）'
+            z['enote'] = note
 
     # ---------------------------------------------------------------- 资产
     def assets(self):
@@ -443,9 +541,15 @@ class Model:
         ys = max(1, y0)
         beg = max(0, min(N_MON, mi - 1))
         init = max(0, min(N_MON, y0 - 1))
-        code = {'本月': 1, '开账以来': 3}.get(period, 2)
-        lo, hi = {1: (1 if now < 1 else now, 0 if now < 1 else now), 2: (ys, end), 3: (1, end)}[code]
+        code = period_code(period) or 2
+        lo, hi = span(code, now, ys, end)
         return dict(year=y, month=mth, mi=mi, now=now, end=end, ys=ys, beg=beg, init=init, lo=lo, hi=hi, y0=y0, code=code)
+
+    def local(self, v, word):
+        """电费分析 / 站点经营分析 第 3 行选的期间（空着、认不出＝首页 F4 的）: (lo, hi, code)"""
+        code = period_code(word) or v['code']
+        lo, hi = span(code, v['now'], v['ys'], v['end'])
+        return lo, hi, code
 
     def station_period(self, k, v):
         out = {}
