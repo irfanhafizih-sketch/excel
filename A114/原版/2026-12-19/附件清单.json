@@ -1,0 +1,39 @@
+{
+  "projectCode": "A114",
+  "date": "2026-12-19",
+  "fileCount": 2,
+  "files": [
+    {
+      "filename": "A114联动表-2026.12.18.zip",
+      "path": "A114联动表-2026.12.18.zip",
+      "bytes": 4398701,
+      "sha256": "6cd49c09de034f2ff2524eeb3f27c91b91d211b157def841d082d20784cd1192",
+      "contents": [
+        {
+          "filename": "A114-1_平台导出订单.xlsx",
+          "path": "A114-1_平台导出订单.xlsx",
+          "bytes": 3253092,
+          "sha256": "fb419b04ce678878c738ebc9602e23a619bfcc82442d827f37202065888f5aea"
+        },
+        {
+          "filename": "A114-2_录入本.xlsx",
+          "path": "A114-2_录入本.xlsx",
+          "bytes": 3055969,
+          "sha256": "db854ab359033eb56e9cf90d690eb1327d200518d68af0730aef364fef0641ec"
+        },
+        {
+          "filename": "A114-3_报表本.xlsx",
+          "path": "A114-3_报表本.xlsx",
+          "bytes": 6055173,
+          "sha256": "154aefe4c0020ba7f2fd7acdc9018c97f460c0b69fb016c86e4ec9a1471fb6e6"
+        }
+      ]
+    },
+    {
+      "filename": "二次调整事项.docx",
+      "path": "二次调整事项.docx",
+      "bytes": 914051,
+      "sha256": "5e37982f8c3c759095b21ccdd25a1cb918a00c1fd0f98be8cf89d5b5fa617882"
+    }
+  ]
+}
