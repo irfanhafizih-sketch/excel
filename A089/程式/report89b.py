@@ -1,586 +1,321 @@
-"""应收汇总, 应收明细, 未回款, 应付汇总, 应付明细, 客户销售, 供应商进货, 业务员工资 of the A089 report book (第三版)."""
+"""产品利润分析, 客户利润分析表, 业务员高开 of the A089 report book (第四版), and the hidden 汇总底稿 tables they sort from.
+The period is the 首页 one (B5: 本月／本年／区间). Both profit tables have the same 合计: the rows (毛利 from high to low) and one 其他 line
+(客户折让, the fees and 红包 no row can carry); 销售－成本－高开返点－公司配送费－红包－杯子＝毛利."""
 from rbase89 import *
-import fparse89 as BK
-import ledger89d as LD
-from ledger89a import person_idx, obj_pid
 
-L_YS = 40 if SMALL else 500           # 应收汇总 rows
-L_ST = 40 if SMALL else 300           # 明细 lines
-L_WH = 60 if SMALL else 600           # 未回款 lines
-L_YF = 15 if SMALL else 80            # 应付汇总 rows per section
-L_KX = 40 if SMALL else 500           # 客户销售 rows
-L_GJ = 20 if SMALL else 120           # 供应商进货 rows
-L_WK = 60 if SMALL else 400           # 业务员工资 暂扣补发 lines
-L_GZ = 20 if SMALL else 60            # 后勤工资 rows
-TNAME = 'CHOOSE({t},"客户","商业","人员","往来单位")'
-SETTLE_TXT = 'IF({blk}=1,"期初",IF({js}>0,INDEX(js_name,{js}),"（客户付款）"))'
+HZ_NEXT = [1]
+LK = cap(1500, 60)             # 客户利润分析表 rows
+LW = cap(800, 40)              # 业务员高开 ② rows
+DEPT_NONE = '（业务员没登记或没填事业部）'
+
+
+def hz_table(ws, prefix, keys, n, rowfn, text_keys=(), fmts=None):
+    C = table(ws, prefix, keys, n, rowfn, fmts=fmts, text_keys=text_keys, c0=HZ_NEXT[0])
+    HZ_NEXT[0] += len(keys) + 1
+    return C
 
 
 def build(sh, r):
-    cd = sh[CD]
-    build_ysh(sh[YSH], cd)
-    build_ysm(sh[YSM], cd)
-    build_whk(sh[WHK])
-    build_yfh(sh[YFH], cd)
-    build_yfm(sh[YFM], cd)
-    build_kxs(sh[KXS], cd)
-    build_gjx(sh[GJX], cd)
-    build_ywg(sh[YWG], cd)
+    HZ_NEXT[0] = 1
+    sh[HZ].sheet_state = 'hidden'
+    period_totals(sh[HZ])
+    build_cb(sh[CB], sh[HZ])
+    build_kl(sh[KLR], sh[HZ])
+    build_yw(sh[YWG], sh[HZ], r)
 
 
-def cum(a, key, i, rr, flag):
-    return f'={"0" if i == 1 else a(key).replace(str(rr), str(rr - 1))}+{a(flag)}'
+def period_totals(ws):
+    """the 首页 period's totals of the parts no product / customer row carries (names p_*)"""
+    tt = lambda typ: f'SUMIFS(tm_v,tm_tt,{TT[typ]},tm_ip,1)'
+    pl = lambda item: f'SUMIFS(zm_plv,zm_pl,{PLI[item]},zm_ip,1)'
+    items = [('p_dis', f'={tt("客户折让")}', MONEYF),
+             ('p_fee_o', (f'=SUMIFS(sd_fee,sd_mend,">"&期lo,sd_mend,"<="&期hi)-SUMIFS(xm_fee,xm_ip,1)+{tt("商业费用调整")}'
+                          f'+{pl("配送成本")}'), MONEYF),
+             ('p_rb_o', f'={pl("返点成本")}-{tt("业务员扣款")}+{tt("业务员补发")}', MONEYF),
+             ('p_hb', '=SUMIFS(hm_v,hm_ip,1)', MONEYF),
+             ('p_amt', '=SUMIFS(xm_amt,xm_ip,1)', MONEYF), ('p_cost', '=SUMIFS(xm_cost,xm_ip,1)', MONEYF),
+             ('p_md', ('=IF(报_期=3,"",SUMIFS(md_gm,md_k,">="&IF(报_期=1,选k,MAX(1,报_年初k)),md_k,"<="&选k))'), MONEYF),
+             ('n_qnp', '=MAX(xm_qnp)', '0'), ('n_qno', '=MAX(xm_qno)', '0'), ('n_qna', '=MAX(xm_qna)', '0')]
+    hidden_names(ws, items, 'A', 'B', row0=2)
+    HZ_NEXT[0] = 4
 
 
-# ===================================================================================== 应收汇总
-def build_ysh(ws, cd):
-    ws.sheet_properties.tabColor = TAB_GREEN
-    title(ws, '="应收账款汇总表（"&区间&"）"', 'M')
-    note(ws, '应收记谁（看【客户登记】右边的结算方式）：客户付款的记客户，代收货款的记商业（商业代收后打回来），业务结算的记业务员（底价＋他承担的扣点和运费），'
-             '厂家直发的记直发的商业（售价－进价）。回款先冲最早的单子（先欠先还）；超期＝过了帐期还没回的；帐龄按单子的日期算。黄格子可以只看一个业务员或一种对象。',
-         'M', height=44)
-    selector(ws, 'B3', 'A3', '业务员')
-    selector(ws, 'E3', 'D3', '类型', lst=','.join(OBJ_TYPES))
-    hidden_names(ws, [('ys_sp', f"={person_idx(tr(chr(39) + YSH + chr(39) + '!$B$3'))}", '0'),
-                      ('ys_t', f"={code_of(tr(chr(39) + YSH + chr(39) + '!$E$3'), OBJ_TYPES)}", '0')], 'O', 'P')
-    for c_ in 'OP':
-        ws.column_dimensions[c_].hidden = True
-    cols = [('A', '对象'), ('B', '类型'), ('C', '业务员'), ('D', '期初应收'), ('E', '本期增加\n（销售、购进为负）'), ('F', '本期回款'),
-            ('G', '本期调整'), ('H', '期末应收'), ('I', '其中超期'), ('J', '30天以内'), ('K', '31～90天'), ('L', '91～180天'),
-            ('M', '180天以上')]
-    heads_at(ws, 5, cols, height=36)
-    def frow(i, rr, c):
-        a = c
-        g = lambda n: f'INDEX({n},{i})'
-        spf = f'OR(ys_sp=0,{g("wd_sp")}=ys_sp)'
-        tf_ = f'OR(ys_t=0,{g("wd_t")}=ys_t)'
-        return {'f': f'=IF(AND({g("wd_ar_l")}=1,{spf},{tf_}),1,0)', 'c': cum(a, 'c', i, rr, 'f')}
-    cd_table(cd, 'ysl', ['f', 'c'], N_PARTY, frow)
-    r_t = 6
-    total(ws, r_t, 'A', '合计')
-    sumf = lambda col_: f'=SUMPRODUCT(ysl_f,{col_})'
-    tot = {'D': sumf('wd_tq0'), 'E': f'=SUMPRODUCT(ysl_f,wd_qsale)-SUMPRODUCT(ysl_f,wd_qpur)', 'F': '=-SUMPRODUCT(ysl_f,wd_qcash)',
-           'G': sumf('wd_qadj'), 'H': sumf('wd_tq'), 'I': sumf('wd_qod'), 'J': sumf('wd_a1'), 'K': sumf('wd_a2'),
-           'L': sumf('wd_a3'), 'M': sumf('wd_a4')}
-    for c_ in 'BC':
-        total(ws, r_t, c_, None)
-    for c_, f in tot.items():
-        total(ws, r_t, c_, f, MONEYF)
-    r0 = 7
-    for k in range(1, L_YS + 1):
-        rr = r0 + k - 1
-        helper(ws, rr, 'Q', f'=IFERROR(MATCH({k},ysl_c,0),0)', '0')
-        ix = f'$Q{rr}'
-        g = lambda n: f'INDEX({n},{ix})'
-        e = lambda body: f'=IF({ix}=0,"",{body})'
-        auto(ws, rr, 'A', e(g('wd_name')))
-        auto(ws, rr, 'B', e(TNAME.format(t=g('wd_t'))))
-        auto(ws, rr, 'C', e(f'IF({g("wd_sp")}>0,INDEX(ry_name,{g("wd_sp")}),"")'))
-        mcell(ws, rr, 'D', e(g('wd_tq0')))
-        mcell(ws, rr, 'E', e(f'{g("wd_qsale")}-{g("wd_qpur")}'))
-        mcell(ws, rr, 'F', e(f'-{g("wd_qcash")}'))
-        mcell(ws, rr, 'G', e(g('wd_qadj')))
-        mcell(ws, rr, 'H', e(g('wd_tq')))
-        for c_, n in zip('IJKLM', ('wd_qod', 'wd_a1', 'wd_a2', 'wd_a3', 'wd_a4')):
-            mcell(ws, rr, c_, e(g(n)))
-    ws.column_dimensions['Q'].hidden = True
-    lined(ws, f'A{r0}:M{r0 + L_YS - 1}', f'$A{r0}<>""')
-    widths(ws, {'A': 44, 'B': 8, 'C': 10, 'D': 14, 'E': 14, 'F': 14, 'G': 11, 'H': 14, 'I': 13, 'J': 12, 'K': 12, 'L': 12, 'M': 12})
-    ws.freeze_panes = 'B7'
-    PRINT[YSH] = f"'{YSH}'!$A$1:$M${r0 + L_YS - 1}"
+PCOLS = [('cost', '成本金额'), ('dj', '底价金额'), ('amt', '销售金额'), ('rb', '高开返点'), ('fee', '公司配送费'), ('hb', '红包'),
+         ('cup', '杯子'), ('gm', '毛利'), ('rate', '毛利率')]
+VAL = ['cost', 'dj', 'amt', 'rb', 'fee', 'hb', 'cup']
 
 
-# ===================================================================================== 应收明细
-def detail_sources(selrow, selpid, lo, hi):
-    """keyed sources of one 对象 for the 应收明细"""
-    zr = per('zd_d', lo, hi)
-    return [('S', f'_xlfn.MINIFS(xd_key,xd_pid,{selpid},xd_blk,2,xd_ok,1,xd_key,">"&{{p}},{per("xd_d", lo, hi)})'),
-            ('T', f'_xlfn.MINIFS(zd_sk,zd_prow,{selrow},zd_tf,"<>0",zd_sk,">"&{{p}},{zr})'),
-            ('U', f'_xlfn.MINIFS(tz_sk,tz_prow,{selrow},tz_t,"<>0",tz_sk,">"&{{p}},{per("tz_d", lo, hi)})'),
-            ('V', f'IF(INT({selpid}/{PIDM})=4,_xlfn.MINIFS(gd_sk,gd_sup,MOD({selpid},{PIDM}),gd_sk,">"&{{p}},{per("gd_d", lo, hi)}),0)')]
+def _sums(c, key_col, key, hm_key=None):
+    """the period's sums of a product / group / customer key"""
+    f = {'amt': f'SUMIFS(xm_amt,{key_col},{key})', 'cost': f'SUMIFS(xm_cin,{key_col},{key})',
+         'dj': f'SUMIFS(xm_djamt,{key_col},{key})', 'rb': f'SUMIFS(xm_rb,{key_col},{key})', 'fee': f'SUMIFS(xm_fee,{key_col},{key})',
+         'cup': f'SUMIFS(xm_cup,{key_col},{key})', 'hb': f'SUMIFS(hm_v,{hm_key},{key})' if hm_key else '0'}
+    return f
 
 
-def build_ysm(ws, cd):
-    ws.sheet_properties.tabColor = TAB_GREEN
-    title(ws, '="应收明细（"&ysm_name&"，"&区间&"）"', 'L')
-    note(ws, 'B3 填对象（客户、商业、业务员、往来单位的名字；空＝应收汇总的第一个）。按日期列出销售（应收增加）、回款、调整和购进（往来单位），'
-             '最右边是余额（正＝他欠我们）。', 'L', height=32)
-    selector(ws, 'B3', 'A3', '对象')
-    b3 = f"'{YSM}'!$B$3"
-    hidden_names(ws, [('ysm_pid', f'=IF({obj_pid(tr(b3))}>0,{obj_pid(tr(b3))},IFERROR(INDEX(wd_pid,MATCH(1,ysl_c,0)),0))', '0'),
-                      ('ysm_row', f'={prow("ysm_pid")}', '0'),
-                      ('ysm_name', '=IF(ysm_row=0,"",INDEX(wd_name,ysm_row))', None),
-                      ('ysm_open', '=IF(ysm_row=0,0,INDEX(wd_tq0,ysm_row))', MONEYF),
-                      ('ysm_end', '=IF(ysm_row=0,0,INDEX(wd_tq,ysm_row))', MONEYF)], 'X', 'Y')
-    for c_ in 'XY':
-        ws.column_dimensions[c_].hidden = True
-    heads_at(ws, 5, [('A', '日期'), ('B', '类型'), ('C', '发票号码／摘要'), ('D', '客户'), ('E', '商品'), ('F', '数量'), ('G', '单价'),
-                     ('H', '应收增加'), ('I', '回款（减少）'), ('J', '余额'), ('K', '业务员'), ('L', '商业')])
-    plain(ws, 6, 'A', '期初')
-    plain(ws, 6, 'C', '=区间前', DATE)
-    mcell(ws, 6, 'J', '=ysm_open', bold=True)
-    r0 = 7
-    key_chain(ws, r0, L_ST, detail_sources('ysm_row', 'ysm_pid', '区间前', '区间止'), 'W')
-    for t in range(1, L_ST + 1):
-        rr = r0 + t - 1
-        k = f'$W{rr}'
-        o = f'MOD({k},{SKM})'
-        is_x, is_z, is_t = f'{o}<{OFFS["gd"]}', f'{o}>={OFFS["zd"]}', f'AND({o}>={OFFS["tz"]},{o}<{OFFS["zd"]})'
-        xr, zr, tr_, gr = o, f'{o}-{OFFS["zd"]}', f'{o}-{OFFS["tz"]}', f'{o}-{OFFS["gd"]}'
-        e = lambda body: f'=IF({k}=0,"",{body})'
-        is_g = f'AND(NOT({is_x}),NOT({is_z}),NOT({is_t}))'
-        auto(ws, rr, 'A', e(f'INT({k}/{SKM})'), DATE)
-        auto(ws, rr, 'B', e(f'IF({is_x},IF(INDEX(xd_q,{xr})<0,"退货","销售"),IF({is_z},INDEX(zd_cat_t,{zr}),IF({is_t},INDEX(tz_atype_t,{tr_}),"购进")))'))
-        auto(ws, rr, 'C', e(f'IF({is_x},INDEX(xd_invno_t,{xr}),IF({is_z},INDEX(zd_memo,{zr}),IF({is_t},INDEX(tz_memo,{tr_}),INDEX(gd_invno_t,{gr}))))'))
-        auto(ws, rr, 'D', e(f'IF({is_x},INDEX(xd_cus_t,{xr}),"")'))
-        auto(ws, rr, 'E', e(f'IF({is_x},INDEX(xd_prod_t,{xr}),IF({is_g},INDEX(gd_prod_t,{gr}),""))'))
-        auto(ws, rr, 'F', e(f'IF({is_x},INDEX(xd_q,{xr}),IF({is_g},INDEX(gd_q,{gr}),""))'), QTYF)
-        auto(ws, rr, 'G', e(f'IF({is_x},INDEX(xd_price,{xr}),IF({is_g},INDEX(gd_price,{gr}),""))'), QTYF)
-        mcell(ws, rr, 'H', e(f'IF({is_x},INDEX(xd_ar,{xr}),IF({is_z},0,IF({is_t},INDEX(tz_t,{tr_}),-INDEX(gd_net,{gr}))))'))
-        mcell(ws, rr, 'I', e(f'IF({is_z},-INDEX(zd_tf,{zr}),0)'))
-        prevj = 'J6' if t == 1 else f'J{rr - 1}'
-        mcell(ws, rr, 'J', e(f'N({prevj})+N(H{rr})-N(I{rr})'))
-        auto(ws, rr, 'K', e(f'IF({is_x},IF(INDEX(xd_sp,{xr})>0,INDEX(ry_name,INDEX(xd_sp,{xr})),""),"")'))
-        auto(ws, rr, 'L', e(f'IF({is_x},INDEX(xd_biz_t,{xr}),"")'))
-    r_e = r0 + L_ST
-    total(ws, r_e, 'A', '期末（应该等于最后一行的余额）')
-    total(ws, r_e, 'J', '=ysm_end', MONEYF)
-    lined(ws, f'A{r0}:L{r_e - 1}', f'$A{r0}<>""')
-    widths(ws, {'A': 12, 'B': 12, 'C': 22, 'D': 40, 'E': 22, 'F': 9, 'G': 9, 'H': 13, 'I': 13, 'J': 14, 'K': 9, 'L': 12})
-    ws.freeze_panes = 'A6'
-    PRINT[YSM] = f"'{YSM}'!$A$1:$L${r_e}"
-
-
-# ===================================================================================== 未回款
-def build_whk(ws):
-    ws.sheet_properties.tabColor = TAB_GREEN
-    title(ws, '="未回款（截至"&TEXT(区间止,"yyyy-mm-dd")&"）"', 'O')
-    note(ws, '还没回款的单子（回款先冲最早的）。可以只看一个业务员、客户或商业。超期＝过了帐期（销售录入的帐期天数，空＝客户的）。', 'O', height=28)
-    selector(ws, 'B3', 'A3', '业务员')
-    selector(ws, 'D3', 'C3', '客户')
-    selector(ws, 'F3', 'E3', '商业')
-    S = lambda c_: f"'{WHK}'!${c_}$3"
-    hidden_names(ws, [('wh_sp', f'={person_idx(tr(S("B")))}', '0'), ('wh_cus', f'={idx(tr(S("D")), "kh_name")}', '0'),
-                      ('wh_biz', f'={idx(tr(S("F")), "sy_name")}', '0'), ('wh_n', '=COUNTIF(xd_whk,">0")', '0')], 'R', 'S')
-    for c_ in 'RS':
-        ws.column_dimensions[c_].hidden = True
-    heads_at(ws, 5, [('A', '日期'), ('B', '发票号码'), ('C', '客户'), ('D', '业务员'), ('E', '商业'), ('F', '商品'), ('G', '数量'),
-                     ('H', '单价'), ('I', '应收'), ('J', '已回款'), ('K', '未回款'), ('L', '天数'), ('M', '帐期'), ('N', '超期'), ('O', '结算方式')])
-    total(ws, 6, 'A', '合计')
-    total(ws, 6, 'K', '=SUMIFS(xd_openq,xd_whk,">0")', MONEYF)               # xd_whk: the open rows that pass the 黄格 (销售底稿)
-    total(ws, 6, 'N', '=SUMIFS(xd_odq,xd_whk,">0",xd_odq,">0.005")', MONEYF)
-    r0 = 7
-    small_keys(ws, r0, L_WH, 'xd_whk', 'V', 'wh_n')
-    for t in range(1, L_WH + 1):
-        rr = r0 + t - 1
-        k = f'$V{rr}'
-        x = f'MOD({k},{SKM})'
-        e = lambda body: f'=IF({k}=0,"",{body})'
-        g = lambda n: f'INDEX({n},{x})'
-        auto(ws, rr, 'A', e(g('xd_d')), DATE)
-        auto(ws, rr, 'B', e(g('xd_invno_t')))
-        auto(ws, rr, 'C', e(g('xd_cus_t')))
-        auto(ws, rr, 'D', e(f'IF({g("xd_sp")}>0,INDEX(ry_name,{g("xd_sp")}),"")'))
-        auto(ws, rr, 'E', e(f'IF({g("xd_gbiz")}>0,INDEX(sy_name,{g("xd_gbiz")}),"")'))
-        auto(ws, rr, 'F', e(g('xd_prod_t')))
-        auto(ws, rr, 'G', e(g('xd_q')), QTYF)
-        auto(ws, rr, 'H', e(g('xd_price')), QTYF)
-        mcell(ws, rr, 'I', e(g('xd_arpos')))
-        mcell(ws, rr, 'J', e(f'{g("xd_arpos")}-{g("xd_openq")}'))
-        mcell(ws, rr, 'K', e(g('xd_openq')))
-        auto(ws, rr, 'L', e(g('xd_age')), '0')
-        auto(ws, rr, 'M', e(g('xd_days')), '0')
-        mcell(ws, rr, 'N', e(f'IF({g("xd_odq")}>0,{g("xd_odq")},"")'))
-        auto(ws, rr, 'O', e(SETTLE_TXT.format(blk=g('xd_blk'), js=g('xd_js'))))
-    lined(ws, f'A{r0}:O{r0 + L_WH - 1}', f'$A{r0}<>""')
-    widths(ws, {'A': 12, 'B': 14, 'C': 40, 'D': 10, 'E': 12, 'F': 22, 'G': 8, 'H': 9, 'I': 12, 'J': 12, 'K': 12, 'L': 6, 'M': 6,
-                'N': 12, 'O': 10})
-    ws.freeze_panes = 'A7'
-    PRINT[WHK] = f"'{WHK}'!$A$1:$O${r0 + L_WH - 1}"
-
-
-# ===================================================================================== 应付汇总
-YF_SECS = [('应付货款（厂家）', 4, '本期购进', '本期付款'), ('应付商业费用', 2, '本期费用', '本期支付'),
-           ('应付高开返点（业务员）', 3, '本期应发（高开净额）', '本期支付'), ('应付工资（后勤）', 3, '本期工资（实发）', '本期发放'),
-           ('应返晒单红包（客户）', 1, '本期应返', '本期已发')]
-
-
-def yf_vals(s, i, j):
-    """期初, 增加, 减少 (paid), 调整, 期末 of party row i (index j) in section s"""
-    g = lambda n: f'INDEX({n},{i})'
-    pr = lambda col_: per(col_, '区间前', '区间止')
-    if s == 1:
-        return (f'-{g("wd_tq0")}', g('wd_qpur'), g('wd_qcash'), f'-{g("wd_qadj")}', f'-{g("wd_tq")}')
-    if s == 2:
-        return (g('wd_fq0'), f'SUMIFS(sd_fee,sd_b,{j},{pr("sd_mend")})', f'-SUMIFS(zd_ff,zd_prow,{i},{pr("zd_d")})',
-                f'SUMIFS(tz_f,tz_prow,{i},{pr("tz_d")})', g('wd_fq'))
-    if s == 3:
-        return (g('wd_w1q0'), f'SUMIFS(xd_net,xd_sp,{j},xd_blk,2,{pr("xd_d")})',
-                f'-SUMIFS(zd_w1f,zd_prow,{i},{pr("zd_d")})', f'SUMIFS(tz_w1,tz_prow,{i},{pr("tz_d")})', g('wd_w1q'))
-    if s == 4:
-        return (g('wd_w2q0'), f'SUMIFS(gz_pay,gz_prow,{i},{pr("gz_mend")})', f'-SUMIFS(zd_w2f,zd_prow,{i},{pr("zd_d")})', '0',
-                g('wd_w2q'))
-    return (g('wd_hq0'), f'SUMIFS(hb_amt,hb_prow,{i},{pr("hb_mend")})', f'-SUMIFS(zd_hf,zd_prow,{i},{pr("zd_d")})', '0', g('wd_hq'))
-
-
-def build_yfh(ws, cd):
-    ws.sheet_properties.tabColor = TAB_GREEN
-    title(ws, '="应付账款汇总表（"&区间&"）"', 'F')
-    note(ws, '我们欠人家的（正数）：厂家的货款（负数＝预付）、商业的过票费用、业务员的高开返点（含客户还没回款暂扣的）、后勤工资、连锁的晒单红包。'
-             '期末＝期初＋本期增加－本期减少＋调整。', 'F', height=32)
-    def frow(i, rr, c):
-        a = c
-        t = f'INDEX(wd_t,{i})'
-        j = f'INDEX(wd_j,{i})'
-        f = {}
-        guard = LD._Guard({('zd_prow', str(i)): f'INDEX(wd_az,{i})'})      # 资金录入 sums only for parties that have rows there
-        for s, (_lab, tt, _x, _y) in enumerate(YF_SECS, 1):
-            vals = [BK.rewrite_formula(v, guard) for v in yf_vals(s, i, j)]
-            f[f'f{s}'] = (f'=IF(AND(INDEX(wd_first,{i})=1,{t}={tt}),IF(ABS({vals[0]})+ABS({vals[1]})+ABS({vals[2]})+ABS({vals[3]})'
-                          f'+ABS({vals[4]})>=0.005,1,0),0)')
-        for s in range(1, len(YF_SECS) + 1):
-            f[f'c{s}'] = cum(a, f'c{s}', i, rr, f'f{s}')
+def _profit_table(ws, hz, prefix, n, key_fn, name_fn, key_col, hm_key, extra=None, gate=None):
+    """hidden table: per row the sums, 毛利, active flag and rank (毛利 from high to low)"""
+    def row(i, rr, c):
+        key = key_fn(i, c)
+        g = gate(i, c) if gate else 'TRUE'
+        f = {'key': f'={key}', 'name': f'={name_fn(i, c)}'}
+        if extra:
+            f.update(extra(i, c))
+        for k, v in _sums(c, key_col, c('key'), hm_key).items():
+            f[k] = f'=IF(OR(NOT({g}),{c("key")}<=0),0,ROUND({v},2))'
+        f['gm'] = f'={c("amt")}-{c("cost")}-{c("rb")}-{c("fee")}-{c("hb")}-{c("cup")}'
+        f['act'] = f'=IF(ABS({c("amt")})+ABS({c("cost")})+ABS({c("rb")})+ABS({c("fee")})+ABS({c("hb")})+ABS({c("cup")})>0.005,1,0)'
+        f['i'] = i
         return f
-    keys = [f'f{s}' for s in range(1, 6)] + [f'c{s}' for s in range(1, 6)]
-    cd_table(cd, 'yfl', keys, N_PARTY, frow)
-    rr = 4
-    lumps = {3: 'w1', 4: 'w2', 5: 'h'}
-    for s, (lab, tt, inc_l, dec_l) in enumerate(YF_SECS, 1):
-        section(ws, rr, f'{"①②③④⑤"[s - 1]} {lab}')
-        heads_at(ws, rr + 1, [('A', '对象'), ('B', '期初'), ('C', inc_l), ('D', dec_l), ('E', '调整'), ('F', '期末')], height=32)
-        r_t = rr + 2
-        total(ws, r_t, 'A', '合计')
-        r0 = r_t + 1
-        if s in lumps:
-            # first line: 期初余额 and 资金录入 rows without an 对象 (红包 can be paid without one; 高开、工资 without one are 待查)
-            dn = lumps[s]
-            q = r0
-            plain(ws, q, 'A', '（没有对象的）')
-            q0 = f'SUMIFS(qy_{dn},qy_prow,0)+SUMIFS(zd_{dn}f,zd_prow,0,zd_d,"<="&区间前)'
-            paid = f'-SUMIFS(zd_{dn}f,zd_prow,0,{per("zd_d", "区间前", "区间止")})'
-            mcell(ws, q, 'B', '=' + q0)
-            mcell(ws, q, 'D', '=' + paid)
-            mcell(ws, q, 'F', f'=B{q}-D{q}')
-            r0 += 1
-        for k in range(1, L_YF + 1):
-            q = r0 + k - 1
-            helper(ws, q, 'H', f'=IFERROR(MATCH({k},yfl_c{s},0),0)', '0')
-            ix = f'$H{q}'
-            vals = yf_vals(s, ix, f'INDEX(wd_j,{ix})')
-            e = lambda body: f'=IF({ix}=0,"",{body})'
-            auto(ws, q, 'A', e(f'INDEX(wd_name,{ix})'))
-            for c_, v in zip('BCDEF', vals):
-                mcell(ws, q, c_, e(v))
-        r1 = r0 + L_YF - 1
-        for c_ in 'BCDEF':
-            total(ws, r_t, c_, f'=SUM({c_}{r_t + 1}:{c_}{r1})', MONEYF)
-        lined(ws, f'A{r0}:F{r1}', f'$A{r0}<>""')
-        rr = r1 + 2
-    ws.column_dimensions['H'].hidden = True
-    widths(ws, {'A': 44, 'B': 14, 'C': 16, 'D': 14, 'E': 12, 'F': 14})
-    PRINT[YFH] = f"'{YFH}'!$A$1:$F${rr}"
+    keys = ['key', 'name'] + (list(extra(1, lambda k: 'A1').keys()) if extra else []) + VAL + ['gm', 'act', 'i', 'rank']
 
-
-# ===================================================================================== 应付明细
-def build_yfm(ws, cd):
-    ws.sheet_properties.tabColor = TAB_GREEN
-    title(ws, '="应付明细（"&yfm_name&"，"&区间&"）"', 'H')
-    note(ws, 'B3 填对象（厂家、商业、业务员、后勤、客户）。厂家：购进和付款；商业：每月的过票费用和付款；业务员：每月的高开净额、发的钱；'
-             '后勤：工资和发放；客户：晒单红包和发的。余额正＝我们欠他。', 'H', height=32)
-    selector(ws, 'B3', 'A3', '对象')
-    b3 = f"'{YFM}'!$B$3"
-    hidden_names(ws, [('yfm_pid', f'=IF({obj_pid(tr(b3))}>0,{obj_pid(tr(b3))},IFERROR(INDEX(wd_pid,MATCH(1,yfl_c1,0)),0))', '0'),
-                      ('yfm_row', f'={prow("yfm_pid")}', '0'), ('yfm_t', f'=INT(yfm_pid/{PIDM})', '0'),
-                      ('yfm_j', f'=MOD(yfm_pid,{PIDM})', '0'),
-                      ('yfm_name', '=IF(yfm_row=0,"",INDEX(wd_name,yfm_row))', None)], 'X', 'Y')
-    for c_ in 'XY':
-        ws.column_dimensions[c_].hidden = True
-    # person × month accruals (高开净额) on 查询底稿
-    def pmrow(i, rr, c):
-        a = c
-        p = (i - 1) // NM + 1
-        k = (i - 1) % NM
-        f = {'p': p, 'k': k, 'mend': f'=EOMONTH(报_开账日,{k})'}
-        f['amt'] = (f'=IF(OR(INDEX(ry_first,{p})=0,{k}>报_xdk),0,ROUND(SUMIFS(xd_net,xd_sp,{p},xd_blk,2,xd_k,{k}),2))')
-        f['sk'] = f'=IF(ABS({a("amt")})>=0.005,{a("mend")}*{SKM}+{OFFS["pm"]}+{i},0)'
+    def row2(i, rr, c):
+        f = row(i, rr, c)
+        A_, V_, K_ = (f'${M[(prefix, "act")]}$2:${M[(prefix, "act")]}${n + 1}', f'${M[(prefix, "gm")]}$2:${M[(prefix, "gm")]}${n + 1}',
+                      f'${M[(prefix, "i")]}$2:${M[(prefix, "i")]}${n + 1}')
+        f['rank'] = (f'=IF({c("act")}<>1,0,COUNTIFS({A_},1,{V_},">"&{c("gm")})+COUNTIFS({A_},1,{V_},{c("gm")},{K_},"<"&{c("i")})+1)')
         return f
-    cd_table(cd, 'pm', ['p', 'k', 'mend', 'amt', 'sk'], N_RY * NM, pmrow)
-    def sfrow(i, rr, c):
-        return {'sk': f'=IF(ABS(INDEX(sd_fee,{i}))>=0.005,INDEX(sd_mend,{i})*{SKM}+{OFFS["sd"]}+{i},0)'}
-    cd_table(cd, 'sf', ['sk'], N_SY * NM, sfrow)
-    def gzrow(i, rr, c):
-        return {'sk': f'=IF(INDEX(gz_ok,{i})=1,INDEX(gz_mend,{i})*{SKM}+{OFFS["gz"]}+{i},0)'}
-    cd_table(cd, 'gk', ['sk'], N_GZ, gzrow)
-    def hbrow(i, rr, c):
-        return {'sk': f'=IF(INDEX(hb_ok,{i})=1,INDEX(hb_mend,{i})*{SKM}+{OFFS["hb"]}+{i},0)'}
-    cd_table(cd, 'hk', ['sk'], N_HB, hbrow)
-    heads_at(ws, 5, [('A', '日期'), ('B', '类型'), ('C', '摘要／商品'), ('D', '数量'), ('E', '单价'), ('F', '应付增加'), ('G', '付款（减少）'),
-                     ('H', '余额')])
-    plain(ws, 6, 'A', '期初')
-    open_ = ('IF(yfm_t=4,-INDEX(wd_tq0,yfm_row),IF(yfm_t=2,INDEX(wd_fq0,yfm_row),IF(yfm_t=3,INDEX(wd_w1q0,yfm_row)+INDEX(wd_w2q0,yfm_row),'
-             'IF(yfm_t=1,INDEX(wd_hq0,yfm_row),0))))')
-    mcell(ws, 6, 'H', f'=IF(yfm_row=0,0,{open_})', bold=True)
-    lo, hi = '区间前', '区间止'
-    zr = per('zd_d', lo, hi)
-    srcs = [
-        ('S', f'IF(yfm_t=4,_xlfn.MINIFS(gd_sk,gd_sup,yfm_j,gd_sk,">"&{{p}},{per("gd_d", lo, hi)}),0)'),
-        ('T', f'IF(yfm_t=2,_xlfn.MINIFS(sf_sk,sd_b,yfm_j,sf_sk,">"&{{p}},sd_mend,">"&{lo},sd_mend,"<="&{hi}),0)'),
-        ('U', f'IF(yfm_t=3,_xlfn.MINIFS(pm_sk,pm_p,yfm_j,pm_sk,">"&{{p}},pm_mend,">"&{lo},pm_mend,"<="&{hi}),0)'),
-        ('V', f'IF(yfm_t=3,_xlfn.MINIFS(gk_sk,gz_ry,yfm_j,gk_sk,">"&{{p}},gz_mend,">"&{lo},gz_mend,"<="&{hi}),0)'),
-        ('W', f'IF(yfm_t=1,_xlfn.MINIFS(hk_sk,hb_cus,yfm_j,hk_sk,">"&{{p}},hb_mend,">"&{lo},hb_mend,"<="&{hi}),0)'),
-        ('Z', f'IF(yfm_t=4,_xlfn.MINIFS(zd_sk,zd_prow,yfm_row,zd_tf,"<>0",zd_sk,">"&{{p}},{zr}),IF(yfm_t=2,'
-              f'_xlfn.MINIFS(zd_sk,zd_prow,yfm_row,zd_ff,"<>0",zd_sk,">"&{{p}},{zr}),IF(yfm_t=1,'
-              f'_xlfn.MINIFS(zd_sk,zd_prow,yfm_row,zd_hf,"<>0",zd_sk,">"&{{p}},{zr}),0)))'),
-        ('AA', f'IF(yfm_t=3,_xlfn.MINIFS(zd_sk,zd_prow,yfm_row,zd_w1f,"<>0",zd_sk,">"&{{p}},{zr}),0)'),
-        ('AB', f'IF(yfm_t=3,_xlfn.MINIFS(zd_sk,zd_prow,yfm_row,zd_w2f,"<>0",zd_sk,">"&{{p}},{zr}),0)'),
-        ('AC', f'_xlfn.MINIFS(tz_sk,tz_prow,yfm_row,tz_at,IF(yfm_t=4,{TT["厂家返利"]},IF(yfm_t=2,{TT["商业费用调整"]},-1)),tz_sk,">"&{{p}},'
-               f'{per("tz_d", lo, hi)})'),
-        ('AD', f'IF(yfm_t=3,_xlfn.MINIFS(tz_sk,tz_prow,yfm_row,tz_w1,"<>0",tz_sk,">"&{{p}},{per("tz_d", lo, hi)}),0)'),
-    ]
-    r0 = 7
-    key_chain(ws, r0, L_ST, srcs, 'R')
-    for t in range(1, L_ST + 1):
-        rr = r0 + t - 1
-        k = f'$R{rr}'
-        o = f'MOD({k},{SKM})'
-        src = (f'IF({o}>={OFFS["zd"]},"z",IF({o}>={OFFS["tz"]},"t",IF({o}>={OFFS["hb"]},"h",IF({o}>={OFFS["gz"]},"w",'
-               f'IF({o}>={OFFS["pm"]},"p",IF({o}>={OFFS["sd"]},"s","g"))))))')
-        helper(ws, rr, 'Q', f'=IF({k}=0,"",{src})')
-        sv = f'$Q{rr}'
-        ix = {'z': f'{o}-{OFFS["zd"]}', 't': f'{o}-{OFFS["tz"]}', 'h': f'{o}-{OFFS["hb"]}', 'w': f'{o}-{OFFS["gz"]}',
-              'p': f'{o}-{OFFS["pm"]}', 's': f'{o}-{OFFS["sd"]}', 'g': f'{o}-{OFFS["gd"]}'}
-        e = lambda body: f'=IF({k}=0,"",{body})'
-        pick = lambda d: 'IF({sv}="z",{z},IF({sv}="t",{t},IF({sv}="h",{h},IF({sv}="w",{w},IF({sv}="p",{p},IF({sv}="s",{s},{g}))))))'.format(
-            sv=sv, **d)
-        auto(ws, rr, 'A', e(f'INT({k}/{SKM})'), DATE)
-        auto(ws, rr, 'B', e(pick(dict(z=f'INDEX(zd_cat_t,{ix["z"]})', t=f'INDEX(tz_atype_t,{ix["t"]})', h='"直营红包"', w='"后勤工资"',
-                                      p='"高开净额"', s='"过票费用"', g='"购进"'))))
-        auto(ws, rr, 'C', e(pick(dict(z=f'INDEX(zd_memo,{ix["z"]})', t=f'INDEX(tz_memo,{ix["t"]})', h=f'INDEX(hb_prod_t,{ix["h"]})',
-                                      w=f'TEXT(INDEX(gz_m,{ix["w"]}),"yyyy-mm")', p=f'TEXT(INDEX(pm_mend,{ix["p"]}),"yyyy-mm")',
-                                      s=f'TEXT(INDEX(sd_mend,{ix["s"]}),"yyyy-mm")', g=f'INDEX(gd_prod_t,{ix["g"]})'))))
-        auto(ws, rr, 'D', e(f'IF({sv}="g",INDEX(gd_q,{ix["g"]}),"")'), QTYF)
-        auto(ws, rr, 'E', e(f'IF({sv}="g",INDEX(gd_price,{ix["g"]}),"")'), QTYF)
-        inc = pick(dict(z='0', t=f'IF(yfm_t=4,-INDEX(tz_t,{ix["t"]}),IF(yfm_t=2,INDEX(tz_f,{ix["t"]}),INDEX(tz_w1,{ix["t"]})))',
-                        h=f'INDEX(hb_amt,{ix["h"]})', w=f'INDEX(gz_pay,{ix["w"]})', p=f'INDEX(pm_amt,{ix["p"]})',
-                        s=f'INDEX(sd_fee,{ix["s"]})', g=f'INDEX(gd_net,{ix["g"]})'))
-        dec = (f'IF({sv}="z",IF(yfm_t=4,INDEX(zd_tf,{ix["z"]}),-INDEX(zd_ff,{ix["z"]})-INDEX(zd_w1f,{ix["z"]})-INDEX(zd_w2f,{ix["z"]})'
-               f'-INDEX(zd_hf,{ix["z"]})),0)')
-        mcell(ws, rr, 'F', e(inc))
-        mcell(ws, rr, 'G', e(dec))
-        prevh = 'H6' if t == 1 else f'H{rr - 1}'
-        mcell(ws, rr, 'H', e(f'N({prevh})+N(F{rr})-N(G{rr})'))
-    ws.column_dimensions['Q'].hidden = True
-    r_e = r0 + L_ST
-    total(ws, r_e, 'A', '期末（应该等于最后一行的余额）')
-    end_ = ('IF(yfm_t=4,-INDEX(wd_tq,yfm_row),IF(yfm_t=2,INDEX(wd_fq,yfm_row),IF(yfm_t=3,INDEX(wd_w1q,yfm_row)+INDEX(wd_w2q,yfm_row),'
-            'IF(yfm_t=1,INDEX(wd_hq,yfm_row),0))))')
-    total(ws, r_e, 'H', f'=IF(yfm_row=0,0,{end_})', MONEYF)
-    lined(ws, f'A{r0}:H{r_e - 1}', f'$A{r0}<>""')
-    widths(ws, {'A': 12, 'B': 14, 'C': 30, 'D': 9, 'E': 9, 'F': 14, 'G': 14, 'H': 14})
-    ws.freeze_panes = 'A6'
-    PRINT[YFM] = f"'{YFM}'!$A$1:$H${r_e}"
+    C = {k: CL(HZ_NEXT[0] + j) for j, k in enumerate(keys)}
+    for k in keys:
+        M[(prefix, k)] = C[k]
+    return hz_table(hz, prefix, keys, n, row2, text_keys=('name', 'sp'))
 
 
-# ===================================================================================== 客户销售
-def build_kxs(ws, cd):
-    ws.sheet_properties.tabColor = TAB_ORANGE
-    title(ws, '=选年&"年 客户销售月报"', 'O')
-    note(ws, '每个客户每个月的销售额（含厂家直发；开账以后录入的）。黄格子可以只看一个业务员（他卖的）。', 'O', height=28)
-    selector(ws, 'B3', 'A3', '业务员')
-    S = lambda c_: f"'{KXS}'!${c_}$3"
-    hidden_names(ws, [('kx_sp', f'={person_idx(tr(S("B")))}', '0')], 'Q', 'R')
-    for c_ in 'QR':
-        ws.column_dimensions[c_].hidden = True
-    def frow(i, rr, c):
-        a = c
-        y = f'SUMIFS(xd_amt,xd_kxk,">{i * 100}",xd_kxk,"<{(i + 1) * 100}")'
-        return {'y': f'=IF(INDEX(kh_first,{i})=0,0,{y})', 'f': f'=IF(ABS({a("y")})>=0.005,1,0)', 'c': cum(a, 'c', i, rr, 'f')}
-    cd_table(cd, 'kx', ['y', 'f', 'c'], N_KH, frow)
-    heads_at(ws, 5, [('A', '客户'), ('B', '业务员')] + [(CL(2 + m), f'{m}月') for m in range(1, 13)] + [('O', '全年')])
-    total(ws, 6, 'A', '合计')
-    total(ws, 6, 'B', None)
-    for m in range(1, 13):
-        mi_ = f'(选年*12+{m})'
-        total(ws, 6, CL(2 + m), f'=SUMIFS(xd_amt,xd_blk,2,xd_mi,{mi_},xd_cus,">0",{crit("xd_sp", "kx_sp")})', MONEYF)
-    total(ws, 6, 'O', '=SUM(C6:N6)', MONEYF)
-    r0 = 7
-    for k in range(1, L_KX + 1):
-        rr = r0 + k - 1
-        helper(ws, rr, 'P', f'=IFERROR(MATCH({k},kx_c,0),0)', '0')
-        ix = f'$P{rr}'
-        e = lambda body: f'=IF({ix}=0,"",{body})'
-        auto(ws, rr, 'A', e(f'INDEX(kh_name,{ix})'))
-        auto(ws, rr, 'B', e(f'INDEX(kh_sp_t,{ix})'))
-        for m in range(1, 13):
-            mcell(ws, rr, CL(2 + m), e(f'SUMIF(xd_kxk,{ix}*100+{m},xd_amt)'))   # xd_kxk = 客户×100＋月 of the rows that pass the 黄格
-        mcell(ws, rr, 'O', e(f'SUM(C{rr}:N{rr})'))
-    ws.column_dimensions['P'].hidden = True
-    lined(ws, f'A{r0}:O{r0 + L_KX - 1}', f'$A{r0}<>""')
-    widths(ws, {'A': 44, 'B': 10, 'O': 14})
-    for m in range(1, 13):
-        ws.column_dimensions[CL(2 + m)].width = 12
-    ws.freeze_panes = 'B7'
-    PRINT[KXS] = f"'{KXS}'!$A$1:$O${r0 + L_KX - 1}"
+def _show_block(ws, r0, prefix, n, label_col_txt, first_cols, cols, other=None, title_txt=None):
+    """the sorted list: row r0 = header, r0+1 = 合计, (r0+2 = 其他), then the rows by rank"""
+    heads_at(ws, r0, [('A', '排名')] + first_cols + [(L_, t) for L_, (_k, t) in zip(cols, PCOLS)], height=32)
+    rt = r0 + 1
+    total(ws, rt, 'A', '合计')
+    for L_, _t in first_cols:
+        total(ws, rt, L_, None)
+    ro = rt + 1 if other else rt
+    if other:
+        plain(ws, ro, 'A', '')
+        plain(ws, ro, first_cols[0][0], other['label'])
+        for L_, _t in first_cols[1:]:
+            plain(ws, ro, L_, None)
+    rs = ro + 1
+    last = rs + n - 1
+    for (k, _t), L_ in zip(PCOLS, cols):
+        if k == 'rate':
+            continue
+        f = f'=SUM({L_}{rs}:{L_}{last})' + (f'+{L_}{ro}' if other else '')
+        total(ws, rt, L_, f, MONEYF)
+    total(ws, rt, cols[-1], f'={div(f"{cols[7]}{rt}", f"{cols[2]}{rt}")}', PCTF)
+    if other:
+        for (k, _t), L_ in zip(PCOLS, cols):
+            if k == 'gm':
+                v = f'={cols[2]}{ro}-{cols[0]}{ro}-{cols[3]}{ro}-{cols[4]}{ro}-{cols[5]}{ro}-{cols[6]}{ro}'
+            elif k == 'rate':
+                v = f'={div(f"{cols[7]}{ro}", f"{cols[2]}{ro}")}'
+            else:
+                v = '=' + other.get(k, '0')
+            mcell(ws, ro, L_, v, PCTF if k == 'rate' else MONEYF)
+    for t in range(1, n + 1):
+        rr = rs + t - 1
+        j = f'$Z{rr}'
+        helper(ws, rr, 'Z', f'=IFERROR(MATCH({t},{prefix}_rank,0),0)', '0')
+        auto(ws, rr, 'A', f'=IF({j}=0,"",{t})')
+        for (L_, _t), key in zip(first_cols, label_col_txt):
+            auto(ws, rr, L_, f'=IF({j}=0,"",INDEX({prefix}_{key},{j})&"")')
+        for (k, _t), L_ in zip(PCOLS, cols):
+            if k == 'rate':
+                mcell(ws, rr, L_, f'=IF({j}=0,"",{div(f"INDEX({prefix}_gm,{j})", f"INDEX({prefix}_amt,{j})")})', PCTF)
+            else:
+                mcell(ws, rr, L_, f'=IF({j}=0,"",INDEX({prefix}_{k},{j}))')
+    ws.column_dimensions['Z'].hidden = True
+    lined(ws, f'A{rs}:{cols[-1]}{last}', f'$A{rs}<>""')
+    return rt, ro, rs, last
 
 
-# ===================================================================================== 供应商进货
-def build_gjx(ws, cd):
-    ws.sheet_properties.tabColor = TAB_ORANGE
-    title(ws, '=选年&"年 供应商进货月报"', 'O')
-    note(ws, '① 每个厂家每个月的来货金额（采购录入的发票金额＝金额－折算，按发货日期；开账以前的也算；厂家直发的按进价）。'
-             '② B 栏选一个厂家（空＝第一个），看每个商品每个月的来货。', 'O', height=28)
-    def gval(sup, m):
-        return f'SUMIF(gd_gjk,{sup}*100+{m},gd_net)+SUMIF(xd_gjx,{sup}*100+{m},xd_cost)'
-    yr = lambda rng_, i: f'{rng_},">"&{i}*100,{rng_},"<"&({i}+1)*100'
-    def frow(i, rr, c):
-        a = c
-        y = f'SUMIFS(gd_net,{yr("gd_gjk", i)})+SUMIFS(xd_cost,{yr("xd_gjx", i)})'
-        return {'y': f'=IF(INDEX(wl_first,{i})=0,0,{y})', 'f': f'=IF(ABS({a("y")})>=0.005,1,0)', 'c': cum(a, 'c', i, rr, 'f')}
-    cd_table(cd, 'gjl', ['y', 'f', 'c'], N_WL, frow)
-    section(ws, 4, '① 每个厂家')
-    heads_at(ws, 5, [('A', '厂家'), ('B', '数量（全年）')] + [(CL(2 + m), f'{m}月') for m in range(1, 13)] + [('O', '全年金额')])
-    total(ws, 6, 'A', '合计')
-    r0 = 7
-    for k in range(1, L_GJ + 1):
-        rr = r0 + k - 1
-        helper(ws, rr, 'Q', f'=IFERROR(MATCH({k},gjl_c,0),0)', '0')
-        ix = f'$Q{rr}'
-        e = lambda body: f'=IF({ix}=0,"",{body})'
-        auto(ws, rr, 'A', e(f'INDEX(wl_name,{ix})'))
-        auto(ws, rr, 'B', e(f'SUMIFS(gd_q,{yr("gd_gjk", ix)})+SUMIFS(xd_q,{yr("xd_gjx", ix)})'), QTYF)
-        for m in range(1, 13):
-            mcell(ws, rr, CL(2 + m), e(gval(ix, m)))
-        mcell(ws, rr, 'O', e(f'SUM(C{rr}:N{rr})'))
-    r1 = r0 + L_GJ - 1
-    for c_ in [CL(2 + m) for m in range(1, 13)] + ['O']:
-        total(ws, 6, c_, f'=SUM({c_}{r0}:{c_}{r1})', MONEYF)
-    total(ws, 6, 'B', f'=SUM(B{r0}:B{r1})', QTYF)
-    lined(ws, f'A{r0}:O{r1}', f'$A{r0}<>""')
-    s0 = r1 + 2
-    section(ws, s0, '② 一个厂家的商品')
-    selector(ws, f'B{s0 + 1}', f'A{s0 + 1}', '厂家')
-    bsel = f"'{GJX}'!$B${s0 + 1}"
-    hidden_names(ws, [('gj_sup', f'=IF({idx(tr(bsel), "wl_name")}>0,{idx(tr(bsel), "wl_name")},IFERROR(MATCH(1,gjl_c,0),0))', '0')], 'R', 'S')
-    for c_ in 'RS':
-        ws.column_dimensions[c_].hidden = True
-    def prow_(i, rr, c):
-        a = c
-        y = f'SUMIFS(gd_net,{yr("gd_gjp", i)})+SUMIFS(xd_cost,{yr("xd_gjq", i)})'
-        return {'y': f'=IF(gj_sup=0,0,{y})', 'f': f'=IF(ABS({a("y")})>=0.005,1,0)', 'c': cum(a, 'c', i, rr, 'f')}
-    cd_table(cd, 'gjp', ['y', 'f', 'c'], N_SP, prow_)
-    auto(ws, s0 + 1, 'C', '=IF(gj_sup=0,"",INDEX(wl_name,gj_sup))')
-    heads_at(ws, s0 + 2, [('A', '商品'), ('B', '数量（全年）')] + [(CL(2 + m), f'{m}月') for m in range(1, 13)] + [('O', '全年金额')])
-    p0 = s0 + 3
-    for k in range(1, N_SP + 1):
-        rr = p0 + k - 1
-        helper(ws, rr, 'Q', f'=IFERROR(MATCH({k},gjp_c,0),0)', '0')
-        ix = f'$Q{rr}'
-        e = lambda body: f'=IF({ix}=0,"",{body})'
-        auto(ws, rr, 'A', e(f'INDEX(sp_name,{ix})'))
-        auto(ws, rr, 'B', e(f'SUMIFS(gd_q,{yr("gd_gjp", ix)})+SUMIFS(xd_q,{yr("xd_gjq", ix)})'), QTYF)
-        for m in range(1, 13):
-            mcell(ws, rr, CL(2 + m), e(f'SUMIF(gd_gjp,{ix}*100+{m},gd_net)+SUMIF(xd_gjq,{ix}*100+{m},xd_cost)'))
-        mcell(ws, rr, 'O', e(f'SUM(C{rr}:N{rr})'))
-    ws.column_dimensions['Q'].hidden = True
-    lined(ws, f'A{p0}:O{p0 + N_SP - 1}', f'$A{p0}<>""')
-    widths(ws, {'A': 30, 'B': 12, 'O': 14})
-    for m in range(1, 13):
-        ws.column_dimensions[CL(2 + m)].width = 12
-    PRINT[GJX] = f"'{GJX}'!$A$1:$O${p0 + N_SP - 1}"
+def _other(rows_amt, label):
+    """the 其他 line: 客户折让 (销售 minus), fees no row carries, 返点 adjustments, 红包 not on a row"""
+    return {'label': label, 'amt': '-p_dis', 'fee': 'p_fee_o', 'rb': 'p_rb_o', 'hb': f'p_hb-{rows_amt}'}
 
 
-# ===================================================================================== 业务员工资
-def build_ywg(ws, cd):
-    ws.sheet_properties.tabColor = TAB_ORANGE
-    title(ws, '=选年&"年"&选月&"月份 业务员工资（高开返点）、后勤工资"', 'O')
-    note(ws, '① 高开返点＝销售金额－底价金额（业务员的单子，底价按【商品登记】／【价格调整】，销售录入的底价可以改）；高开扣点＝业务员承担的'
-             '（【商业登记】开票、不开票的扣点×高开，加上单据底价不够的运费）；应发＝高开－扣点；客户付款的单子没回款的本月先扣（应扣），以前月份暂扣的'
-             '这个月回了款就补（应补）；代收货款的开单当月就发；实发＝应发－应扣＋应补＋调整。业务结算的单子（业务员收款、按底价交公司）高开留在他手上'
-             '（业务结算自留），“底价结算应交”是他这个月要交的底价和承担的费用。② 暂扣、补发是哪些单子。③ 后勤工资表。', 'O', height=60)
-    heads_at(ws, 4, [('A', '业务员'), ('B', '结算方式'), ('C', '销售金额'), ('D', '底价金额'), ('E', '高开返点'), ('F', '高开扣点\n（含运费）'),
-                     ('G', '应发工资'), ('H', '应扣\n（客户没回款）'), ('I', '应补\n（以前月份回款）'), ('J', '调整'), ('K', '实发工资'),
-                     ('L', '业务结算自留'), ('M', '合计提成\n（应发＋自留）'), ('N', '底价结算应交'), ('O', '本月已发')], height=40)
-    r_t = 5
-    total(ws, r_t, 'A', '合计')
-    r0 = 6
-    for k in range(1, N_RY + 1):
-        rr = r0 + k - 1
-        helper(ws, rr, 'Q', f'=IFERROR(MATCH({k},rd_ck,0),0)', '0')
-        ix = f'$Q{rr}'
-        g = lambda n: f'INDEX({n},{ix})'
-        e = lambda body: f'=IF({ix}=0,"",{body})'
-        auto(ws, rr, 'A', e(g('rd_name')))
-        auto(ws, rr, 'B', e(f'IF(AND(ABS({g("rd_due")})+ABS({g("rd_hold")})+ABS({g("rd_back")})>=0.005,ABS({g("rd_self")})+ABS({g("rd_m3ar")})>=0.005),'
-                            f'"高开返点＋业务结算",IF(ABS({g("rd_self")})+ABS({g("rd_m3ar")})>=0.005,"业务结算","高开返点"))'))
-        for c_, n in zip('CDEFGHIJ', ('rd_sales', 'rd_dj', 'rd_gk', 'rd_bur', 'rd_due', 'rd_hold', 'rd_back', 'rd_adj')):
-            mcell(ws, rr, c_, e(g(n)))
-        mcell(ws, rr, 'K', e(g('rd_pay')))
-        mcell(ws, rr, 'L', e(g('rd_self')))
-        mcell(ws, rr, 'M', e(f'{g("rd_due")}+{g("rd_self")}'))
-        mcell(ws, rr, 'N', e(g('rd_m3ar')))
-        mcell(ws, rr, 'O', e(g('rd_paid')))
-    r1 = r0 + N_RY - 1
-    for c_ in 'CDEFGHIJKLMNO':
-        total(ws, r_t, c_, f'=SUM({c_}{r0}:{c_}{r1})', MONEYF)
-    total(ws, r_t, 'B', None)
-    lined(ws, f'A{r0}:O{r1}', f'$A{r0}<>""')
-    ws.column_dimensions['Q'].hidden = True
-    # ② 暂扣、补发
-    s2 = r1 + 2
-    section(ws, s2, '② 暂扣（客户这个月没回款）、补发（以前月份的这个月回了款）')
-    heads_at(ws, s2 + 1, [('A', '业务员'), ('B', '日期'), ('C', '客户'), ('D', '商品'), ('E', '金额'), ('F', '高开净额'), ('G', '应扣'),
-                          ('H', '应补')])
-    def wkrow(i, rr, c):
-        return {'k': f'=IF(AND(INDEX(xd_sp,{i})>0,ABS(INDEX(xd_hold,{i}))+ABS(INDEX(xd_back,{i}))>=0.005),INDEX(xd_sp,{i})*1E10+INDEX(xd_key,{i}),0)'}
-    cd_table(cd, 'wk', ['k'], NXD, wkrow)
-    hidden_names(ws, [('wk_n', '=COUNTIF(wk_k,">0")', '0')], 'S', 'T', row0=s2)
-    d0 = s2 + 2
-    small_keys(ws, d0, L_WK, 'wk_k', 'U', 'wk_n')
-    for t in range(1, L_WK + 1):
-        rr = d0 + t - 1
-        k = f'$U{rr}'
-        x = f'MOD(MOD({k},1E10),{SKM})'
-        e = lambda body: f'=IF({k}=0,"",{body})'
-        g = lambda n: f'INDEX({n},{x})'
-        auto(ws, rr, 'A', e(f'INDEX(ry_name,INT({k}/1E10))'))
-        auto(ws, rr, 'B', e(g('xd_d')), DATE)
-        auto(ws, rr, 'C', e(g('xd_cus_t')))
-        auto(ws, rr, 'D', e(g('xd_prod_t')))
-        mcell(ws, rr, 'E', e(g('xd_arpos')))
-        mcell(ws, rr, 'F', e(g('xd_net')))
-        mcell(ws, rr, 'G', e(f'IF(ABS({g("xd_hold")})<0.005,"",{g("xd_hold")})'))
-        mcell(ws, rr, 'H', e(f'IF(ABS({g("xd_back")})<0.005,"",{g("xd_back")})'))
-    d1 = d0 + L_WK - 1
-    lined(ws, f'A{d0}:H{d1}', f'$A{d0}<>""')
-    for c_ in 'ST':
-        ws.column_dimensions[c_].hidden = True
-    # ③ 后勤工资表
-    s3 = d1 + 2
-    section(ws, s3, '③ 后勤工资表（后勤工资费用，首页选的月份）')
-    gcols = [('A', '姓名'), ('B', '岗位'), ('C', '基本工资'), ('D', '工龄工资'), ('E', '效益业绩／奖金'), ('F', '出差补贴'), ('G', '应发合计'),
-             ('H', '养老'), ('I', '医疗'), ('J', '失业'), ('K', '大额医疗'), ('L', '其他扣款'), ('M', '实发工资')]
-    heads_at(ws, s3 + 1, gcols)
-    g0 = s3 + 2
-    key_chain(ws, g0, L_GZ, [('V', f'_xlfn.MINIFS(gz_row,gz_ok,1,gz_mi,选mi,gz_row,">"&{{p}})')], 'W')
-    for t in range(1, L_GZ + 1):
-        rr = g0 + t - 1
-        k = f'$W{rr}'
-        e = lambda body: f'=IF({k}=0,"",{body})'
-        g = lambda n: f'INDEX({n},{k})'
-        auto(ws, rr, 'A', e(g('gz_name_t')))
-        auto(ws, rr, 'B', e(g('gz_post')))
-        for c_, n in zip('CDEF', ('gz_base', 'gz_sen', 'gz_bonus', 'gz_travel')):
-            mcell(ws, rr, c_, e(g(n)))
-        mcell(ws, rr, 'G', e(g('gz_gross')))
-        for c_, n in zip('HIJKL', ('gz_ins1', 'gz_ins2', 'gz_ins3', 'gz_ins4', 'gz_oded')):
-            mcell(ws, rr, c_, e(g(n)))
-        mcell(ws, rr, 'M', e(g('gz_pay')))
-    g1 = g0 + L_GZ - 1
-    total(ws, g1 + 1, 'A', '合计')
-    for c_ in 'CDEFGHIJKLM':
-        total(ws, g1 + 1, c_, f'=SUM({c_}{g0}:{c_}{g1})', MONEYF)
-    lined(ws, f'A{g0}:M{g1}', f'$A{g0}<>""')
-    widths(ws, {'A': 26, 'B': 20, 'C': 13, 'D': 13, 'E': 13, 'F': 12, 'G': 12, 'H': 12, 'I': 13, 'J': 12, 'K': 12, 'L': 13, 'M': 13,
-                'N': 13, 'O': 12})
-    ws.freeze_panes = 'B5'
-    PRINT[YWG] = f"'{YWG}'!$A$1:$O${g1 + 1}"
+# ===================================================================================== 产品利润分析
+def build_cb(ws, hz):
+    ws.sheet_properties.tabColor = TAB_NAVY
+    title(ws, '="产品利润分析（"&期间&"）"', 'K')
+    note(ws, '首页选月份和利润期间（本月／本年／区间）。毛利＝销售金额－成本金额－高开返点（实发、自留）－公司配送费－红包－杯子，从高到低。'
+             '①按大类（【商品登记】大类，空着＝自己一类；赠品的成本算在“赠品计入”的大类的杯子栏）②按单品 ③按事业部（【人员登记】'
+             '业务员的事业部）。“其他”是客户折让、分不到的配送费和返点、红包，三块、客户利润分析表的合计一样。', 'K', height=46)
+    # ① 大类
+    def gkey(i, c):
+        return f'IF({i}<=报_n大类,{i},0)'
+    _profit_table(ws, hz, 'pg', N_SP, gkey, lambda i, c: f'INDEX(sp_gname,{i})&""', 'xm_gkp', 'hm_gkp')
+    # ② 单品
+    _profit_table(ws, hz, 'pp', N_SP, lambda i, c: f'IF(INDEX(sp_first,{i})=1,{i},0)', lambda i, c: f'INDEX(sp_name,{i})&""',
+                  'xm_pkp', 'hm_pkp')
+    # ③ 事业部 (【人员登记】C 列; the last row: 业务员没登记或没填事业部)
+    ND = N_RY + 1
+    _profit_table(ws, hz, 'pd', ND, lambda i, c: f'IF(INDEX(ry_dfirst,{i})=1,{i},0)' if i <= N_RY else f'{ND}',
+                  lambda i, c: f'INDEX(ry_dept,{i})&""' if i <= N_RY else f'"{DEPT_NONE}"', 'xm_dkp', None)
+    cols = ['C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K']
+    section(ws, 4, '① 按大类')
+    rt1, ro1, rs1, last1 = _show_block(ws, 5, 'pg', N_SP, ['name'], [('B', '大类')], cols, _other('SUM(pg_hb)', '其他（客户折让、分不到单品的费用和红包）'))
+    r2 = last1 + 2
+    section(ws, r2, '② 按单品')
+    rt2, ro2, rs2, last2 = _show_block(ws, r2 + 1, 'pp', N_SP, ['name'], [('B', '单品')], cols, _other('SUM(pp_hb)', '其他（客户折让、分不到单品的费用和红包）'))
+    r3 = last2 + 2
+    section(ws, r3, '③ 按事业部')
+    rt3, ro3, rs3, last3 = _show_block(ws, r3 + 1, 'pd', ND, ['name'], [('B', '事业部')], cols, _other('SUM(pd_hb)', '其他（客户折让、分不到的费用、红包）'))
+    rc = last3 + 2
+    for j, (lab, rt_) in enumerate((('①', rt1), ('②', rt2), ('③', rt3))):
+        plain(ws, rc + j, 'B', f'{lab}跟利润分析表核对（销售收入－营业成本，区间不核对）')
+        mcell(ws, rc + j, 'J', f'=IF(报_期=3,"",ROUND(J{rt_}-p_md,2))', bold=True)
+    nm('产品利润核对', f"'{CB}'!$J${rc}")
+    for col_, txt, r_ in ((4, '跳到②', r2), (5, '跳到③', r3)):
+        ws.cell(4, col_, txt).hyperlink = f"#'{CB}'!A{r_}"
+        ws.cell(4, col_).font = F_LINK
+    widths(ws, {'A': 7, 'B': 30, 'C': 14, 'D': 14, 'E': 14, 'F': 13, 'G': 13, 'H': 11, 'I': 11, 'J': 14, 'K': 10})
+    ws.freeze_panes = 'C4'
+    ROWS['cb'] = dict(rt1=rt1, ro1=ro1, rs1=rs1, rt2=rt2, ro2=ro2, rs2=rs2, rt3=rt3, ro3=ro3, rs3=rs3, rc=rc)
+    page(ws, True, rows='4:5', area=f"'{CB}'!$A$1:$K${rc + 2}")
+
+
+# ===================================================================================== 客户利润分析表
+def build_kl(ws, hz):
+    ws.sheet_properties.tabColor = TAB_NAVY
+    title(ws, '="客户利润分析表（"&期间&"）"', 'L')
+    note(ws, '首页选月份和利润期间（本月／本年／区间）。每个客户（没在【客户登记】的按销售录入的名字）一行，毛利从高到低；'
+             '毛利的算法和产品利润分析一样，合计也一样。业务员：客户登记的业务员（没登记的按这个客户第一笔销售的）。', 'L', height=40)
+
+    def key(i, c):
+        return f'IF({i}>n_qnp,0,INDEX(xm_kqp,MATCH({i},xm_qnp,0)))'
+
+    def name(i, c):
+        k = c('key')
+        return (f'IF({k}=0,"",IF({k}<={N_KH},INDEX(kh_name,{k})&"",IFERROR(INDEX(xm_cuk,MATCH({k}-{N_KH},xm_cuc,0))&"","")))')
+
+    def extra(i, c):
+        k = c('key')
+        row_sp = f'INDEX(xm_sp,MATCH({i},xm_qnp,0))&""'
+        return {'sp': (f'=IF({k}=0,"",IF({k}>{N_KH},{row_sp},IF(INDEX(kh_sp,{k})&""<>"",INDEX(kh_sp,{k})&"",{row_sp})))')}
+    _profit_table(ws, hz, 'kp', LK, key, name, 'xm_ckp', 'hm_ckp', extra=extra)
+    cols = ['D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L']
+    rt, ro, rs, last = _show_block(ws, 4, 'kp', LK, ['name', 'sp'], [('B', '客户'), ('C', '业务员')], cols, _other('SUM(kp_hb)', '其他（客户折让、分不到客户的费用和红包）'))
+    rc = last + 2
+    plain(ws, rc, 'B', '跟利润分析表核对（区间不核对）')
+    mcell(ws, rc, 'K', f'=IF(报_期=3,"",ROUND(K{rt}-p_md,2))', bold=True)
+    ws.cell(rc, 3, f'=IF(n_qnp>{LK},"还有"&(n_qnp-{LK})&"个客户没列出来（合计不全）","")').font = F_WARN
+    widths(ws, {'A': 7, 'B': 30, 'C': 12, 'D': 14, 'E': 14, 'F': 14, 'G': 13, 'H': 13, 'I': 11, 'J': 11, 'K': 14, 'L': 10})
+    ws.freeze_panes = 'D6'
+    ROWS['kl'] = dict(rt=rt, ro=ro, rs=rs, rc=rc)
+    page(ws, True, rows='4:5', area=f"'{KLR}'!$A$1:$L${rc}")
+
+
+# ===================================================================================== 业务员高开
+YW_COLS = [('amt', '销售金额'), ('dj', '底价金额'), ('gk', '高开返点\n（底价以上）'), ('p35', '3.5点\n（不开票）'),
+           ('p165', '16.5点\n（开票）'), ('exs', '快递费\n（业务员承担）'), ('fan', '实发高开')]
+
+
+def build_yw(ws, hz, r):
+    ws.sheet_properties.tabColor = TAB_NAVY
+    title(ws, '="业务员高开（"&期间&"）"', 'J')
+    note(ws, '首页选月份和利润期间。人员登记类型是业务员的才列。实发高开＝高开返点 扣（或加，【基础资料】①）3.5点、16.5点和业务员承担的快递费；'
+             '3.5点、16.5点、快递费只算【基础资料】①设置的出库商业（现在是沧县医药药材）。底价结算的人（高开返点填“不发”）不显示高开返点。',
+             'J', height=40)
+
+    def row(i, rr, c):
+        ok = f'AND(INDEX(ry_first,{i})=1,INDEX(ry_rt,{i})=1)'
+        s = lambda col_: f'SUMIFS(xm_{col_},xm_spp,{i})'
+        f = {'ok': f'=IF({ok},1,0)', 'name': f'=IF({c("ok")}=1,INDEX(ry_name,{i})&"","")',
+             'fa': f'=IF({c("ok")}=1,INDEX(ry_fa,{i}),0)'}
+        f['amt'] = f'=IF({c("ok")}=1,ROUND({s("amt")},2),0)'
+        f['dj'] = f'=IF({c("ok")}=1,ROUND({s("djamt")},2),0)'
+        for k in ('gk', 'p35', 'p165', 'exs', 'fan'):
+            col_ = {'gk': 'gk', 'p35': 'p35', 'p165': 'p165', 'exs': 'exs', 'fan': 'fan'}[k]
+            if k in ('p35', 'p165'):
+                v = f'SUMIFS(xm_{col_},xm_spp,{i},xm_fa,1)'
+            else:
+                v = s(col_)
+            f[k] = f'=IF(AND({c("ok")}=1,{c("fa")}=1),ROUND({v},2),0)'
+        f['act'] = f'=IF(AND({c("ok")}=1,ABS({c("amt")})+ABS({c("dj")})+ABS({c("fan")})>0.005),1,0)'
+        f['cs'] = f'={c("act")}' if i == 1 else f'={c("cs").replace(str(rr), str(rr - 1))}+{c("act")}'
+        return f
+    keys = ['ok', 'name', 'fa', 'amt', 'dj', 'gk', 'p35', 'p165', 'exs', 'fan', 'act', 'cs']
+    hz_table(hz, 'yw', keys, N_RY, row, text_keys=('name',))
+    # ① every 业务员 with sales in the period (人员登记 order)
+    cols = ['C', 'D', 'E', 'F', 'G', 'H', 'I']
+    section(ws, 4, '① 每个业务员')
+    heads_at(ws, 5, [('A', '序号'), ('B', '业务员')] + [(L_, t) for L_, (_k, t) in zip(cols, YW_COLS)] + [('J', '说明')], height=40)
+    rt = 6
+    rs, last = 7, 6 + N_RY
+    total(ws, rt, 'A', '合计')
+    total(ws, rt, 'B', None)
+    for L_ in cols:
+        total(ws, rt, L_, f'=SUM({L_}{rs}:{L_}{last})', MONEYF)
+    total(ws, rt, 'J', None)
+    for t in range(1, N_RY + 1):
+        rr = rs + t - 1
+        j = f'$Z{rr}'
+        helper(ws, rr, 'Z', f'=IFERROR(MATCH({t},yw_cs,0),0)', '0')
+        auto(ws, rr, 'A', f'=IF({j}=0,"",{t})')
+        auto(ws, rr, 'B', f'=IF({j}=0,"",INDEX(yw_name,{j}))')
+        for L_, (k, _t) in zip(cols, YW_COLS):
+            if k in ('amt', 'dj'):
+                mcell(ws, rr, L_, f'=IF({j}=0,"",INDEX(yw_{k},{j}))')
+            else:
+                mcell(ws, rr, L_, f'=IF({j}=0,"",IF(INDEX(yw_fa,{j})=2,"",INDEX(yw_{k},{j})))')
+        auto(ws, rr, 'J', f'=IF({j}=0,"",IF(INDEX(yw_fa,{j})=2,"底价结算（高开留在他手上）",""))')
+    ws.column_dimensions['Z'].hidden = True
+    lined(ws, f'A{rs}:J{last}', f'$A{rs}<>""')
+    # ② one person's rows
+    r2 = last + 2
+    section(ws, r2, '② 一个业务员的明细')
+    ws.cell(4, 4, '跳到②').hyperlink = f"#'{YWG}'!A{r2}"
+    ws.cell(4, 4).font = F_LINK
+    selector(ws, f'C{r2 + 1}', f'B{r2 + 1}', '业务员（空＝①第一个）', lst='dvl_业务员')
+    sel = f'$C${r2 + 1}'
+    hidden_names(ws, [('高开人', (f'=IF(TRIM({sel}&"")="",IFERROR(MATCH(1,yw_cs,0),0),'
+                                 f'IFERROR(MATCH(TRIM({sel}&""),ry_name,0),0))'), '0')], 'X', 'Y', row0=r2 + 1)
+    ws.column_dimensions['X'].hidden = True
+    ws.column_dimensions['Y'].hidden = True
+    hz_table(hz, 'dl', ['yw'], N_RY, lambda i, rr, c: {'yw': f'=IFERROR(INDEX(yw_name,MATCH({i},yw_cs,0))&"","")'},
+             text_keys=('yw',))
+    nm('dvl_业务员', f"OFFSET({NAMES['dl_yw'].split(':')[0]},0,0,MAX(1,MAX(yw_cs)),1)")
+    hd = r2 + 2
+    D_ = [('A', '日期', 'du', DATE), ('B', '客户', 'cus', None), ('C', '商品', 'prod', None), ('D', '数量', 'qty', QTYF),
+          ('E', '单价', 'price', '#,##0.00'), ('F', '金额', 'amt', MONEYF), ('G', '底价结算', 'djamt', MONEYF),
+          ('H', '发票情况', 'inv', None), ('I', '3.5点', 'p35', MONEYF), ('J', '16.5点', 'p165', MONEYF),
+          ('K', '快递费（承担）', 'exs', MONEYF), ('L', '实发高开', 'fan', MONEYF)]
+    heads_at(ws, hd, [(L_, t) for L_, t, _k, _f in D_], height=30)
+    tot = hd + 1
+    total(ws, tot, 'A', '合计')
+    for L_, t, k, fmt in D_:
+        if fmt == MONEYF or k == 'qty':
+            total(ws, tot, L_, f'=SUM({L_}{tot + 1}:{L_}{tot + LW})', fmt)
+        elif L_ != 'A':
+            total(ws, tot, L_, None)
+    src = lambda col_: r.src(XS, col_)
+    for t in range(1, LW + 1):
+        rr = tot + t
+        mr = f'$Z{rr}'
+        prev = '0' if t == 1 else f'$Z{rr - 1}'
+        helper(ws, rr, 'Z', f'=IF(AND({t}>1,{prev}=0),0,IFERROR(_xlfn.MINIFS(xm_yw,xm_yw,">"&{prev}),0))', '0')
+        i_ = f'({mr}-1)'
+        for L_, t_, k, fmt in D_:
+            if k == 'du':
+                v = f'INDEX(xm_du,{i_})'
+            elif k == 'cus':
+                v = f'INDEX(xm_cus,{i_})&""'
+            elif k == 'prod':
+                v = f'INDEX({src(XSc["prod"])},{mr}+{XS_R0 - 2})&""'
+            elif k == 'price':
+                v = f'N(INDEX({src(XSc["price"])},{mr}+{XS_R0 - 2}))'
+            elif k == 'inv':
+                v = f'INDEX(xm_inv,{i_})&""'
+            else:
+                v = f'INDEX(xm_{k},{i_})'
+            f = f'=IF({mr}=0,"",{v})'
+            if fmt in (MONEYF, QTYF, '#,##0.00'):
+                mcell(ws, rr, L_, f, fmt)
+            else:
+                auto(ws, rr, L_, f, fmt)
+    lined(ws, f'A{tot + 1}:L{tot + LW}', f'$A{tot + 1}<>""')
+    ws.cell(tot + LW + 1, 1, f'=IF(COUNTIF(xm_yw,">0")>{LW},"只列了前 {LW} 行（合计只加列出来的）","")').font = F_WARN
+    widths(ws, {'A': 12, 'B': 28, 'C': 18, 'D': 13, 'E': 13, 'F': 13, 'G': 13, 'H': 13, 'I': 13, 'J': 24, 'K': 13, 'L': 13})
+    ws.freeze_panes = 'C6'
+    ROWS['yw'] = dict(rt=rt, rs=rs, r2=r2, tot=tot)
+    page(ws, True, area=f"'{YWG}'!$A$1:$L${tot + LW}")

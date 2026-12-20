@@ -1,10 +1,11 @@
-"""Build both A089 药品代理商 books: a merged copy (entry + report sheets, local refs, all columns unhidden) is recalculated in LibreOffice
-to check every formula, then the computed values are written into the real (linked) books so they open with numbers, the print
-areas that end at a worked-out row go into workbook.xml, and the filled-down formulas become shared formulas.
-usage: build89.py <输出资料夹> <recalc.py> [<她传的录入本>] [--merged <合并验算档>]
+"""Build both A089 药品代理商 books (第四版): a merged copy (entry + report sheets, local refs, all columns unhidden) is recalculated in
+LibreOffice to check every formula, then the computed values are written into the real (linked) books so they open with numbers, the
+print areas that end at a worked-out row go into workbook.xml, the link cache is filled and the filled-down formulas become shared
+formulas.
+usage: build89.py <输出资料夹> <recalc.py> [<她传的录入本> [<她传的报表本>]] [--merged <合并验算档>]
   without her book: the template with the base data of presets89 (空白范本/);
-  with it (原版/2026-12-01/A089-1_录入本.xlsx, 第三版 = her layout): migrate89 copies her data in cell by cell (this is 最新版/), then
-  migrate89.verify() prints the checks. test89.py --pair builds 示范/ with fill functions.
+  with it (原版/2026-12-20/A089-1_录入本(1).xlsx): migrate89 copies her data in (this is 最新版/), then migrate89.verify().
+  test89.py --pair builds 示范/.
 The merged copy goes to <输出资料夹>/_merged_recalc.xlsx unless --merged gives another path (keep it out of 最新版/)."""
 import json
 import os
@@ -22,13 +23,13 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.workbook.external_link.external import ExternalLink, ExternalBook, ExternalSheetNames
 from openpyxl.packaging.relationship import Relationship
 from entry89 import build_entry
-ENTRY_PRINT = {}
+from ebase89 import PRINT_AREAS as ENTRY_PRINT
 from report89 import build_report
 from rbase89 import REPORT_SHEETS, PRINT
 from layout89 import ENTRY_SHEETS, ENTRY_FILE, REPORT_FILE
 from inject import inject
 from shared import share
-from extlink89 import write_cache
+from extlink import write_cache
 
 
 def calc_settings(wb):
@@ -36,7 +37,7 @@ def calc_settings(wb):
     wb.calculation.fullCalcOnLoad = False
 
 
-def run_recalc(path, recalc, timeout=2400):
+def run_recalc(path, recalc, timeout=3600):
     res = subprocess.run([sys.executable, recalc, path, str(timeout)], capture_output=True, text=True)
     try:
         return json.loads(res.stdout)
@@ -44,12 +45,16 @@ def run_recalc(path, recalc, timeout=2400):
         return {'raw': res.stdout[-2000:], 'err': res.stderr[-2000:]}
 
 
-def recalc_merged(path, recalc, fill_entry=None, fill_report=None, presets=None):
-    """entry + report sheets in one workbook (local refs); fill_entry(wb) adds data to the entry sheets,
-    fill_report(wb) sets selectors on the report sheets; then recalc in LibreOffice."""
-    wb = build_entry(presets)
-    if fill_entry:
-        fill_entry(wb)
+def entry_book(sizes, presets, fill):
+    wb = build_entry(sizes, presets)
+    if fill:
+        fill(wb)
+    return wb
+
+
+def recalc_merged(path, recalc, sizes=None, presets=None, fill=None, fill_report=None):
+    """entry + report sheets in one workbook (local refs), then recalc in LibreOffice"""
+    wb = entry_book(sizes, presets, fill)
     build_report(wb, ext=False)
     if fill_report:
         fill_report(wb)
@@ -104,11 +109,12 @@ def scan_cached(path):
     return tt, er
 
 
-def main(outdir, recalc, fill=None, fill_report=None, merged_path=None, shared=True, merged_only=False, presets=None):
+def main(outdir, recalc, sizes=None, presets=None, fill=None, fill_report=None, merged_path=None, shared=True,
+         merged_only=False):
     os.makedirs(outdir, exist_ok=True)
     t0 = time.time()
     merged = merged_path or os.path.join(outdir, '_merged_recalc.xlsx')
-    info = recalc_merged(merged, recalc, fill, fill_report, presets)
+    info = recalc_merged(merged, recalc, sizes, presets, fill, fill_report)
     print('recalc:', {k: info.get(k) for k in ('status', 'total_errors', 'total_formulas')}, info.get('error_summary') or info.get('raw'),
           round(time.time() - t0), 's', flush=True)
     src = load_workbook(merged, data_only=True)
@@ -119,12 +125,10 @@ def main(outdir, recalc, fill=None, fill_report=None, merged_path=None, shared=T
         return info
 
     entry_path = os.path.join(outdir, ENTRY_FILE)
-    wb = build_entry(presets)
-    if fill:
-        fill(wb)
+    wb = entry_book(sizes, presets, fill)
     calc_settings(wb)
     wb.save(entry_path)
-    write_print_areas(entry_path, ENTRY_PRINT)
+    write_print_areas(entry_path, dict(ENTRY_PRINT))
     print('entry injected:', inject(entry_path, src, ENTRY_SHEETS), flush=True)
     if shared:
         share(entry_path)                      # filled-down formulas -> shared formulas (smaller, opens faster)
@@ -141,19 +145,19 @@ def main(outdir, recalc, fill=None, fill_report=None, merged_path=None, shared=T
     wb._external_links.append(el)
     calc_settings(wb)
     wb.save(report_path)
-    write_print_areas(report_path, PRINT)
+    write_print_areas(report_path, dict(PRINT))
     print('report injected:', inject(report_path, src, REPORT_SHEETS), flush=True)
-    # the link's cache: what Excel / WPS use for the 录入本 cells while the link is not updated (otherwise they are blank / #REF!)
-    print('link cache (cells read, cached values):', write_cache(report_path, entry_path, ENTRY_SHEETS), flush=True)
+    # the link's cache: what Excel / WPS use for the 录入本 cells while the link is not updated
+    print('link cache (cells read, cached values):', write_cache(report_path, entry_path, ENTRY_SHEETS, 1), flush=True)
     if shared:
         share(report_path)
-    sizes = {os.path.basename(p): round(os.path.getsize(p) / 1e6, 2) for p in (entry_path, report_path)}
-    print('sizes:', sizes, 'MB')
+    sizes_mb = {os.path.basename(p): round(os.path.getsize(p) / 1e6, 2) for p in (entry_path, report_path)}
+    print('sizes:', sizes_mb, 'MB')
     sc = {os.path.basename(p): scan_cached(p) for p in (entry_path, report_path)}
     print('cached time texts, cached errors (must be 0, 0):', sc)
     info['time_texts'] = sum(v[0] for v in sc.values())
     info['cached_errors'] = sum(v[1] for v in sc.values())
-    info['sizes'] = sizes
+    info['sizes'] = sizes_mb
     print('done', round(time.time() - t0), 's')
     return info
 
@@ -168,15 +172,10 @@ if __name__ == '__main__':
     outdir, recalc = args[0], args[1]
     if len(args) > 2:
         import migrate89
-        src = args[2]
-        res = {}
-
-        def fill(wb):
-            out = migrate89.apply(src, wb)
-            migrate89.task_pre(wb, out['task_done'])
-            res.update(out)
-        info = main(outdir, recalc, fill=fill, fill_report=migrate89.fill_report, merged_path=merged_path)
-        migrate89.verify(info['src'], res)
+        book = migrate89.load(args[2], args[3] if len(args) > 3 else None)
+        info = main(outdir, recalc, sizes=migrate89.sizes(book), fill=lambda wb: migrate89.apply(book, wb),
+                    fill_report=lambda wb: migrate89.fill_report(book, wb), merged_path=merged_path)
+        migrate89.verify(info['src'], book)
     else:
         import presets89
-        main(outdir, recalc, merged_path=merged_path, presets=presets89)
+        main(outdir, recalc, presets=presets89, merged_path=merged_path)

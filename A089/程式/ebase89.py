@@ -1,15 +1,20 @@
-"""Helpers of the A089 entry book (第三版, her 12-01 layout): input cells, drop-down lists, light-green default formulas, the price
-list lookup, name keys, the "last earlier row with the same key" lookup and the dashboard styles."""
+"""Helpers of the A089 entry book (第四版, her 12-20 layout): input cells, drop-down lists, light-green default formulas, the price
+list lookup, the dashboard styles, and the light rows of the 录入 sheets.
+
+Light rows (资金录入、采购录入、销售录入、直营红包费用、后勤工资费用、往来调整): only the rows in use plus a reserve have formulas, and every
+row has the same formulas: they look at their own row, at ranges from the header row down to their own row, and at whole columns
+(header row .. SRC_N). No formula points at one cell of another row, so a row can be inserted anywhere (also above the first data
+row), deleted, or copied below the reserve without #REF! or a gap."""
 from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.workbook.defined_name import DefinedName
 from openpyxl.formatting.rule import FormulaRule, DataBarRule
 from openpyxl.styles import Font, Alignment, Border, Side
+from openpyxl.utils import get_column_letter as CL, column_index_from_string as CI
 from common import *
 from layout89 import *
 from calc89 import check_name, esc
 
 DATE_CN = 'yyyy"年"m"月"d"日"'
-MONTH_TXT = '@'
 GEN = 'General'
 MONEY0 = '#,##0.00;[Red]-#,##0.00;0.00'
 MONEYB = '#,##0.00;[Red]-#,##0.00;""'
@@ -19,6 +24,9 @@ RATE = '0.0%'
 PCT1 = '0.0%;[Red]-0.0%;""'
 TEXT = '@'
 YUAN = '"¥"#,##0.00;[Red]-"¥"#,##0.00;"¥"0.00'
+
+PHYS = {}            # light sheet: the last row with formulas (build_entry: the rows in use + RESERVE)
+USED = {}            # light sheet: rows in use when the book was built
 
 
 def q(sheet):
@@ -31,6 +39,22 @@ def rng(sh, c, r0, r1):
 
 def cell(sh, c, r):
     return f'{q(sh)}${c}${r}'
+
+
+def whole(sh, c):
+    """a light sheet's column from its header row to SRC_N: rows inserted above the first data row and rows copied below the
+    reserve are inside; the header is text, so SUMIFS / COUNTIFS / MAXIFS on numbers skip it"""
+    return rng(sh, c, HROW[sh], SRC_N)
+
+
+def upto(sh, c, r):
+    """this sheet's column from the header row down to row r (a running total: deleting a row above shrinks it, no #REF!)"""
+    return f'${c}${HROW[sh]}:{c}{r}'
+
+
+def above(sh, c, r):
+    """from the header row down to the row above r (the header alone for the first data row)"""
+    return f'${c}${HROW[sh]}:{c}{r - 1}'
 
 
 def tx(x):
@@ -48,10 +72,14 @@ def pct(x, default='0'):
 
 
 def numtxt(x):
-    """a number, or the first number in a text like “≥225元<450元”, “资质2元一本”, “<225元” (0 when there is none) — the same as the
-    report book's ledger89a.numtxt"""
+    """a number, or the first number in a text like “≥225元<450元”, “资质2元一本”, “<225元” (0 when there is none)"""
     s = f'SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE({x}&"","资质",""),"≥",""),">=",""),"<",""),"＜",""),"元",REPT(" ",60))'
     return f'IF(ISNUMBER({x}),{x},IFERROR(--TRIM(LEFT({s},60)),0))'
+
+
+def dday(d):
+    """a typed date cell → the day (0 when not a date)"""
+    return f'IF(ISNUMBER({d}),IF(AND({d}>=36526,{d}<73051),INT({d}),0),0)'
 
 
 NAMES = {}
@@ -67,7 +95,7 @@ def add_name(wb, name, ref):
 
 def dv(ws, formula1, sqref, prompt=None):
     """drop-down that never blocks typing: formula1 = 'a,b,c' (fixed list) or '=Name'. A name that is not in the list goes in
-    (the formulas then show it in red / the report book's 数据检查 lists it)"""
+    (the cell turns red / the report book's 数据检查 lists it)"""
     if not formula1.startswith('='):
         formula1 = '"' + formula1 + '"'
     else:
@@ -106,6 +134,16 @@ def sheet_title(ws, text, first, last, row=1, height=26):
     return c
 
 
+def head_height(text, width):
+    """the row height a wrapped header needs (bold 10 pt: about two width units a Chinese character, 14 pt a line)"""
+    per = max(1.0, (width - 1) / 2.0)
+    lines = 0
+    for part in str(text).split('\n'):
+        n = sum(1.0 if ord(ch) > 255 else 0.55 for ch in part)
+        lines += max(1, -(-n // per))
+    return lines * 14 + 6
+
+
 def heads_spec(ws, row, cmap, spec, height=40):
     for k, h in spec:
         if h:
@@ -128,10 +166,26 @@ def hide(ws, letters):
         ws.column_dimensions[c_].hidden = True
 
 
+def flag_f(r, cols):
+    """=1 when any of the typed cells `cols` (column letters, no default formulas: COUNTA counts a formula that shows "") of row r
+    has something"""
+    groups, run = [], []
+    for c in sorted(cols, key=CI):
+        if run and CI(c) == CI(run[-1]) + 1:
+            run.append(c)
+        else:
+            if run:
+                groups.append(run)
+            run = [c]
+    groups.append(run)
+    parts = ','.join(f'{g[0]}{r}' if len(g) == 1 else f'{g[0]}{r}:{g[-1]}{r}' for g in groups)
+    return f'=IF(COUNTA({parts})=0,0,1)'
+
+
 def price_expr(field, prod, d):
-    """the price (cost / dj / gh) of the product named in cell `prod` on the day in cell `d`, the same rule as the report book
-    (ledger89a.price_at): the 价格调整 row of that product with that price filled and the latest 起用日期 on or before that day
-    (two on the same day: the lower one), else 商品登记 (blank price = 0; a product not in the table = error)"""
+    """the price (cost / dj / gh) of the product named in cell `prod` on the day in cell `d`, the same rule as the report book: the
+    价格调整 row of that product with that price filled and the latest 起用日期 on or before that day (two on the same day: the lower
+    one), else 商品登记 (blank price = 0; a product not in the table = error)"""
     jg = lambda k: rng(JG, JGc[k], JG_R0, JG1)
     sp = lambda k: rng(SP, SPc[k], SP_R0, SP1)
     mx = (f'IF(ISNUMBER({d}),_xlfn.MAXIFS({jg("date")},{jg("prod")},"="&{esc(prod)},{jg("date")},"<"&(INT({d})+1),'
@@ -140,29 +194,36 @@ def price_expr(field, prod, d):
     return f'IF({mx}>0,N({hit}),N(INDEX({sp(field)},MATCH({esc(prod)},{sp("name")},0))))'
 
 
-def prev_row(colkey, key, r, r0, win, two=None):
-    """sheet row of the last earlier row (r0..r-1) whose column `colkey` (or `two`, a second key column) equals key; 0 if none.
-    Looks in the `win` rows above first (typing a row costs a few hundred comparisons), then in the rest."""
-    if r == r0:
-        return '0'
-    def cond(a, b):
-        c1 = f'({colkey}{a}:{colkey}{b}={key})' if a != r0 else f'(${colkey}${r0}:{colkey}{b}={key})'
-        if two:
-            c2 = f'({two}{a}:{two}{b}={key})' if a != r0 else f'(${two}${r0}:{two}{b}={key})'
-            c1 = f'({c1}+{c2})'
-        rows = f'ROW({colkey}{a}:{colkey}{b})' if a != r0 else f'ROW(${colkey}${r0}:{colkey}{b})'
-        return f'LOOKUP(2,1/{c1},{rows})'
-    a = max(r0, r - win)
-    if a == r0:
-        return f'IFERROR({cond(r0, r - 1)},0)'
-    return f'IFERROR({cond(a, r - 1)},IFERROR({cond(r0, a - 1)},0))'
+def print_to_last(ws, sh, used_cols, hc, last, first_row):
+    """print the header and the rows filled in so far (rows down to SRC_N looked at: rows copied below the reserve count too);
+    the last row goes in the hidden cell hc of row 1. LOOKUP(2,1/…) not SUMPRODUCT(MAX(…)) (WPS, A013 门窗)."""
+    hr = HROW[sh]
+    filled = '+'.join(f'(LEN(${c}${hr}:${c}${SRC_N})>0)' for c in used_cols)
+    c = ws[f'{hc}1']
+    c.value = f'=MAX({ROW0[sh]},IFERROR(LOOKUP(2,1/(({filled})>0),ROW(${used_cols[0]}${hr}:${used_cols[0]}${SRC_N})),{ROW0[sh]}))'
+    c.font = F_HELPER
+    c.number_format = '0'
+    PRINT_AREAS[sh] = f"'{sh}'!$A${first_row}:INDEX('{sh}'!${last}$1:${last}${SRC_N},'{sh}'!${hc}$1)"
+    ws.print_title_rows = f'{hr}:{hr}'
+    page_setup(ws)
+
+
+PRINT_AREAS = {}
+
+
+def page_setup(ws, portrait=False):
+    ws.page_setup.orientation = 'portrait' if portrait else 'landscape'
+    ws.page_setup.paperSize = ws.PAPERSIZE_A4
+    ws.page_setup.fitToWidth = 1
+    ws.page_setup.fitToHeight = 0
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+    ws.page_margins.left = ws.page_margins.right = 0.4
 
 
 # ---------------------------------------------------------------- dashboards (采购录入、销售录入: the same look)
 DASH_BAND = 'FF1F4E79'
 F_DTITLE = Font(name=FONT, size=16, bold=True, color='FFFFFFFF')
 F_DLABEL = Font(name=FONT, size=10, color='FF595959')
-F_DLABEL_W = Font(name=FONT, size=10, color='FFDDEBF7')
 F_DSMALL = Font(name=FONT, size=10, color='FF404040')
 F_DV = {'tot': Font(name=FONT, size=18, bold=True, color='FF1F3864'),
         'paid': Font(name=FONT, size=18, bold=True, color='FF2E7D32'),
@@ -195,7 +256,6 @@ def merge_val(ws, rng_, value=None, font=None, fill_=None, align=None, fmt=None,
         c.alignment = align
     if fmt:
         c.number_format = fmt
-    # fill / border every cell of the range (a merged range shows the top-left cell's look, LibreOffice draws each cell's border)
     from openpyxl.utils.cell import range_boundaries
     if ':' in rng_:
         c0, r0_, c1, r1_ = range_boundaries(rng_)
@@ -215,3 +275,8 @@ def merge_val(ws, rng_, value=None, font=None, fill_=None, align=None, fmt=None,
 def databar(ws, sqref, color='FFFFC000'):
     ws.conditional_formatting.add(sqref, DataBarRule(start_type='num', start_value=0, end_type='max', color=color,
                                                      showValue=True))
+
+
+def text_width(t):
+    """Excel column width that shows the text in one line (CJK and full-width ＝ 2, the rest ＝ 1, plus a margin)"""
+    return sum(2 if ord(ch) > 255 else 1 for ch in t) + 2

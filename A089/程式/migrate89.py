@@ -1,380 +1,364 @@
-"""Copy the data of the entry book she sent on 2026-12-01 (原版/2026-12-01/A089-1_录入本.xlsx) into the 第三版 entry book (entry89).
+"""Copy her 12-20 books (原版/2026-12-20/A089-1_录入本(1).xlsx, the 第三版 layout she has been using) into the 第四版 entry book.
 
-Her book IS the layout of 第三版, so this is a cell-by-cell copy: every typed value of every input column goes to the same field
-of the same row (销售录入: her rows 7.. → 9.., the dashboard got two more rows; everything else keeps its row), her merged invoice
-groups of 采购录入 (I..N over the rows of one invoice) are merged again, and a typed value in a light-green column stays (it beats
-the default formula, as she asked: “可以手工修改”). Her formula cells (the old 金额 formulas with #REF!) are not copied: the new
-formulas are there. What is changed, each with a comment on the cell (原文), is listed in FIXES / NOTES and returned by apply():
-- 资金录入 账户 “银行卡” → “招商银行卡” (the account in 基础资料 ②; her journal writes 银行卡);
-- product names that are another spelling of a 商品登记 item (采购录入, 实时自动库存: PROD_FIX);
-- 实时自动库存 期初数量 typed as text → number; a 4th block for 天津市裕景康 (自营: her purchases of 燕窝 go there);
-- 客户登记: the customers 销售录入 uses that are not registered are added at the bottom (业务员、商业 = the ones on their sales);
-- 人员登记: 于海明 (承德业务员: in 销售录入 and 资金录入, not registered) is added;
-- 客户登记 结算方式 table: her six methods + the two old names her 销售录入 still uses (业务员结算 = 业务结算, 客户付款);
-- 任务登记 right table: her typed 已完成 (全年, it includes the months before 开账) is kept as 开账前已完成 = 她的数 − 录入本 11 月起算的,
-  so the formula 已完成 shows her number now and grows with what is recorded from now on.
-Only for that upload (her rows, names and amounts are asserted)."""
+load(entry, report=None) reads every typed cell (formulas are her defaults: the 第四版 book has its own), her merged invoice groups
+of 采购录入, and the cached values (to check the defaults); sizes(book) gives the rows in use of the light sheets; apply(book, wb)
+writes them; fill_report(book, wb) sets the 首页 selections; verify(src, book) prints the checks.
+
+What changes on the way (requirements 2026-12-20): 销售录入 drops 发票号码 and 逾期天数 (her L, R) and gets 3.5点／16.5点 (P, Q);
+采购录入 drops 发票号码 (her K); 收支类别 类型 发高开返点／发提成／发高开提成 → 高开返点, her three red ones (收业务员高开税金款、
+收业务员快递款、收业务员罚息款) → 收费用; 人员登记 F 高开返点 = 不发 for the 底价结算 people; 商品登记 M 大类 for the groups her
+finance sheet uses, N 赠品计入 for 玻璃杯; 客户登记 结算方式 P 回款走快递代收 = 是 for 代收货款. No cell comments (CLAUDE.md)."""
 import datetime as dt
-import collections
+import sys
 from openpyxl import load_workbook
-from openpyxl.comments import Comment
+from openpyxl.utils import get_column_letter as CL, column_index_from_string as CI
 from layout89 import *
+import guide89
 
-OLD_XS_R0, OLD_XS_HR = 7, 6           # her 销售录入: header row 6, data from row 7
+NO_FA = ['崔志', '刘强', '周鑫', '魏建永', '唐学星', '赵明磊', '于海明']      # 底价结算 (人员登记 E: 底价收款／底价降5个点预付款结算)
+RED_TO_FEE = ['收业务员高开税金款', '收业务员快递款', '收业务员罚息款']       # her red 类型 in 基础资料 H7:H9
+GROUPS = [(range(1, 32), '道材丸剂'), ((32, 33, 34), '肝精补血素口服液'), ((36, 37), '金砂消食口服液'),
+          ((41, 42, 43, 44, 45, 46), '复方营养混悬剂'), ((49, 50), '达格列净片')]       # 商品编码 → 大类 (her finance sheet)
+GIFT = {'玻璃杯': '复方营养混悬剂'}
 
-PROD_FIX = {  # her spelling → 商品登记
-    '牡蛎碳酸钙泡腾片30片3瓶': '牡蛎碳酸钙泡腾片',
-    '牡蛎碳酸钙泡腾片效期': '牡蛎碳酸钙泡腾片',
-    '肝精补血素口服液（无糖）': '肝精补血素口服液10支',
-    '复方大蒜胶囊60粒': '复方大蒜油胶囊60粒',
-    '早早孕（笔型）医时雨': '人绒毛膜促性腺激素(HCG)笔型',
-    '早早孕（卡型）医时雨': '人绒毛膜促性腺激素(HCG)卡型',
-    '二甲双胍格列本脲胶囊（I)': '二甲双胍格列本脲胶囊（Ⅰ）',
-    '达格列净（10ml）': '达格列净片10mg',
+# her columns → mine (only typed cells are copied; None = dropped)
+XS_MAP = {**{c: c for c in 'ABCDEFGHIJK'}, 'L': None, 'M': 'L', 'N': 'M', 'O': 'N', 'P': 'O', 'Q': 'R', 'R': None}
+GJ_MAP = {**{c: c for c in 'ABCDEFGHIJ'}, 'K': None, 'L': 'K', 'M': 'L', 'N': 'M'}
+
+
+def _spec_cols(spec, start=1):
+    return [CL(start + i) for i in range(len(spec))]
+
+
+SAME = {  # sheet: (first data row, last row read, columns copied as they are)
+    SY: (SY_R0, SY1, _spec_cols(SY_SPEC)),
+    KH: (KH_R0, KH1, _spec_cols(KH_SPEC)),
+    RY: (RY_R0, RY1, _spec_cols(RY_SPEC)[:5]),
+    SP: (SP_R0, SP1, _spec_cols(SP_SPEC)[:12]),
+    RW: (RW_R0, RW1, _spec_cols(RWL_SPEC) + _spec_cols(RWR_SPEC, 7)),
+    JG: (JG_R0, JG1, _spec_cols(JG_SPEC)),
+    QY: (QY_R0, QY1, _spec_cols(QY_SPEC)[:4]),
+    BZ: (BZ_R0, BZ1, _spec_cols(BZL_SPEC) + _spec_cols(BZR_SPEC, 7)),
+    FY: (FY_R0, FY1, _spec_cols(FY_SPEC)),
 }
-ACCT_FIX = {'银行卡': '招商银行卡'}
-SETTLES = [  # (结算方式, 应收记谁, 高开返点怎么发, 默认帐期天数, 说明)
-    ('代收货款', '商业', '当月发', 30, '商业代收客户的货款再打给我们（应收记出库商业）；业务员的高开返点开单当月就算'),
-    ('业务结算', '业务员', '不发', 30, '业务员收客户的钱，按底价交公司（底价＋他要承担的高开扣点）；高开留在他手上，公司不另发'),
-    ('预付款', '客户', '按回款', 0, '客户先付款再发货（应收记客户）；业务员的高开返点按客户回款发'),
-    ('货到付款', '客户', '按回款', 0, '货到客户付款'),
-    ('业务帐期', '客户', '按回款', 30, '客户按账期付款，业务员负责催收'),
-    ('直营帐期', '客户', '按回款', 30, '直营连锁按账期付款'),
-    ('业务员结算', '业务员', '不发', 30, '以前的写法＝业务结算（11 月的销售用这个）'),
-    ('客户付款', '客户', '按回款', 30, '以前的写法：客户付款（11 月的销售用这个；以后选预付款、货到付款、业务帐期、直营帐期）'),
-]
-NEW_PERSONS = [dict(code='30', name='于海明', dept='承德', rtype='业务员',
-                    rule='底价收款+(开发票高开票面价-底价13%)+不开发票不收（12-01 补登：销售录入、资金录入有他，人员登记没有）')]
-YJK = '天津市裕景康'
+LIGHT_SRC = {  # light sheet: (first data row, her columns → mine)
+    XS: (XS_R0, XS_MAP), GJ: (GJ_R0, GJ_MAP), ZJ: (ZJ_R0, {c: c for c in 'ABCDEFGHIJ'}),
+    HB: (HB_R0, {c: c for c in 'ABCDEFGHI'}), GZ: (GZ_R0, {c: c for c in 'ABCDEFGHIJKLM'}), TZ: (TZ_R0, {c: c for c in 'ABCDE'}),
+}
+FLAG_COLS = {XS: 'ACEF', GJ: 'ACEF', ZJ: 'ABDE', HB: 'ABF', GZ: 'AB', TZ: 'ABD'}   # her row counts when one of these is typed
 
 
-def _T(v):
-    return str(v).strip() if v is not None else ''
+def _typed(v):
+    return v is not None and v != '' and not (isinstance(v, str) and v.startswith('='))
 
 
-def _comment(c, text):
-    c.comment = Comment(text, 'A089')
-    c.comment.width, c.comment.height = 260, 90
+def load(entry_path, report_path=None):
+    wb = load_workbook(entry_path, data_only=False)
+    wv = load_workbook(entry_path, data_only=True, read_only=True)
+    book = {'cells': {}, 'merges': {}, 'cached': {}, 'notes': []}
+    cells = book['cells']
+
+    def put(sheet, r, c, v):
+        cells.setdefault(sheet, {})[(r, c)] = v
+
+    # ---- 基础资料
+    ws = wb[JC]
+    put(JC, SET['name'], 'B', ws['B4'].value)
+    put(JC, SET['open'], 'B', ws['B5'].value)
+    if _typed(ws['B6'].value):
+        put(JC, SET['asof'], 'B', ws['B6'].value)
+    for r in range(JR0, JR0 + N_ACC):
+        for c in ('D', 'E'):
+            if _typed(ws[f'{c}{r}'].value):
+                put(JC, r, c, ws[f'{c}{r}'].value)
+    fixed = []
+    for r in range(JR0, JR0 + N_CAT):
+        name, typ = ws[f'G{r}'].value, ws[f'H{r}'].value
+        for c in 'GHIJ':
+            if _typed(ws[f'{c}{r}'].value):
+                put(JC, r, c, ws[f'{c}{r}'].value)
+        if name in RED_TO_FEE:
+            put(JC, r, 'H', '收费用')
+            fixed.append((name, typ, '收费用'))
+        elif typ in OLD_TYPES:
+            put(JC, r, 'H', OLD_TYPES[typ])
+            fixed.append((name, typ, OLD_TYPES[typ]))
+    book['cat_fixed'] = fixed
+    # ---- the lists that keep their columns
+    for sheet, (r0, r1, cols) in SAME.items():
+        ws = wb[sheet]
+        for r in range(r0, r1 + 1):
+            for c in cols:
+                v = ws[f'{c}{r}'].value
+                if _typed(v):
+                    put(sheet, r, c, v)
+    # 客户登记 结算方式 table (K..O; P new: 回款走快递代收)
+    ws = wb[KH]
+    for r in range(JS_R0, JS1 + 1):
+        for c in 'KLMNO':
+            if _typed(ws[f'{c}{r}'].value):
+                put(KH, r, c, ws[f'{c}{r}'].value)
+        if (ws[f'K{r}'].value or '').strip() == '代收货款':
+            put(KH, r, JSc['fast'], '是')
+    # 人员登记 F (new): 不发 for the 底价结算 people
+    ws = wb[RY]
+    for r in range(RY_R0, RY1 + 1):
+        if (ws[f'B{r}'].value or '').strip() in NO_FA:
+            put(RY, r, RYc['fa'], '不发')
+    # 商品登记 M 大类, N 赠品计入 (new)
+    ws = wb[SP]
+    for r in range(SP_R0, SP1 + 1):
+        code, name = ws[f'A{r}'].value, (ws[f'B{r}'].value or '').strip()
+        try:
+            n = int(str(code).strip())
+        except (TypeError, ValueError):
+            n = None
+        for nums, g in GROUPS:
+            if n in nums:
+                put(SP, r, SPc['cat'], g)
+        if name in GIFT:
+            put(SP, r, SPc['gift'], GIFT[name])
+    # 实时自动库存 (4 blocks: header cell = the block's 商业; rows: 序号 商业 产品 期初 … 安全库存 盘点情况)
+    ws = wb[KC]
+    for b in range(1, N_KCB + 1):
+        C = kc_cols(b)
+        if _typed(ws[f'{C["biz"]}{KC_HR}'].value):
+            put(KC, KC_HR, C['biz'], ws[f'{C["biz"]}{KC_HR}'].value)
+        for r in range(KC_R0, KC1 + 1):
+            for k in ('no', 'biz', 'prod', 'q0', 'safe', 'count'):
+                v = ws[f'{C[k]}{r}'].value
+                if _typed(v):
+                    put(KC, r, C[k], v)
+    # 期初余额 E (new 核销状态) stays empty
+    # ---- the light sheets: her rows in use (contiguous from the first data row), typed cells
+    book['used'] = {}
+    for sheet, (r0, cmap) in LIGHT_SRC.items():
+        ws = wb[sheet]
+        last = r0 - 1
+        for r in range(r0, ws.max_row + 1):
+            if any(_typed(ws[f'{c}{r}'].value) for c in FLAG_COLS[sheet]):
+                last = r
+        book['used'][sheet] = last - r0 + 1
+        if sheet == ZJ:
+            _fix_zj(ws, r0, last, book)
+        for r in range(r0, last + 1):
+            for hc, mc in cmap.items():
+                if mc is None:
+                    continue
+                v = ws[f'{hc}{r}'].value
+                if sheet == XS and hc == 'Q' and (v == 0 or v == '0'):
+                    v = None
+                if _typed(v):
+                    put(sheet, r, mc, v)
+        # merged cells in the data rows (her invoice groups of 采购录入: 折算、发票金额、发票情况)
+        ms = []
+        for m in ws.merged_cells.ranges:
+            if m.min_row >= r0:
+                hc = CL(m.min_col)
+                if m.min_col != m.max_col or hc not in cmap or cmap[hc] is None:
+                    continue
+                ms.append(f'{cmap[hc]}{m.min_row}:{cmap[hc]}{m.max_row}')
+        book['merges'][sheet] = ms
+    # ---- cached values of her defaults (销售录入 B D G H J, 资金录入 balance, 采购 D G H)
+    cached = book['cached']
+    for sheet, cols in ((XS, 'ABCDEFGHIKQ'), (GJ, 'ACDEFGHIN'), (ZJ, 'ABDEFG')):
+        r0 = LIGHT_SRC[sheet][0]
+        last = r0 + book['used'][sheet] - 1
+        wsv = wv[sheet]
+        for r, row in enumerate(wsv.iter_rows(min_row=r0, max_row=last, max_col=CI('R'), values_only=True), r0):
+            for c in cols:
+                cached[(sheet, r, c)] = row[CI(c) - 1]
+    wsv = wv[ZJ]
+    for r, row in enumerate(wsv.iter_rows(min_row=3, max_row=9, min_col=CI('F'), max_col=CI('J'), values_only=True), 3):
+        cached[(ZJ, 'dash', r)] = row
+    wv.close()
+    if report_path:
+        book['report'] = _her_report(report_path)
+    book['notes'] = _notes(book)
+    guide89.CONFIRM_EXTRA[:] = book['notes']          # the 使用说明 of both books list them (build_entry runs after load)
+    return book
 
 
-def _rows(ws, r0, ncol, r1=None):
-    out = []
-    for r in range(r0, (r1 or ws.max_row) + 1):
-        out.append([ws.cell(r, c).value for c in range(1, ncol + 1)])
+ZJ_FIX = [  # (date, 摘要 starts with, her 收支类别, 收入, new 收支类别)
+    (dt.date(2026, 12, 10), '收京东电商11月1-26号代收货款', '付快递费用', 47638.7, CAT_FAST)]
+
+
+def _fix_zj(ws, r0, last, book):
+    """资金录入 rows whose 收支类别 contradicts the 摘要 (the courier's 代收货款 coming back recorded as a 快递 expense)"""
+    done = []
+    for d0, memo0, cat0, inc0, cat1 in ZJ_FIX:
+        hit = [r for r in range(r0, last + 1)
+               if hasattr(ws[f'A{r}'].value, 'date') and ws[f'A{r}'].value.date() == d0
+               and str(ws[f'C{r}'].value or '').startswith(memo0)]
+        assert len(hit) == 1, (memo0, hit)
+        r = hit[0]
+        assert ws[f'G{r}'].value == cat0 and abs((ws[f'D{r}'].value or 0) - inc0) < 0.005, (r, ws[f'G{r}'].value)
+        ws[f'G{r}'].value = cat1
+        done.append((r, d0, memo0, cat0, cat1, inc0))
+    book['zj_fixed'] = done
+
+
+def _her_report(path):
+    """her report book's cached numbers (利润分析表 1..12 月, 首页 selections)"""
+    wb = load_workbook(path, data_only=True, read_only=True)
+    out = {}
+    ws = wb['首页']
+    rows = list(ws.iter_rows(min_row=1, max_row=12, max_col=10, values_only=True))
+    out['home'] = {'B4': rows[3][1], 'D4': rows[3][3], 'F4': rows[3][5], 'H4': rows[3][7]}
+    ws = wb['利润分析表']
+    pl = {}
+    for row in ws.iter_rows(min_row=5, max_row=30, max_col=18, values_only=True):
+        if row[0]:
+            pl[str(row[0]).strip()] = row
+    out['pl'] = pl
+    wb.close()
     return out
 
 
-def load(src):
-    """her book (values; her formulas are not used)"""
-    wb = load_workbook(src)
+def sizes(book):
+    return {s: book['used'].get(s, 0) for s in LIGHT}
+
+
+def apply(book, wb):
+    for sheet, cells in book['cells'].items():
+        ws = wb[sheet]
+        for (r, c), v in cells.items():
+            ws[f'{c}{r}'].value = v
+    for sheet, ms in book['merges'].items():
+        ws = wb[sheet]
+        for m in ms:
+            top = m.split(':')[0]
+            v = ws[top].value
+            ws.merge_cells(m)
+            ws[top].value = v
     return wb
 
 
-def _copy_rows(old, new, cmap, keys, r_old0, r_new0, n, skip_formula=True, fix=None):
-    """copy typed values of `keys` from old rows r_old0.. to new rows r_new0.. (n rows); fix(key, value) may change a value"""
-    out = 0
-    letters = {k: cmap[k] for k in keys}
-    from openpyxl.utils import column_index_from_string as CI
-    for i in range(n):
-        ro, rn = r_old0 + i, r_new0 + i
-        for k, L_ in letters.items():
-            v = old.cell(ro, CI(L_)).value
-            if v is None or (isinstance(v, str) and v.strip() == ''):
-                continue
-            if hasattr(v, 'text') or (isinstance(v, str) and v.startswith('=')):
-                continue
-            if fix:
-                v = fix(k, v, new.cell(rn, CI(L_)))
-            new.cell(rn, CI(L_)).value = v
-            out += 1
+def fill_report(book, wb):
+    home = book.get('report', {}).get('home', {})
+    ws = wb['首页']
+    for a in ('B4', 'D4'):
+        v = home.get(a)
+        if isinstance(v, (int, float)) and v:
+            ws[a].value = int(v)
+
+
+def _notes(book):
+    c = book['cells']
+    out = []
+    fixed = book.get('cat_fixed', [])
+    if fixed:
+        out.append('收支类别改了类型：' + '；'.join(f'{n}（{a}→{b}）' for n, a, b in fixed) + '。收费用的利润表项目空着＝其他收入；'
+                   '要冲减配送成本（快递款）的，在【基础资料】③ I 列选配送成本。')
+    for r, d0, memo0, cat0, cat1, inc0 in book.get('zj_fixed', []):
+        out.append(f'资金录入第 {r} 行（{d0:%m-%d} {memo0}… 收入 {inc0:,.2f}）原来选的是“{cat0}”，摘要是京东转回的代收货款，'
+                   f'改成“{cat1}”（只减快递待转款，不进利润表）；京东扣的快递费、手续费那一行（同一天支出 3,275.70）照原来记付快递费用。')
+    out.append('资金录入有 7 行收支类别写的是“收业务员高开税金费用”，基础资料里叫“收业务员高开税金款”，现在算待查（资产负债表“资金录入没分类的”）；'
+               '其中 11-13“唐山马骏王爱华10月高开返点”支出 24,305.59 是发高开返点，应该选“付业务高开返点”。12-15 两行“付提成”（384.18）'
+               '基础资料没有这个类别，也算待查：要进利润表就加一个类别（类型选费用、利润表项目选返点成本），要冲应付高开就选高开返点类型。')
+    out.append('资金录入发高开返点、付商业费用的“对象”都空着：资产负债表的应付高开返点、应付商业费用按人（商业）列的是还没扣付款的，'
+               '付款合在“没填对象的”那一行；对象填业务员（商业）的名字就按人扣。')
+    out.append('人员登记“林存江”有两行（后勤、业务员）：录入本按第一行（后勤）算，他名下的销售不算底价和高开（跟原来一样）。'
+               '要按业务员算，把第二行的名字改成跟第一行不一样（销售录入 D 列跟着改）。')
+    out.append('付车贷费用、付贷款费用记的是费用（进利润表）；期初余额里有应付贷款、应付车贷：还本金的话，这两个类别的类型要改成“借款”。')
+    out.append('商品大类按财务的单品表先分了五组（道材丸剂 31 个丸剂、复方营养混悬剂、肝精补血素口服液、金砂消食口服液、达格列净片），'
+               '其他的空着（自己一类）。财务单品表的“裕景康”是兰沙燕木糖醇燕窝和两种人绒毛膜促性腺激素（HCG）卡型、笔型'
+               '（11 月 12,832.20），要合成一类就在 M 列给它们填一样的大类。')
+    out.append('11 月跟财务的成本分析汇总表对（首页选 2026 年 11 月、本月）：销售 497,643.64 一样；毛利新的 59,615.74（产品三块、'
+               '客户利润分析表的合计一样），财务 62,038.95。差的：①成本新的 371,891.53（杯子 128 另算），财务 372,094.40：新的按每月加权平均'
+               '（月初库存＋本月进货），复方营养混悬剂、双草、二甲双胍、达格列净、体虚 5 样一样，其他几样跟财务的单价不一样；②返点新的 41,931.22（实发高开 31,971.40＋承德自留 9,959.82），'
+               '财务 50,107.43：财务的高开没扣 3.5 点、16.5 点（3,499.20），另有直营返点 5,553.51；③配送新的 23,192.15'
+               '（商业费用 17,199.40：【商业费用】登的帐单，冀德沧州医药没登按费率算 522；加资金录入付的快递 5,992.75），财务 13,018.68；④提成财务 384.18'
+               '（石家庄、承德两个事业部底价的 1%），新的没算（12-15 付的 384.18 是待查）；⑤红包 885、杯子 128 财务表没有这两栏。')
+    out.append('事业部（产品利润分析③）跟财务分得不一样的：林存江财务算天津业务员（销售 13,169、高开 1,626），【人员登记】他第一行是后勤，'
+               '所以新的算在“公司”、没有底价和高开；石家庄回青堂、石家庄好药师辅仁、石家庄新正、石家庄极正医药药材四家'
+               '（销售 54,903、高开 2,394）财务算直营，新的按销售录入的业务员（侯丹丹、崔志）算石家庄；天津另有 320.50（高开 108）财务算直营。'
+               '这几处要照财务的分法，就改【人员登记】和这几家的业务员。财务直营的返点 5,553.51 减掉上面移过去的高开 2,502，'
+               '还有 3,051.51 不知道是什么（11 月直营红包登了 885）。')
+    out.append('采购录入第 9～19 行那张票的折算 1566 记在第一行的商品上（六味地黄丸）；要分到这张票的每个商品，就把折算拆开填在各行。')
+    # red packets of the months before 开账, paid after it (直营红包费用 has only the months from 开账)
+    import re
+    jc = c.get(JC, {})
+    cat_t = {jc.get((r, CATc['name'])): jc.get((r, CATc['type'])) for r in range(JR0, JR0 + N_CAT)}
+    op = jc.get((SET['open'], 'B'))
+    zj = c.get(ZJ, {})
+    pre = []
+    for (r, col_), v in sorted(zj.items()):
+        if col_ != ZJc['cat'] or cat_t.get(v) != '付返利红包':
+            continue
+        d, memo, out_ = zj.get((r, ZJc['date'])), str(zj.get((r, ZJc['memo'])) or ''), zj.get((r, ZJc['out']))
+        months = [int(x) for x in re.findall(r'(?<![0-9])(1[0-2]|[1-9])月', memo)]
+        if isinstance(op, dt.datetime) and isinstance(d, dt.datetime) and months and isinstance(out_, (int, float)) and \
+                all(dt.datetime(op.year if m_ <= op.month else op.year - 1, m_, 1) < op for m_ in months):
+            pre.append((d, memo, out_))
+    if pre:
+        tot = sum(x[2] for x in pre)
+        out.append('资金录入付的开账以前的红包：' + '；'.join(f'{d:%m-%d}“{m[:14]}…”{o:,.2f}' for d, m, o in pre) +
+                   f'，合计 {tot:,.2f}。直营红包费用只登了开账以后的，期初余额也没有填应返红包，所以资产负债表的应返红包是负数；'
+                   f'在【期初余额】补一行“应返红包 {tot:,.2f}”就对上了。')
     return out
 
 
-def apply(src, wb):
-    """write her data into wb (the entry book entry89.build_entry() made); returns notes (list of str)"""
-    from openpyxl.utils import column_index_from_string as CI
-    old = load(src)
-    notes = []
-    cnt = collections.Counter()
-    # ---------------------------------------------------------------- 基础资料
-    o, n = old[JC], wb[JC]
-    assert o['A4'].value == '公司名称（报表抬头）' and o['D3'].value == '账户名称★' and o['G3'].value == '类别名称★'
-    for k in SET_KEYS:
-        v = o.cell(SET[k], 2).value
-        if v not in (None, ''):
-            n.cell(SET[k], 2).value = v
-    for r in range(JR0, ACC1 + 1):
-        for c in (4, 5):
-            v = o.cell(r, c).value
-            if v not in (None, ''):
-                n.cell(r, c).value = v
-    for r in range(JR0, CAT1 + 1):
-        for c in (7, 8, 9, 10):
-            v = o.cell(r, c).value
-            if v not in (None, ''):
-                n.cell(r, c).value = v
-    accts = [_T(o.cell(r, 4).value) for r in range(JR0, ACC1 + 1) if _T(o.cell(r, 4).value)]
-    assert accts == ['微信', '招商银行卡', '康誉达个体户', '裕景康公户'], accts
-    # ---------------------------------------------------------------- 商业登记 (her A..S; T is new)
-    o, n = old[SY], wb[SY]
-    assert o['B2'].value.startswith('商业名称') and o['S2'].value == '备注' and o['M2'].value.startswith('（不开发票）')
-    cnt['商业'] = _copy_rows(o, n, SYc, [k for k, _ in SY_SPEC if k != 'b3'], SY_R0, SY_R0, N_SY)
-    for r in range(SY_R0, SY1 + 1):
-        if _T(n.cell(r, 2).value) == '承德润华医药':
-            n[f'{SYc["b3"]}{r}'] = '开票减底价'
-            _comment(n[f'{SYc["b3"]}{r}'], '12-01 补的：承德润华的高开费按“底价和开票价之间的高开”收 13%（她 11-20 的说明）；'
-                                            '沧县、冀德按开票减进货价（她的例子：开票 198、成本 57）')
-    # ---------------------------------------------------------------- 客户登记 + 结算方式
-    o, n = old[KH], wb[KH]
-    assert [o.cell(2, c).value for c in range(1, 10)] == [h for _, h in KH_SPEC]
-    last = max(r for r in range(KH_R0, o.max_row + 1) if _T(o.cell(r, 2).value))
-    cnt['客户'] = _copy_rows(o, n, KHc, [k for k, _ in KH_SPEC], KH_R0, KH_R0, last - KH_R0 + 1)
-    for i, row in enumerate(SETTLES):
-        for k, v in zip(('name', 'who', 'gkr', 'days', 'note'), row):
-            n[f'{JSc[k]}{JS_R0 + i}'] = v
-    registered = {_T(o.cell(r, 2).value) for r in range(KH_R0, last + 1)}
-    # ---------------------------------------------------------------- 人员登记
-    o, n = old[RY], wb[RY]
-    assert [o.cell(2, c).value for c in range(1, 6)] == [h for _, h in RY_SPEC]
-    lastp = max(r for r in range(RY_R0, o.max_row + 1) if _T(o.cell(r, 2).value))
-    cnt['人员'] = _copy_rows(o, n, RYc, [k for k, _ in RY_SPEC], RY_R0, RY_R0, lastp - RY_R0 + 1)
-    persons = {_T(o.cell(r, 2).value) for r in range(RY_R0, lastp + 1)}
-    for j, p in enumerate(NEW_PERSONS):
-        rr = lastp + 1 + j
-        assert p['name'] not in persons
-        for k, v in p.items():
-            n[f'{RYc[k]}{rr}'] = v
-        _comment(n[f'{RYc["name"]}{rr}'], '12-01 补登：销售录入有他 10 行、资金录入“收承德于海明…”，人员登记没有')
-        notes.append(f'人员登记加了 {p["name"]}（{p["dept"]}、{p["rtype"]}）：销售录入、资金录入有他，人员登记没有')
-    # ---------------------------------------------------------------- 商品登记
-    o, n = old[SP], wb[SP]
-    assert [o.cell(2, c).value for c in range(1, 13)] == [h for _, h in SP_SPEC]
-    cnt['商品'] = _copy_rows(o, n, SPc, [k for k, _ in SP_SPEC], SP_R0, SP_R0, N_SP)
-    prods = {_T(n.cell(r, 2).value) for r in range(SP_R0, SP1 + 1) if _T(n.cell(r, 2).value)}
-    for a, b in PROD_FIX.items():
-        assert b in prods, b
-    # ---------------------------------------------------------------- 任务登记 (right 已完成 → 开账前已完成 later)
-    o, n = old[RW], wb[RW]
-    assert o['A2'].value == '日期★' and o['L2'].value == '已完成' and o['N2'].value == '奖励'
-    cnt['任务'] = _copy_rows(o, n, RWLc, ['ym', 'sp', 'target', 'done'], RW_R0, RW_R0, N_RW)
-    cnt['任务'] += _copy_rows(o, n, RWRc, ['y', 'obj', 'prod', 'metric', 'target', 'award'], RW_R0, RW_R0, N_RW)
-    task_done = {}
-    for i in range(N_RW):
-        v = o.cell(RW_R0 + i, 12).value
-        if isinstance(v, (int, float)):
-            task_done[RW_R0 + i] = v
-    # ---------------------------------------------------------------- 价格调整、期初余额、往来调整 (empty in hers: copy anyway)
-    for sh_, spec, cmap, r0, n_ in ((JG, JG_SPEC, JGc, JG_R0, N_JG), (QY, QY_SPEC, QYc, QY_R0, N_QY), (TZ, TZ_SPEC, TZc, TZ_R0, N_TZ)):
-        o, n = old[sh_], wb[sh_]
-        hs = [(o.cell(r0 - 1, c).value or '').split('\n')[0] for c in range(1, len(spec) + 1)]
-        assert hs == [h.split('\n')[0] for _, h in spec], (sh_, hs)
-        cnt[sh_] = _copy_rows(o, n, cmap, [k for k, _ in spec], r0, r0, n_)
-    # ---------------------------------------------------------------- 保证金登记
-    o, n = old[BZ], wb[BZ]
-    assert o['B2'].value == '厂家' and o['H2'].value == '代理'
-    cnt['保证金'] = _copy_rows(o, n, BZLc, [k for k, _ in BZL_SPEC], BZ_R0, BZ_R0, N_BZ)
-    cnt['保证金'] += _copy_rows(o, n, BZRc, [k for k, _ in BZR_SPEC], BZ_R0, BZ_R0, N_BZ)
-    # ---------------------------------------------------------------- 资金录入
-    o, n = old[ZJ], wb[ZJ]
-    assert [o.cell(10, c).value for c in range(1, 11)][:6] == ['日期★', '账户★', '摘要', '收入', '支出', '余额']
-    nfix = collections.Counter()
-
-    def zfix(k, v, c):
-        if k == 'acct' and _T(v) in ACCT_FIX:
-            nfix[_T(v)] += 1
-            return ACCT_FIX[_T(v)]
-        return v
-    lastz = max(r for r in range(ZJ_R0, o.max_row + 1) if o.cell(r, 1).value is not None)
-    cnt['资金'] = _copy_rows(o, n, ZJc, ['date', 'acct', 'memo', 'inc', 'out', 'cat', 'peer', 'obj', 'note'], ZJ_R0, ZJ_R0,
-                           lastz - ZJ_R0 + 1, fix=zfix)
-    for a, k in nfix.items():
-        notes.append(f'资金录入的账户“{a}”改成“{ACCT_FIX[a]}”（{k} 行，基础资料②里叫{ACCT_FIX[a]}）')
-    # ---------------------------------------------------------------- 采购录入 (keys + her merged invoice groups)
-    o, n = old[GJ], wb[GJ]
-    assert [o.cell(8, c).value for c in range(1, 15)] == [h for _, h in GJ_SPEC]
-    lastg = max(r for r in range(GJ_R0, o.max_row + 1) if o.cell(r, 1).value is not None)
-    pf = []
-
-    def gfix(k, v, c):
-        if k == 'prod' and _T(v) in PROD_FIX:
-            pf.append((c.coordinate, _T(v)))
-            _comment(c, f'原文：{_T(v)}（12-01 改成商品登记里的名字）')
-            return PROD_FIX[_T(v)]
-        return v
-    cnt['采购'] = _copy_rows(o, n, GJc, [k for k, _ in GJ_SPEC if k != 'amt'], GJ_R0, GJ_R0, lastg - GJ_R0 + 1, fix=gfix)
-    for m in list(o.merged_cells.ranges):
-        if m.min_row >= GJ_R0:
-            # cells under the top-left one: no default formula there (Excel keeps only the top-left cell of a merge)
-            for rr in range(m.min_row, m.max_row + 1):
-                for cc in range(m.min_col, m.max_col + 1):
-                    if (rr, cc) != (m.min_row, m.min_col):
-                        n.cell(rr, cc).value = None
-            n.merge_cells(m.coord)
-            cnt['采购合并'] += 1
-    for coord, t in pf:
-        notes.append(f'采购录入 {coord} 商品“{t}”改成“{PROD_FIX[t]}”')
-    # ---------------------------------------------------------------- 销售录入 (her rows 7.. → 9..)
-    o, n = old[XS], wb[XS]
-    assert [o.cell(OLD_XS_HR, c).value for c in range(1, 19)] == [h for _, h in XS_SPEC]
-    lastx = max(r for r in range(OLD_XS_R0, o.max_row + 1) if o.cell(r, 1).value is not None)
-    cnt['销售'] = _copy_rows(o, n, XSc, [k for k, _ in XS_SPEC if k not in ('amt', 'djamt', 'od')], OLD_XS_R0, XS_R0,
-                           lastx - OLD_XS_R0 + 1)
-    for m in list(o.merged_cells.ranges):
-        if m.min_row >= OLD_XS_R0:
-            # her merged 核销状态 over the rows of one 单据: the status she typed holds for every row of it
-            assert m.min_col == m.max_col == 17, m.coord
-            v = o.cell(m.min_row, 17).value
-            for rr in range(m.min_row, m.max_row + 1):
-                n.cell(rr - OLD_XS_R0 + XS_R0, 17).value = v
-            notes.append(f'销售录入她合并的核销状态 {m.coord}（“{v}”）每一行都填上（不合并，每一行自己显示）')
-    sales = []
-    for r in range(XS_R0, XS_R0 + lastx - OLD_XS_R0 + 1):
-        sales.append({k: n[f'{XSc[k]}{r}'].value for k, _ in XS_SPEC})
-    # customers that 销售录入 uses and 客户登记 does not have: add them (业务员、商业 from their sales)
-    miss = collections.OrderedDict()
-    for s in sales:
-        c = _T(s['cus'])
-        if c and c not in registered:
-            miss.setdefault(c, []).append(s)
-    ry_dept = {_T(wb[RY].cell(r, 2).value): _T(wb[RY].cell(r, 3).value) for r in range(RY_R0, RY1 + 1) if _T(wb[RY].cell(r, 2).value)}
-    kn = wb[KH]
-    r = last + 1
-    for c, rows in miss.items():
-        sp = collections.Counter(_T(x['sp']) for x in rows).most_common(1)[0][0]
-        bz = collections.Counter(_T(x['biz']) for x in rows).most_common(1)[0][0]
-        kn[f'{KHc["code"]}{r}'] = f'{r - KH_R0 + 1:02d}'
-        kn[f'{KHc["name"]}{r}'] = c
-        if ry_dept.get(sp) and ry_dept[sp] not in ('公司', '代理'):
-            kn[f'{KHc["region"]}{r}'] = ry_dept[sp]
-        kn[f'{KHc["sp"]}{r}'] = sp
-        kn[f'{KHc["biz"]}{r}'] = bz
-        kn[f'{KHc["note"]}{r}'] = '12-01 补登（销售录入有、客户登记没有）'
-        r += 1
-    if miss:
-        notes.append(f'客户登记加了 {len(miss)} 个客户（销售录入有、客户登记没有，在第 {last + 1}～{r - 1} 行；业务员、商业照他们的销售，'
-                     '区域照业务员的事业部）：' + '、'.join(miss))
-    # ---------------------------------------------------------------- 实时自动库存 (her 3 blocks + 天津市裕景康)
-    o, n = old[KC], wb[KC]
-    assert o['B2'].value == '沧县医药药材' and o['M2'].value == '承德润华医药' and o['X2'].value == '冀德沧州医药'
-    for b, c0 in ((1, 1), (2, 12), (3, 23)):
-        C = kc_cols(b)
-        assert col_letter(c0) == C['no']
-        n[f'{C["biz"]}{KC_HR}'] = o.cell(KC_HR, c0 + 1).value
-        for i in range(N_KC):
-            ro = KC_R0 + i
-            for j, k in enumerate(('no', 'biz', 'prod', 'q0')):
-                v = o.cell(ro, c0 + j).value
-                if v in (None, ''):
-                    continue
-                cc = n[f'{C[k]}{ro}']
-                if k == 'prod' and _T(v) in PROD_FIX:
-                    _comment(cc, f'原文：{_T(v)}（12-01 改成商品登记里的名字）')
-                    notes.append(f'实时自动库存 {cc.coordinate} 商品“{_T(v)}”改成“{PROD_FIX[_T(v)]}”')
-                    v = PROD_FIX[_T(v)]
-                if k == 'q0' and isinstance(v, str):
-                    _comment(cc, f'原文是文字“{v}”（12-01 改成数字）')
-                    notes.append(f'实时自动库存 {cc.coordinate} 期初数量“{v}”是文字，改成数字')
-                    v = float(v) if '.' in v else int(v)
-                cc.value = v
-            for k, off in (('safe', 7), ('count', 9)):
-                v = o.cell(ro, c0 + off).value
-                if v not in (None, ''):
-                    n[f'{C[k]}{ro}'] = v
-    # block 4: 天津市裕景康 (自营): the products bought into it
-    C = kc_cols(4)
-    n[f'{C["biz"]}{KC_HR}'] = YJK
-    g = wb[GJ]
-    yp = []
-    for rr in range(GJ_R0, GJ_R0 + lastg - GJ_R0 + 1):
-        if _T(g[f'{GJc["biz"]}{rr}'].value) == YJK and _T(g[f'{GJc["prod"]}{rr}'].value) not in yp:
-            yp.append(_T(g[f'{GJc["prod"]}{rr}'].value))
-    for i, p in enumerate(yp):
-        n[f'{C["no"]}{KC_R0 + i}'] = str(i + 1)
-        n[f'{C["biz"]}{KC_R0 + i}'] = YJK
-        n[f'{C["prod"]}{KC_R0 + i}'] = p
-    notes.append(f'实时自动库存加了第 4 块“{YJK}”（自营：采购录入进到它的 {"、".join(yp)}；期初数量空着，要补）')
-    # ---------------------------------------------------------------- 直营红包费用、商业费用、后勤工资费用
-    for sh_, spec, cmap, r0, n_, keys in (
-            (HB, HB_SPEC, HBc, HB_R0, N_HB, ['month', 'cus', 'prod', 'qty', 'unit', 'amt', 'policy', 'note']),
-            (FY, FY_SPEC, FYc, FY_R0, N_FY, ['month', 'biz'] + FY_FEES + ['note']),
-            (GZ, GZ_SPEC, GZc, GZ_R0, N_GZ, [k for k, _ in GZ_SPEC if k != 'pay'])):
-        o, n = old[sh_], wb[sh_]
-        hs = [o.cell(HROW[sh_], c).value for c in range(1, len(spec) + 1)]
-        assert [h or '' for h in hs] == [h for _, h in spec], (sh_, hs)
-        cnt[sh_] = _copy_rows(o, n, cmap, keys, r0, r0, n_)
-    return dict(notes=notes, counts=dict(cnt), task_done=task_done, sales=sales, last_sale_row=XS_R0 + lastx - OLD_XS_R0,
-                missing_customers=list(miss))
+# ---------------------------------------------------------------- checks after the build (src = the merged copy, data_only)
+def verify(src, book):
+    xs, gj, zj = src[XS], src[GJ], src[ZJ]
+    cached = book['cached']
+    n_xs = book['used'][XS]
+    bad = {}
+    for r in range(XS_R0, XS_R0 + n_xs):
+        for hc, mc in (('B', 'B'), ('D', 'D'), ('G', 'G'), ('H', 'H')):
+            a, b = cached.get((XS, r, hc)), xs[f'{mc}{r}'].value
+            if (a or '') != (b or '') and not (isinstance(a, (int, float)) and isinstance(b, (int, float)) and abs(a - b) < 0.005):
+                bad.setdefault(hc, []).append((r, a, b))
+    print('销售录入 her defaults vs mine (B 商业, D 业务员, G 单价, H 金额):', {k: len(v) for k, v in bad.items()},
+          {k: v[:3] for k, v in bad.items()})
+    tot_her = sum(v for (s, r, c), v in cached.items() if s == XS and c == 'H' and isinstance(v, (int, float)))
+    tot_me = sum(xs[f'H{r}'].value or 0 for r in range(XS_R0, XS_R0 + n_xs) if isinstance(xs[f'H{r}'].value, (int, float)))
+    print('销售金额合计 her / mine:', round(tot_her, 2), round(tot_me, 2))
+    # 资金录入 balances: her dashboard 期末余额 per account
+    for r in range(3, 10):
+        row = cached.get((ZJ, 'dash', r))
+        if row and row[0]:
+            print('  her account', row[0], 'end balance', row[4])
+    print('red rows per sheet (mirror pc 1..99) are in 首页; see 数据检查')
 
 
-def col_letter(i):
-    from openpyxl.utils import get_column_letter
-    return get_column_letter(i)
+def write_presets(book, path):
+    """presets89.py for the 空白范本: her base data (company, 开账日, accounts without balances, 收支类别, 商业, 结算方式, 人员, 商品),
+    no customers and no 录入"""
+    c = book['cells']
+    jc = c.get(JC, {})
+    cats = []
+    for r in range(JR0, JR0 + N_CAT):
+        row = tuple(jc.get((r, k)) for k in 'GHIJ')
+        if row[0]:
+            cats.append(tuple(v if v is not None else '' for v in row))
+    accs = [(jc[(r, 'D')], None) for r in range(JR0, JR0 + N_ACC) if jc.get((r, 'D'))]
 
-
-def task_pre(wb, task_done):
-    """her right-hand 任务 rows: the 已完成 she typed are the numbers before 开账 (1–10 月: the same as 开账前已达成 of the 11-23 book —
-    王爱华 3,200、马骏 2,688、祝君康 672 and 7,020、今增／越人 354,642). They go to 开账前已完成 (O), and 已完成 (L, the formula) =
-    that + what the entry book counts from 开账."""
-    ws = wb[RW]
-    out = {}
-    for r, typed in task_done.items():
-        c = ws[f'{RWRc["pre"]}{r}']
-        c.value = typed
-        c.comment = Comment(f'12-01：她原来填在“已完成”的 {typed:,.2f}（开账以前的，11-23 版叫开账前已达成）搬到这里；'
-                            '已完成＝这个数＋开账起录入本算的', 'A089')
-        c.comment.width, c.comment.height = 260, 80
-        out[r] = typed
-    return out
-
-
-def fill_report(wb):
-    """her report book's selections: 首页 2026年11月, 产品利润分析 本月"""
-    from rbase89 import HOME, CB
-    wb[HOME]['B4'] = 2026
-    wb[HOME]['D4'] = 11
-    wb[CB]['B3'] = '本月'
-
-
-def verify(src, res):
-    """print the checks on the merged recalculated workbook (values): rows moved, account balances, the report totals, the problems"""
-    from rbase89 import HOME, PLS, ZK, SJJ, NAMES
-    import report89a as RA
-    print('==== 搬资料')
-    for k, v in res.get('counts', {}).items():
-        print(f'  {k}: {v} 格')
-    for t in res.get('notes', []):
-        print('  -', t)
-    print('==== 资金录入 每个账户最后的余额（录入本 F 栏）')
-    z = src[ZJ]
-    last = {}
-    for r in range(ZJ_R0, ZJ1 + 1):
-        a = z[f'{ZJc["acct"]}{r}'].value
-        b = z[f'{ZJc["bal"]}{r}'].value
-        if a not in (None, '') and isinstance(b, (int, float)):
-            last[str(a).strip()] = (r, b)
-    for a, (r, b) in last.items():
-        print(f'  {a}: 第 {r} 行 {b:,.2f}')
-    h, p, k = src[HOME], src[PLS], src[ZK]
-    print('==== 报表本（首页', h['B5'].value, '）')
-    for rr in range(9, 13):
-        print(f'  {h.cell(rr, 1).value}: 本月 {h.cell(rr, 2).value}  本年 {h.cell(rr, 3).value}    '
-              f'{h.cell(rr, 5).value}: {h.cell(rr, 6).value}')
-    for key in ('sales', 'rebate', 'oinc', 'mat', 'dist', 'rpt', 'profit'):
-        rr = RA.PL_ROW[key]
-        print(f'  利润分析表 {p.cell(rr, 1).value.strip()}: 本月 {p.cell(rr, 4).value}')
-    print('==== 录入检查（首页）')
-    rr = 16
-    while h.cell(rr, 1).value not in (None, '合计'):
-        b, c = h.cell(rr, 2).value, h.cell(rr, 3).value
-        if b or c:
-            print(f'  {h.cell(rr, 1).value}: 红字 {b}  注意 {c}')
-        rr += 1
-    print(f'  合计: 红字 {h.cell(rr, 2).value}  注意 {h.cell(rr, 3).value}')
-    s = src[SJJ]
-    from collections import Counter
-    cnt = Counter()
-    for r in range(5, s.max_row + 1):
-        if s.cell(r, 1).value:
-            cnt[(s.cell(r, 1).value, s.cell(r, 4).value)] += 1
-    for (t, m), n in cnt.most_common(40):
-        print(f'  {t}: {m} × {n}')
+    def rows_of(sheet, r0, r1, spec_cols):
+        out = []
+        sc = c.get(sheet, {})
+        for r in range(r0, r1 + 1):
+            d = {k: sc.get((r, L_)) for k, L_ in spec_cols.items() if sc.get((r, L_)) not in (None, '')}
+            if d.get('name'):
+                out.append(d)
+        return out
+    biz = rows_of(SY, SY_R0, SY1, SYc)
+    persons = rows_of(RY, RY_R0, RY1, RYc)
+    products = rows_of(SP, SP_R0, SP1, SPc)
+    kh = c.get(KH, {})
+    settles = []
+    for r in range(JS_R0, JS1 + 1):
+        row = tuple(kh.get((r, JSc[k])) for k in ('name', 'who', 'gkr', 'days', 'note', 'fast'))
+        if row[0]:
+            settles.append(row)
+    lines = ['"""A089 空白范本的基础资料（2026-12-20 从她传来的录入本抄的：公司、开账日、账户（期初空着）、收支类别、商业、结算方式、人员、'
+             '商品；没有客户、没有录入）。migrate89.write_presets 产生，不要手改。"""', 'import datetime', '',
+             f'CO_NAME = {jc.get((SET["name"], "B"))!r}', f'OPEN = {jc.get((SET["open"], "B"))!r}',
+             f'ACCOUNTS = {accs!r}', 'CATS = [']
+    lines += [f'    {t!r},' for t in cats] + [']', 'BIZ = [']
+    lines += [f'    {d!r},' for d in biz] + [']', 'SETTLES = [']
+    lines += [f'    {t!r},' for t in settles] + [']', 'PERSONS = [']
+    lines += [f'    {d!r},' for d in persons] + [']', 'PRODUCTS = [']
+    lines += [f'    {d!r},' for d in products] + [']', 'CUSTOMERS = []', '']
+    open(path, 'w', encoding='utf-8').write('\n'.join(lines))

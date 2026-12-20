@@ -1,8 +1,10 @@
 """Open the A089 report book on its own in LibreOffice, refresh its link to the entry book (separate file in the same folder) until two
 reads agree (at least three reads), and compare every cell of every visible report sheet (columns A..V) with the merged-copy
 recalculation (cells empty in the merged copy must be empty too), count the formula cells of every sheet (hidden 底稿 too) that show
-an error value, then set other 首页 年份、月份、起始日期、截止日期 and show a few figures; the 资产负债表 check must be 0 each time.
-usage: linkcheck89.py [--nolink] <report.xlsx> <merged recalculated copy.xlsx> [年 月 起始 截止 ...]   (- = 空着; dates yyyy-mm-dd)
+an error value, then set other 首页 年份、月份、起始日期、截止日期、利润期间 and show a few figures; the 资产负债表 check must be 0 each
+time (第四版).
+usage: linkcheck89.py [--nolink] <report.xlsx> <merged recalculated copy.xlsx> [年 月 起始 截止 期间 ...]   (- = 空着; dates yyyy-mm-dd;
+       期间 本月／本年／区间)
 --nolink: open the report book without updating the link (WPS / Excel when the link is not refreshed): the values come from the
 link cache build89 writes, and must still match the merged copy."""
 import datetime as dt
@@ -18,7 +20,7 @@ argv = sys.argv[1:]
 NOLINK = '--nolink' in argv          # do not update the link: everything comes from the link cache in the report book
 argv = [a for a in argv if a != '--nolink']
 report, merged = argv[0], argv[1]
-views = [argv[i:i + 4] for i in range(2, len(argv), 4)]
+views = [argv[i:i + 5] for i in range(2, len(argv), 5)]
 EPOCH = dt.datetime(1899, 12, 30)
 m = load_workbook(merged, data_only=True, read_only=True)
 sheets = list(VISIBLE)
@@ -133,18 +135,20 @@ try:
     print(figures(), '| 资产负债表核对:', show(chk), flush=True)
     bad += abs(chk) >= 0.005
     home = d.Sheets.getByName(HOME)
-    for y, mo, lo, hi in views:
-        for ref, x in (('B4', y), ('D4', mo), ('F4', lo), ('H4', hi)):
+    for y, mo, lo, hi, per in views:
+        for ref, x in (('B4', y), ('D4', mo), ('F4', lo), ('H4', hi), ('B5', per)):
             c_ = home.getCellRangeByName(ref)
             if x == '-':
                 c_.setString('')
+            elif ref == 'B5':
+                c_.setString(x)
             elif '-' in x:
                 c_.Value = (dt.datetime.strptime(x, '%Y-%m-%d') - EPOCH).days
             else:
                 c_.Value = int(x)
         d.calculateAll()
         chk = cell(d, HOME, 'F12') or 0
-        print(f'view {y} {mo} {lo} {hi}:', figures(), '| 资产负债表核对:', show(chk), flush=True)
+        print(f'view {y} {mo} {lo} {hi} {per}:', figures(), '| 资产负债表核对:', show(chk), flush=True)
         bad += abs(chk) >= 0.005
         ev = error_cells(d)
         if ev:

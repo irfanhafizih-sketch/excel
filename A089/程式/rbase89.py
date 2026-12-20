@@ -1,35 +1,44 @@
-"""Shared pieces of the A089 report book: sheet names, defined names, references into the entry book, the 首页 selectors
-(年 B4 / 月 D4 / 起始 F4 / 截止 H4) and a writer for the hidden 底稿 tables (one formula row per entry row)."""
+"""Shared pieces of the A089 report book (第四版): sheet names, defined names, references into the entry book, the 首页 selectors
+(年 B4 / 月 D4 / 起始 F4 / 截止 H4 / 利润期间 B5), the mirrors and the hidden table writer.
+
+The report book reads the entry book only through mirrors: a hidden sheet with one row per entry row, read by position
+INDEX(src_<第几张表>_<栏>, ROW()+偏移) (rows inserted or deleted in the entry book never shift the report), only when the row's
+有内容 flag is 1. Every mirror ends with a ▲ row; the names of a mirror's columns include it (insert copied rows above it to make the
+mirror longer). All sums run on the report book's own mirrors and tables."""
 from openpyxl.utils import get_column_letter as CL, column_index_from_string as CI
+from openpyxl.styles import Alignment, Border, Font
+from openpyxl.formatting.rule import FormulaRule
 from common import *
 from layout89 import *
 from calc89 import *
 
-# visible report sheets (her 12-01 names and order; names must differ from the entry sheets: the merged check copy holds both)
-HOME, PLS, ZK, CB, YWC, KLR, YSH, YSM, WHK, YFH, YFM, KXS, GJX, YWG, GPF, HBH, BZJ, FYM, SJJ = (
-    '首页', '利润分析表', '资产负债表', '产品利润分析', '人员利润分析表', '客户利润分析表', '应收汇总', '应收明细', '未回款', '应付汇总',
-    '应付明细', '客户销售', '供应商进货', '业务员工资', '过票费用', '红包汇总', '保证金台账', '费用明细', '数据检查')
-VISIBLE = [HOME, PLS, ZK, CB, YWC, KLR, YSH, YSM, WHK, YFH, YFM, KXS, GJX, YWG, GPF, HBH, BZJ, FYM, SJJ]
+# visible report sheets (her 12-20 names, the five she does not want any more left out; 业务员工资 → 业务员高开)
+HOME, PLS, ZK, CB, KLR, YSH, YFH, KXS, GJX, YWG, SJJ, RSM = (
+    '首页', '利润分析表', '资产负债表', '产品利润分析', '客户利润分析表', '应收汇总', '应付汇总', '客户销售', '供应商进货', '业务员高开',
+    '数据检查', '报表使用说明')
+VISIBLE = [HOME, PLS, ZK, CB, KLR, YSH, YFH, KXS, GJX, YWG, RSM, SJJ]
 SHOWN_HIDDEN = [SJJ]          # she hid 数据检查 (首页 counts the problems; unhide it to see the lines)
-LB, XD, GDD, ZD, QD, JGD, GZD, HBD, TZD, FYD, KD, SD, WD, RD, MD, CD, PXS = (
-    '列表', '销售底稿', '购进底稿', '资金底稿', '期初底稿', '价格底稿', '工资底稿', '红包底稿', '调整底稿', '费用底稿', '库存底稿',
-    '商业底稿', '往来底稿', '人员底稿', '月度底稿', '查询底稿', '排序底稿')
-HIDDEN = [LB, XD, PXS, GDD, ZD, QD, JGD, GZD, HBD, TZD, FYD, KD, SD, WD, RD, MD, CD]
+LB = '列表'
+MIRROR = {XS: '销售镜像', GJ: '采购镜像', ZJ: '资金镜像', HB: '红包镜像', GZ: '工资镜像', TZ: '调整镜像'}
+PREFIX = {XS: 'xm', GJ: 'gm', ZJ: 'zm', HB: 'hm', GZ: 'wm', TZ: 'tm'}
+KD, SD, MD, QD, WD, HZ = '库存底稿', '商业底稿', '月度底稿', '期初底稿', '往来底稿', '汇总底稿'
+HIDDEN = [LB, QD] + [MIRROR[s] for s in LIGHT] + [KD, SD, MD, WD, HZ]
 REPORT_SHEETS = VISIBLE + HIDDEN
 assert not set(REPORT_SHEETS) & set(ENTRY_SHEETS)
 
-D0 = 8                    # first data row of the 底稿 sheets (header on row 7)
-BIG = '9E+15'
-# 往来底稿 row of a pid: customers first, then 商业, 人员, 往来单位
-POFF = {1: 0, 2: N_KH, 3: N_KH + N_SY, 4: N_KH + N_SY + N_RY}
-N_PARTY = N_KH + N_SY + N_RY + N_WL
-NXD = N_QY + N_XS          # 销售底稿 rows: 期初余额 block first (only its 应收账款 rows count), then 销售
-FPKM = 100000             # 发票汇总 key = 商业 × FPKM ＋ 月序 (year×12＋month)
-SKEYM = 10 ** 10           # 销售底稿 pk = 往来底稿 row × SKEYM ＋ key (key = 日期×SKM＋行 < 1E10; 排序底稿 sorts by it); ≤ 15 digits
-assert N_PARTY * SKEYM < 10 ** 15
+GEN = 'General'
+DATE_CN = 'yyyy"年"m"月"d"日"'
+MONEYF = '#,##0.00;[Red]-#,##0.00;"-"'
+MONEYB = '#,##0.00;[Red]-#,##0.00;;@'
+QTYF = '#,##0.##;[Red]-#,##0.##;"-"'
+PCTF = '0.00%;[Red]-0.00%;"-"'
+CNT = '#,##0;[Red]-#,##0;"-"'
+SENT = '▲ 到这里为止（要加长：选中上面一行复制，在这一行插入复制的单元格）'
+YI0 = 2000            # 年月序 = (年－2000)×12＋月
 
 NAMES = {}
 PRINT = {}
+ROWS = {}
 
 
 def nm(name, ref):
@@ -53,22 +62,93 @@ class R:
     def X(self, sheet):
         return f"'[1]{sheet}'!" if self.ext else f"'{sheet}'!"
 
-    def e(self, sheet, col_, row):
-        """one entry cell, absolute (shared.py leaves formulas with [1] alone; LibreOffice reads them over the link)"""
-        return f"{self.X(sheet)}${col_}${row}"
+    def src(self, sheet, col_):
+        """the defined name of a column of an entry sheet, rows 1 .. SRC_N (read by position)"""
+        name = f'src_{SHEET_NO[sheet]}_{col_}'
+        nm(name, f"{self.X(sheet)}${col_}$1:${col_}${SRC_N}")
+        return name
 
 
-def table(ws, prefix, keys, n, rowfn, fmts=None, text_keys=(), title_text=None, r0=D0, name_cols=True, c0=1):
-    """write a hidden calculation table: keys = column keys in order (from column c0), n rows from r0; rowfn(i, rr, c) returns
-    {key: formula or value} for row i (1-based), c(key) gives the cell address of that key in the same row.
-    Defines names prefix_key for every column. Returns {key: column letter}."""
+M = {}               # (prefix, key) -> column letter
+MROWS = {}           # prefix -> (first data row, last data row, sentinel row)
+
+
+def mname(prefix, key):
+    return f'{prefix}_{key}'
+
+
+class Mirror:
+    """a mirror (or any hidden table read by position): header row 1, rows 2..cap+1 data, cap+2 the ▲ row (mirrors only).
+    sheet: the entry sheet (None = a plain table); off: entry row = mirror row + off"""
+    def __init__(self, ws, r, sheet, prefix, cap, off=None, sentinel=True, c0=1):
+        self.ws, self.r, self.sheet, self.prefix, self.cap = ws, r, sheet, prefix, cap
+        self.r1 = cap + 1
+        self.rs = cap + 2 if sentinel else cap + 1
+        self.col = c0
+        self.off = off
+        MROWS[prefix] = (2, self.r1, self.rs)
+        ws.sheet_state = 'hidden'
+        if sentinel:
+            ws.cell(self.rs, c0, SENT).font = F_WARN
+
+    def _new(self, key, header=None):
+        L_ = CL(self.col)
+        head(self.ws, 1, L_, header or f'{self.prefix}_{key}', helper=True)
+        M[(self.prefix, key)] = L_
+        nm(mname(self.prefix, key), loc(self.ws.title, L_, 2, self.rs))
+        self.col += 1
+        return L_
+
+    def read(self, cols, flag_col):
+        """cols: [(key, entry column)]; keys ending '$' are text. The first column is the 有内容 flag (flag_col).
+        The cell under the ▲ row is 1 when the first entry row the mirror does not read has data (the mirror is too short)."""
+        F = self._new('has')
+        name = self.r.src(self.sheet, flag_col)
+        for x in range(2, self.r1 + 1):
+            self.ws.cell(x, CI(F), f'=N(INDEX({name},ROW()+{self.off}))')
+        ov = self.ws.cell(self.rs + 1, CI(F), f'=N(INDEX({name},ROW()-1+{self.off}))')
+        ov.font = F_WARN
+        nm(f'{self.prefix}_over', f"'{self.ws.title}'!${F}${self.rs + 1}")
+        for key, ecol in cols:
+            txt = key.endswith('$')
+            k = key.rstrip('$')
+            L_ = self._new(k)
+            name = self.r.src(self.sheet, ecol)
+            for x in range(2, self.r1 + 1):
+                f = (f'=IF(${F}{x}=0,"",INDEX({name},ROW()+{self.off})&"")' if txt else
+                     f'=IF(${F}{x}=0,0,N(INDEX({name},ROW()+{self.off})))')
+                self.ws.cell(x, CI(L_), f)
+
+    def local(self, key, fn, fmt=GEN):
+        """a computed column: fn(x) -> formula of row x (same-row cells through c(key))"""
+        L_ = self._new(key)
+        for x in range(2, self.r1 + 1):
+            c = self.ws.cell(x, CI(L_), fn(x))
+            if fmt != GEN:
+                c.number_format = fmt
+        return L_
+
+    def c(self, key, x):
+        return f'{M[(self.prefix, key)]}{x}'
+
+    def run(self, key, x):
+        """$X$2:X<x> (from the first row down to this row)"""
+        L_ = M[(self.prefix, key)]
+        return f'${L_}$2:{L_}{x}'
+
+
+def col_of(prefix, key):
+    return M[(prefix, key)]
+
+
+def table(ws, prefix, keys, n, rowfn, fmts=None, text_keys=(), title_text=None, r0=2, c0=1):
+    """a hidden calculation table (fixed rows): rowfn(i, rr, c) → {key: formula} for row i (1-based); names prefix_key"""
     C = {k: CL(c0 + j) for j, k in enumerate(keys)}
     fmts = fmts or {}
-    if title_text:
-        ws['A1'] = title_text
-        ws['A1'].font = F_SECTION
+    if title_text and c0 == 1:
+        ws.cell(r0 - 1, 1).value = None
     for k in keys:
-        head(ws, r0 - 1, C[k], k, helper=True)
+        head(ws, r0 - 1, C[k], f'{prefix}_{k}', helper=True)
     for i in range(1, n + 1):
         rr = r0 + i - 1
         c = lambda k, _rr=rr: f'{C[k]}{_rr}'
@@ -76,14 +156,11 @@ def table(ws, prefix, keys, n, rowfn, fmts=None, text_keys=(), title_text=None, 
         for k, v in f.items():
             cell = ws.cell(rr, CI(C[k]), v)
             cell.number_format = fmts.get(k, GEN if k in text_keys else '#,##0.####')
-    if name_cols:
-        for k in keys:
-            nm(f'{prefix}_{k}', loc(ws.title, C[k], r0, r0 + n - 1))
+    for k in keys:
+        nm(f'{prefix}_{k}', loc(ws.title, C[k], r0, r0 + n - 1))
+    for k in keys:
+        M[(prefix, k)] = C[k]
     return C
-
-
-GEN = 'General'
-DATE_CN = 'yyyy"年"m"月"d"日"'
 
 
 def hidden_names(ws, items, col_label, col_value, row0=2):
@@ -94,46 +171,27 @@ def hidden_names(ws, items, col_label, col_value, row0=2):
         nm(name, f"'{ws.title}'!${col_value}${rr}")
 
 
-def per(rng_, lo, hi):
-    """SUMIFS criteria: value in (lo, hi]"""
-    return f'{rng_},">"&{lo},{rng_},"<="&{hi}'
-
-
-def upto(rng_, d):
-    return f'{rng_},"<="&{d}'
-
-
-def prow(pid):
-    """往来底稿 row (1-based) of a pid (0 when pid is 0)"""
-    return (f'IF({pid}<=0,0,CHOOSE(INT({pid}/{PIDM}),0,{POFF[2]},{POFF[3]},{POFF[4]})+MOD({pid},{PIDM}))')
+def yidx(d):
+    """年月序 of a day: (年－2000)×12＋月"""
+    return f'((YEAR({d})-{YI0})*12+MONTH({d}))'
 
 
 # ---------------------------------------------------------------- visible-report helpers
-MONEYF = '#,##0.00;[Red]-#,##0.00;"-"'
-QTYF = '#,##0.##;[Red]-#,##0.##;"-"'
-PCTF = '0.00%;[Red]-0.00%;"-"'
-
-
-def rtitle(ws, formula, last_col, sub=None):
+def rtitle(ws, formula, last_col, sub=None, sub_h=34):
     title(ws, formula, last_col)
     if sub:
-        note(ws, sub, last_col, height=34)
-
-
-# drop-down lists of the yellow selector cells (names defined on 列表 by ledger89a.build_lb: the list up to its last name)
-SEL_LISTS = {'业务员': 'dvl_ry', '人员': 'dvl_ry', '客户': 'dvl_kh', '商业': 'dvl_sy', '事业部': 'dvl_dept', '厂家': 'dvl_wl',
-             '供应商': 'dvl_wl', '账户': 'dvl_acc', '商品': 'dvl_sp', '对象': 'dvl_obj', '年份': 'dvl_year', '月份': 'dvl_month'}
+        note(ws, sub, last_col, height=sub_h)
 
 
 def sel_dv(ws, cell, lst):
     """a drop-down on a selector cell: lst = a list name (dvl_…) or 'a,b,c'; other text is let through with a warning"""
     from openpyxl.worksheet.datavalidation import DataValidation
-    f1 = lst if lst.startswith('dvl_') else '"' + lst + '"'
+    f1 = lst if not ',' in lst or lst.startswith('dvl_') else '"' + lst + '"'
     d = DataValidation(type='list', formula1=f1, allow_blank=True)
     d.showErrorMessage = True
     d.errorStyle = 'warning'
     d.errorTitle = '不在清单里'
-    d.error = '不在清单里（名字要跟录入本一样）；空着＝全部'
+    d.error = '不在清单里（名字要跟录入本一样）；空着＝默认'
     ws.add_data_validation(d)
     d.add(cell)
     return d
@@ -144,15 +202,13 @@ def selector(ws, cell, label_cell, label, fmt=None, name=None, value=None, lst=N
     c = inp(ws, int(cell[1:]), cell[0], value, fmt)
     if name:
         nm(name, f"'{ws.title}'!${cell[0]}${cell[1:]}")
-    lst = lst or SEL_LISTS.get(label)
     if lst:
         sel_dv(ws, cell, lst)
     return c
 
 
 def mcell(ws, r, col_, f, fmt=MONEYF, bold=False):
-    c = total(ws, r, col_, f, fmt) if bold else auto(ws, r, col_, f, fmt)
-    return c
+    return total(ws, r, col_, f, fmt) if bold else auto(ws, r, col_, f, fmt)
 
 
 def heads_at(ws, row, cols_texts, height=32):
@@ -162,10 +218,9 @@ def heads_at(ws, row, cols_texts, height=32):
 
 
 def lined(ws, rng_, cond):
-    """thin borders on a list block only where the row is in use (cond: formula on the first cell of the row); the static grid and
-    grey fill of the formula cells (auto / mcell) in the block are taken off, so the unused lines stay blank"""
-    from openpyxl.formatting.rule import FormulaRule
-    from openpyxl.styles import Border, Side, PatternFill
+    """thin borders on a list block only where the row is in use (cond on the first cell of the row); the static grid and grey
+    fill of the formula cells in the block are taken off, so the unused lines stay blank"""
+    from openpyxl.styles import Side, PatternFill
     from openpyxl.utils.cell import range_boundaries
     s = Side(style='thin', color='FFBFBFBF')
     ws.conditional_formatting.add(rng_, FormulaRule(formula=[cond], border=Border(left=s, right=s, top=s, bottom=s)))
@@ -184,59 +239,47 @@ def link(ws, r, col_, sheet, text):
     return c
 
 
-CD_NEXT = [1]
+def page(ws, landscape=True, rows=None, area=None):
+    ws.page_setup.orientation = 'landscape' if landscape else 'portrait'
+    ws.page_setup.paperSize = ws.PAPERSIZE_A4
+    ws.page_setup.fitToWidth = 1
+    ws.page_setup.fitToHeight = 0
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+    ws.page_margins.left = ws.page_margins.right = 0.4
+    ws.page_margins.top = ws.page_margins.bottom = 0.5
+    if rows:
+        ws.print_title_rows = rows
+    if area:
+        PRINT[ws.title] = area
 
 
-def cd_table(ws, prefix, keys, n, rowfn, **kw):
-    """a table on 查询底稿 at the next free columns"""
-    C = table(ws, prefix, keys, n, rowfn, c0=CD_NEXT[0], **kw)
-    CD_NEXT[0] += len(keys) + 1
-    return C
+def div(a, b):
+    return f'IF(ABS({b})<0.000001,"",({a})/({b}))'
 
 
-def chain_rows(n, first, nxt):
-    """MINIFS chain of sort keys: row 1 = first, row k = nxt(previous key cell) — returns a list of formulas"""
-    return [first] + [None] * (n - 1)
+def cf_first(ws):
+    """LibreOffice uses only the first conditional format of a cell: the colour rules go before the border-only list rules."""
+    cf = ws.conditional_formatting
+    rules = []
+    for rng_ in list(cf):
+        for rule in rng_.rules:
+            rules.append((str(rng_.sqref), rule))
+    if not rules:
+        return
+    border_only = [(s_, r_) for s_, r_ in rules if r_.dxf is not None and r_.dxf.border is not None and r_.dxf.fill is None
+                   and r_.dxf.font is None]
+    others = [(s_, r_) for s_, r_ in rules if (s_, r_) not in border_only]
+    from openpyxl.formatting.formatting import ConditionalFormattingList
+    ws.conditional_formatting = ConditionalFormattingList()
+    for i, (s_, r_) in enumerate(others + border_only, 1):
+        r_.priority = i
+        ws.conditional_formatting.add(s_, r_)
 
 
-# sort-key offsets of the sources that go into the date-sorted lists (key = 日期×1E5 ＋ offset ＋ row)
-OFFS = {'xd': 0, 'gd': 14000, 'sd': 17500, 'pm': 18000, 'gz': 21000, 'hb': 22000, 'tz': 40000, 'zd': 50000}
-assert NXD < OFFS['gd'] and OFFS['gd'] + N_GJ < OFFS['sd'] and OFFS['sd'] + N_SY * NM < OFFS['pm']
-assert OFFS['pm'] + N_RY * NM < OFFS['gz'] and OFFS['gz'] + N_GZ < OFFS['hb'] and OFFS['hb'] + N_HB < OFFS['tz']
-assert OFFS['tz'] + N_TZ < OFFS['zd'] and OFFS['zd'] + N_ZJ < SKM
-
-
-def src_of(key):
-    """which source a list key comes from: the offset part"""
-    return f'MOD({key},{SKM})'
-
-
-def key_chain(ws, r0, L, srcs, kcol):
-    """a date-sorted list: srcs = [(hidden column, 'MINIFS(... ">"&{p} ...)')] — {p} = the previous key; kcol = the key column.
-    Row r0+t-1 holds the t-th smallest key over all sources (0 when the list has ended)."""
-    for t in range(1, L + 1):
-        rr = r0 + t - 1
-        prev = '0' if t == 1 else f'${kcol}{rr - 1}'
-        parts = []
-        for col_, f in srcs:
-            body = f.format(p=prev)
-            helper(ws, rr, col_, f'={body}' if t == 1 else f'=IF({prev}=0,0,{body})', '0')
-            parts.append(f'IF(${col_}{rr}>0,${col_}{rr},{BIG})')
-        mn = f'MIN({",".join(parts)})'
-        helper(ws, rr, kcol, f'=IF({mn}>={BIG},0,{mn})' if t == 1 else f'=IF({prev}=0,0,IF({mn}>={BIG},0,{mn}))', '0')
-    for col_, _f in srcs:
-        ws.column_dimensions[col_].hidden = True
-    ws.column_dimensions[kcol].hidden = True
-
-
-def small_keys(ws, r0, L, src, kcol, n_name):
-    """a list sorted by key without a chain: row t = the t-th smallest key > 0 of the key column `src` (0 after the end).
-    n_name = a hidden name holding COUNTIF(src, ">0"); the zeros come first in SMALL, so the t-th key is SMALL(src, zeros + t)."""
-    for t in range(1, L + 1):
-        helper(ws, r0 + t - 1, kcol, f'=IF({t}>{n_name},0,SMALL({src},ROWS({src})-{n_name}+{t}))', '0')
-    ws.column_dimensions[kcol].hidden = True
-
-
-def crit(col_, sel):
-    """SUMIFS/MINIFS criteria pair: col = sel when sel > 0, everything (>=0) otherwise"""
-    return f'{col_},IF({sel}>0,{sel},">=0")'
+def rank_cols(ws, r0, n, act, val, idx_col, rank_col):
+    """rank of the active rows by value (largest first; ties by the row's place): rank_col = 1, 2, … (0 = not active)"""
+    for i in range(n):
+        rr = r0 + i
+        a, v, k = f'{act}{rr}', f'{val}{rr}', f'{idx_col}{rr}'
+        A_, V_, K_ = f'${act}${r0}:${act}${r0 + n - 1}', f'${val}${r0}:${val}${r0 + n - 1}', f'${idx_col}${r0}:${idx_col}${r0 + n - 1}'
+        helper(ws, rr, rank_col, f'=IF({a}<>1,0,COUNTIFS({A_},1,{V_},">"&{v})+COUNTIFS({A_},1,{V_},{v},{K_},"<"&{k})+1)', '0')

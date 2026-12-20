@@ -11,6 +11,19 @@ from openpyxl.formula.translate import Translator
 
 CELL = re.compile(r'<c r="([A-Z]+)(\d+)"([^>]*)><f>([^<]*)</f>(<v>[^<]*</v>)?</c>')
 UNESC = {'&quot;': '"', '&apos;': "'"}
+ENT = re.compile(r'&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos);')
+NAMED = {'amp': '&', 'lt': '<', 'gt': '>', 'quot': '"', 'apos': "'"}
+
+
+def _text(s):
+    """the formula text of a <f> element: named entities and numeric character references (a book openpyxl saved without
+    the values written back keeps Chinese names as &#25552; …: compared as they are, no column of such formulas was shared)"""
+    def one(m):
+        e = m.group(1)
+        if e[0] != '#':
+            return NAMED[e]
+        return chr(int(e[2:], 16)) if e[1] in 'xX' else chr(int(e[1:]))
+    return ENT.sub(one, s)
 
 
 def _runs(cells):
@@ -47,7 +60,7 @@ EXT = re.compile(r"\[\d+\]")          # a direct reference into another workbook
 def share_sheet(xml):
     found = defaultdict_list()
     for m in CELL.finditer(xml):
-        f = unescape(m.group(4), UNESC)
+        f = _text(m.group(4))
         if EXT.search(f):
             # LibreOffice cannot resolve an external reference inside a shared formula (it reads #REF!): keep these cells as
             # they are, even when several rows in a row hold the same formula (A102 甲公司: the 7 slots of one 委外加工 row)
