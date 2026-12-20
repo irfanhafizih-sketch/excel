@@ -1,0 +1,25 @@
+{
+  "projectCode": "A089",
+  "date": "2026-12-20",
+  "fileCount": 3,
+  "files": [
+    {
+      "filename": "A089-1_录入本(1).xlsx",
+      "path": "A089-1_录入本(1).xlsx",
+      "bytes": 8592153,
+      "sha256": "21dbb61ec79acde2bee61f54b8bbf459f2e009013e4fbc7c5f9467654a5aee08"
+    },
+    {
+      "filename": "A089-2_报表本(1).xlsx",
+      "path": "A089-2_报表本(1).xlsx",
+      "bytes": 26071323,
+      "sha256": "f0a58385845e99e51eb63912f8f63ed71c9ab3ba5db13ce0448affb65e1e17ef"
+    },
+    {
+      "filename": "第二次调整需求内容-2026.12.20.xlsx",
+      "path": "第二次调整需求内容-2026.12.20.xlsx",
+      "bytes": 2818310,
+      "sha256": "aa3e21796e9dc71514318b51fd071f36730d5cea171495e4141647868b2550ac"
+    }
+  ]
+}
