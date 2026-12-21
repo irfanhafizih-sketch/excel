@@ -101,7 +101,7 @@ def build_ys(ws, hz):
             key = f'IF({i}>n_qno,0,INDEX(xm_kqo,MATCH({i},xm_qno,0)))'
             f = {'key': f'={key}'}
             k = c('key')
-            row_sp = f'INDEX(xm_sp,MATCH({i},xm_qno,0))&""'
+            row_sp = f'INDEX(xm_spn,MATCH({i},xm_qno,0))&""'
             f['name'] = (f'=IF({k}=0,"",IF({k}<={N_KH},INDEX(kh_name,{k})&"",'
                          f'IFERROR(INDEX(xm_cuk,MATCH({k}-{N_KH},xm_cuc,0))&"","")))')
             f['sp'] = f'=IF({k}=0,"",IF({k}>{N_KH},{row_sp},IF(INDEX(kh_sp,{k})&""<>"",INDEX(kh_sp,{k})&"",{row_sp})))'
@@ -126,6 +126,7 @@ def build_ys(ws, hz):
         ws.column_dimensions[CL(5 + m)].width = 13
     ws.freeze_panes = 'D7'
     ROWS['ys'] = dict(rt=rt, rs=rs)
+    shrink(ws, f'B{rt}:C{last}')
     page(ws, True, rows='5:6', area=f"'{YSH}'!$A$1:${lc}${last}")
 
 
@@ -180,6 +181,7 @@ def build_yf(ws, hz):
         ws.column_dimensions[CL(4 + m)].width = 13
     ws.freeze_panes = 'C7'
     ROWS['yf'] = dict(rt1=rt1, rs1=rs1, rt2=rt2, rs2=rs2, rg=rg)
+    shrink(ws, f'B{rt1}:B{last2}')
     page(ws, True, rows='5:6', area=f"'{YFH}'!$A$1:${lc}${rg}")
 
 
@@ -195,7 +197,7 @@ def build_ks(ws, hz):
         key = f'IF({i}>n_qna,0,INDEX(xm_kqa,MATCH({i},xm_qna,0)))'
         f = {'key': f'={key}'}
         k = c('key')
-        row_sp = f'INDEX(xm_sp,MATCH({i},xm_qna,0))&""'
+        row_sp = f'INDEX(xm_spn,MATCH({i},xm_qna,0))&""'
         f['name'] = (f'=IF({k}=0,"",IF({k}<={N_KH},INDEX(kh_name,{k})&"",'
                      f'IFERROR(INDEX(xm_cuk,MATCH({k}-{N_KH},xm_cuc,0))&"","")))')
         f['sp'] = f'=IF({k}=0,"",IF({k}>{N_KH},{row_sp},IF(INDEX(kh_sp,{k})&""<>"",INDEX(kh_sp,{k})&"",{row_sp})))'
@@ -215,6 +217,7 @@ def build_ks(ws, hz):
         ws.column_dimensions[CL(4 + m)].width = 13
     ws.freeze_panes = 'D7'
     ROWS['ks'] = dict(rt=rt, rs=rs)
+    shrink(ws, f'B{rt}:C{last}')
     page(ws, True, rows='5:6', area=f"'{KXS}'!$A$1:${lc}${last}")
 
 
@@ -242,6 +245,7 @@ def build_gs(ws, hz):
         ws.column_dimensions[CL(3 + m)].width = 13
     ws.freeze_panes = 'C7'
     ROWS['gs'] = dict(rt=rt, rs=rs)
+    shrink(ws, f'B{rt}:B{last}')
     page(ws, True, rows='5:6', area=f"'{GJX}'!$A$1:${lc}${last}")
 
 

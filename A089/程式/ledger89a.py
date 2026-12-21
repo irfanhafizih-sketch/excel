@@ -43,6 +43,9 @@ def build_lb(ws, r, home):
                  'TEXT(区间止,"yyyy-mm-dd"))'), GEN),
         ('报_年初k', '=选年*12+1-报_开账mi+1', '0'),
     ]
+    # how long the entry book's 客户、人员、商品 lists are (录_n* cells of 基础资料): rows below are not looked up
+    for k in ('客户', '人员', '商品'):
+        items.append((f'报_n{k}', f'=N({_src_cell(r, JC, JC_HV, JR0 + HV_KEYS.index("录_n" + k))})', '0'))
     SET_LIST[:] = items
     head(ws, 1, 'A', '设置', helper=True)
     head(ws, 1, 'B', '值', helper=True)
@@ -77,15 +80,16 @@ def build_lb(ws, r, home):
         N_SY, sy_row)
 
     # ---- 客户 (names only; the entry book's krow is the place)
-    kh = lambda k, i: _src_cell(r, KH, KHc[k], KH_R0 + i - 1)
+    gate = lambda n, i, look: f'IF({i}>{n},"",{look})'
+    kh = lambda k, i: gate('报_n客户', i, _src_cell(r, KH, KHc[k], KH_R0 + i - 1))
 
     def kh_row(i, rr, c):
         return {'name': f'={kh("name", i)}&""', 'sp': f'={kh("sp", i)}&""'}
     lst('kh', ['name', 'sp'], N_KH, kh_row)
 
     # ---- 人员
-    ry = lambda k, i: _src_cell(r, RY, RYc[k], RY_R0 + i - 1)
-    ryh = lambda k, i: _src_cell(r, RY, RYH[k], RY_R0 + i - 1)
+    ry = lambda k, i: gate('报_n人员', i, _src_cell(r, RY, RYc[k], RY_R0 + i - 1))
+    ryh = lambda k, i: gate('报_n人员', i, _src_cell(r, RY, RYH[k], RY_R0 + i - 1))
 
     def ry_row(i, rr, c):
         # 事业部 (C 列): dk ＝ the first 人员 row (among each name's first row) with the same 事业部, dfirst ＝ that row
@@ -97,7 +101,7 @@ def build_lb(ws, r, home):
     lst('ry', ['name', 'dept', 'rt', 'fa', 'first', 'dkey', 'dk', 'dfirst'], N_RY, ry_row)
 
     # ---- 商品 and 大类 (大类 空着＝自己一类; 赠品计入＝那个大类)
-    sp = lambda k, i: _src_cell(r, SP, SPc[k], SP_R0 + i - 1)
+    sp = lambda k, i: gate('报_n商品', i, _src_cell(r, SP, SPc[k], SP_R0 + i - 1))
 
     def sp_row(i, rr, c):
         return {'name': f'={sp("name", i)}&""', 'cost': f'=N({sp("cost", i)})', 'dj': f'=N({sp("dj", i)})',

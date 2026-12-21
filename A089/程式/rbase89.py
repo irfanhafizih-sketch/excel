@@ -63,9 +63,10 @@ class R:
         return f"'[1]{sheet}'!" if self.ext else f"'{sheet}'!"
 
     def src(self, sheet, col_):
-        """the defined name of a column of an entry sheet, rows 1 .. SRC_N (read by position)"""
+        """the defined name of a column of an entry sheet, rows 1 .. SRC_N (a light sheet) or its last row (a register), read
+        by position"""
         name = f'src_{SHEET_NO[sheet]}_{col_}'
-        nm(name, f"{self.X(sheet)}${col_}$1:${col_}${SRC_N}")
+        nm(name, f"{self.X(sheet)}${col_}$1:${col_}${SRC_N if sheet in LIGHT else SRC_LAST[sheet]}")
         return name
 
 
@@ -101,23 +102,39 @@ class Mirror:
 
     def read(self, cols, flag_col):
         """cols: [(key, entry column)]; keys ending '$' are text. The first column is the 有内容 flag (flag_col).
-        The cell under the ▲ row is 1 when the first entry row the mirror does not read has data (the mirror is too short)."""
+        The cell under the ▲ row is 1 when the first entry row the mirror does not read has data (the mirror is too short).
+        Two rows under ▲: the entry's last row with content (its print cell, row 1 of the flag column): rows below it are not
+        looked up at all (each lookup in another file is slow in LibreOffice)."""
         F = self._new('has')
+        self.F = F
         name = self.r.src(self.sheet, flag_col)
+        last = f'${F}${self.rs + 2}'
+        lc = self.ws.cell(self.rs + 2, CI(F), f'=N(INDEX({name},1))')
+        lc.font = F_HELPER
+        lastn = f'{self.prefix}_lastrow'
+        nm(lastn, f"'{self.ws.title}'!{last}")
+        # by its name, not by the cell address: rows copied and inserted above ▲ (使用说明: making the mirror longer) keep pointing
+        # at it (a pasted $F$n would point at a new row, ops89 ⑤)
         for x in range(2, self.r1 + 1):
-            self.ws.cell(x, CI(F), f'=N(INDEX({name},ROW()+{self.off}))')
+            self.ws.cell(x, CI(F), f'=IF(ROW()+{self.off}>{lastn},0,N(INDEX({name},ROW()+{self.off})))')
         ov = self.ws.cell(self.rs + 1, CI(F), f'=N(INDEX({name},ROW()-1+{self.off}))')
         ov.font = F_WARN
         nm(f'{self.prefix}_over', f"'{self.ws.title}'!${F}${self.rs + 1}")
+        self.read_more(cols)
+
+    def read_more(self, cols, cond=None):
+        """more entry columns of the rows with content; cond(x): a formula of row x, the lookup is made only when it holds (else 0)"""
+        F = self.F
         for key, ecol in cols:
             txt = key.endswith('$')
             k = key.rstrip('$')
             L_ = self._new(k)
             name = self.r.src(self.sheet, ecol)
             for x in range(2, self.r1 + 1):
-                f = (f'=IF(${F}{x}=0,"",INDEX({name},ROW()+{self.off})&"")' if txt else
-                     f'=IF(${F}{x}=0,0,N(INDEX({name},ROW()+{self.off})))')
-                self.ws.cell(x, CI(L_), f)
+                look = f'INDEX({name},ROW()+{self.off})&""' if txt else f'N(INDEX({name},ROW()+{self.off}))'
+                if cond:
+                    look = f'IF({cond(x)},{look},{chr(34) * 2 if txt else 0})'
+                self.ws.cell(x, CI(L_), f'=IF(${F}{x}=0,{chr(34) * 2 if txt else 0},{look})')
 
     def local(self, key, fn, fmt=GEN):
         """a computed column: fn(x) -> formula of row x (same-row cells through c(key))"""
@@ -135,6 +152,16 @@ class Mirror:
         """$X$2:X<x> (from the first row down to this row)"""
         L_ = M[(self.prefix, key)]
         return f'${L_}$2:{L_}{x}'
+
+
+def shrink(ws, ref):
+    """shrink the text of the cells of ref to fit their column (long customer / supplier names stay inside it when printed)"""
+    from openpyxl.styles import Alignment
+    for row in ws[ref]:
+        for c in row:
+            a = c.alignment
+            c.alignment = Alignment(horizontal=a.horizontal, vertical=a.vertical or 'center', wrap_text=False,
+                                    shrink_to_fit=True, indent=a.indent)
 
 
 def col_of(prefix, key):

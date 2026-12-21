@@ -191,6 +191,9 @@ class Model:
             xm.append(row)
         self.xm = xm
         for x in xm:
+            # the names the report shows: registered ones as in 客户登记／人员登记, others as typed
+            x['cusn'] = self.kh[int(x['krow']) - 1]['name'] if x['krow'] > 0 else x['cus']
+            x['spn'] = self.ry[int(x['prw']) - 1]['name'] if x['prw'] > 0 else x['sp']
             x['k'] = self.kof(x['du']) if x['eok'] == 1 else 0
             x['ok'] = 1 if (x['eok'] == 1 and 1 <= x['k'] <= NMm) else 0
             x['yi'] = (ymd(x['du'])[0] - 2000) * 12 + ymd(x['du'])[1] if x['ok'] else 0
@@ -721,7 +724,7 @@ class Model:
             if ck <= N_KH and self.kh[ck - 1]['sp'] != '':
                 sp_of[ck] = self.kh[ck - 1]['sp']
             else:
-                sp_of[ck] = next(x['sp'] for x in ip if x['ck'] == ck)
+                sp_of[ck] = next(x['spn'] for x in ip if x['ck'] == ck)
 
         def ranked(rows_, idx):
             return sorted(rows_, key=lambda t: (-t[2]['gm'], idx(t[0])))
@@ -774,7 +777,7 @@ class Model:
             if ck <= N_KH and self.kh[ck - 1]['sp'] != '':
                 spn = self.kh[ck - 1]['sp']
             else:
-                spn = next(x['sp'] for x in self.xm if x['open'] and x['ck'] == ck)
+                spn = next(x['spn'] for x in self.xm if x['open'] and x['ck'] == ck)
             pre = xround(sum(x['ar'] for x in self.xm if x['open'] and x['ck'] == ck and x['yi'] < y1))
             ms = [xround(sum(x['ar'] for x in self.xm if x['open'] and x['ck'] == ck and x['yi'] == y1 + m)) for m in range(12)]
             rows_.append((i + 1, name, spn, pre, ms))
@@ -812,7 +815,7 @@ class Model:
             if ck <= N_KH and self.kh[ck - 1]['sp'] != '':
                 spn = self.kh[ck - 1]['sp']
             else:
-                spn = next(x['sp'] for x in self.xm if x['ok'] and x['ck'] == ck)
+                spn = next(x['spn'] for x in self.xm if x['ok'] and x['ck'] == ck)
             ms = [xround(sum(x['amt'] for x in self.xm if x['ok'] and x['ck'] == ck and x['yi'] == y1 + m)) for m in range(12)]
             rows_.append((i + 1, name, spn, 0.0, ms))
         self.ks = _rank(rows_, pre=False)

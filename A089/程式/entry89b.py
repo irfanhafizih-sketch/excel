@@ -352,6 +352,14 @@ def build_xs(ws):
                                 f'ISNUMBER({x("qty")}),ISNUMBER({x("amt")})),1,0)'), '0')
         helper(ws, r, H['bpk'], f'=IF({h("ok")}=1,{h("brow")}*1000+{h("prow")},0)', '0')
         helper(ws, r, H['fast'], f'=IF({h("ok")}=0,0,IF({jsr}=0,0,INDEX({js_fast},MAX(1,{jsr}))))', '0')
+        # the small codes packed into two numbers: the report book reads them with two lookups (layout89 PK)
+        helper(ws, r, H['pk1'], (f'=IF({h("has")}=0,0,{h("krow")}+{PK["k1"]}*({h("prow")}+1)+{PK["k2"]}*{h("prw")}'
+                                 f'+{PK["du"]}*{h("du")})'), '0')
+        stc = f'IF({tx(x("st"))}="",0,IFERROR(MATCH({tx(x("st"))},{{"已付清","部分清","未付清"}},0),4))'
+        invc = f'IF({tx(x("inv"))}="",0,IF({tx(x("inv"))}="是",1,IF({tx(x("inv"))}="否",2,3)))'
+        setc = f'IF({tx(x("settle"))}="",0,IF({jsr}>0,{jsr},{PK["settle_bad"]}))'
+        helper(ws, r, H['pk2'], (f'=IF({h("has")}=0,0,{h("rt")}+4*{h("fa")}+16*({h("brow")}+1)+512*{h("bt")}+2048*{h("insc")}'
+                                 f'+4096*{h("ok")}+8192*{h("fast")}+{PK["st"]}*{stc}+{PK["inv"]}*{invc}+{PK["settle"]}*{setc})'), '0')
     hide(ws, H.values())
     R0 = XS_R0
     hh = lambda k: f'${H[k]}{R0}'

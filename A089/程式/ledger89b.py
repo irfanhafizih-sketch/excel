@@ -39,11 +39,27 @@ def codes(pairs, last='0'):
 def build_xm(ws, r):
     m = Mirror(ws, r, XS, 'xm', CAP[XS], XS_OFF)
     H, C = XSH, XSc
-    m.read([('du', H['du']), ('krow', H['krow']), ('prow', H['prow']), ('prw', H['prw']), ('rt', H['rt']), ('fa', H['fa']),
-            ('brow', H['brow']), ('bt', H['bt']), ('insc', H['insc']), ('eok', H['ok']), ('fast', H['fast']),
-            ('cus$', C['cus']), ('sp$', C['sp']), ('st$', C['st']), ('inv$', C['inv']), ('settle$', C['settle']), ('qty', C['qty']),
-            ('amt', C['amt']), ('djamt', C['djamt']), ('p35', C['p35']), ('p165', C['p165']), ('exp', C['exp'])], H['has'])
+    m.read([('pk1', H['pk1']), ('pk2', H['pk2']), ('qty', C['qty']), ('amt', C['amt']), ('djamt', C['djamt']), ('exp', C['exp'])],
+           H['has'])
     c = m.c
+    # the date and the small codes of the row: two packed numbers (layout89 PK), one lookup each in the entry book
+    bits = lambda key, lo, hi: f'INT({c(key, "#")}/{lo})-INT({c(key, "#")}/{hi})*{hi // lo}'
+    dec = lambda key, lo, hi, minus=0: (lambda x: ('=' + (f'IF({c("has", x)}=0,0,{bits(key, lo, hi)}-{minus})' if minus else
+                                                         bits(key, lo, hi))).replace('#', str(x)))
+    m.local('du', lambda x: f'=INT({c("pk1", x)}/{PK["du"]})')
+    for k, key, lo, hi, minus in (('krow', 'pk1', 1, 4096, 0), ('prow', 'pk1', 4096, 1048576, 1), ('prw', 'pk1', 1048576, PK['du'], 0),
+                                  ('rt', 'pk2', 1, 4, 0), ('fa', 'pk2', 4, 16, 0), ('brow', 'pk2', 16, 512, 1), ('bt', 'pk2', 512, 2048, 0),
+                                  ('insc', 'pk2', 2048, 4096, 0), ('eok', 'pk2', 4096, 8192, 0), ('fast', 'pk2', 8192, 16384, 0),
+                                  ('stc', 'pk2', 16384, 131072, 0), ('invc', 'pk2', 131072, 524288, 0),
+                                  ('setc', 'pk2', 524288, 2 ** 40, 0)):
+        m.local(k, dec(key, lo, hi, minus), '0')
+    # 3.5点、16.5点 only on 业务员 rows (they are 0 for the others); the 客户、业务员 text only when it is not registered
+    # (registered: the name in 客户登记／人员登记 at krow／prw)
+    m.read_more([('p35', C['p35']), ('p165', C['p165'])], cond=lambda x: f'{c("rt", x)}=1')
+    m.read_more([('cus$', C['cus'])], cond=lambda x: f'{c("krow", x)}=0')
+    m.read_more([('sp$', C['sp'])], cond=lambda x: f'{c("prw", x)}=0')
+    m.local('cusn', lambda x: f'=IF({c("krow", x)}>0,INDEX(kh_name,{c("krow", x)})&"",{c("cus", x)})')
+    m.local('spn', lambda x: f'=IF({c("prw", x)}>0,INDEX(ry_name,{c("prw", x)})&"",{c("sp", x)})')
     m.local('k', lambda x: f'=IF({c("eok", x)}=1,{kof(c("du", x))},0)', '0')
     m.local('ok', lambda x: f'=IF(AND({c("eok", x)}=1,{c("k", x)}>=1,{c("k", x)}<={NM}),1,0)', '0')
     m.local('yi', lambda x: f'=IF({c("ok", x)}=1,{yidx(c("du", x))},0)', '0')
@@ -79,13 +95,13 @@ def build_xm(ws, r):
     m.local('rb', lambda x: f'={c("fan", x)}+{c("slf", x)}', MONEYF)
     # 应收额: 底价结算的业务员（高开返点不发）＝底价结算金额；其他＝金额. 核销状态 已付清 = cleared
     m.local('ar', lambda x: (f'=IF({c("ok", x)}=0,0,IF(AND({c("rt", x)}=1,{c("fa", x)}=2),{c("djamt", x)},{c("amt", x)}))'), MONEYF)
-    m.local('open', lambda x: f'=IF(AND({c("ok", x)}=1,TRIM({c("st", x)})<>"已付清"),1,0)', '0')
+    m.local('open', lambda x: f'=IF(AND({c("ok", x)}=1,{c("stc", x)}<>1),1,0)', '0')
     m.local('arc', lambda x: f'=IF(AND({c("ok", x)}=1,{c("open", x)}=0,{c("fast", x)}=0),{c("ar", x)},0)', MONEYF)
     m.local('arf', lambda x: f'=IF(AND({c("ok", x)}=1,{c("open", x)}=0,{c("fast", x)}=1),{c("ar", x)},0)', MONEYF)
     m.local('apz', lambda x: f'=IF(AND({c("ok", x)}=1,{c("bt", x)}=2),{c("cost", x)},0)', MONEYF)
     # 商业费用 bases of the row (商业底稿 adds them up by 商业 and month and spreads the fee back by feec)
     fe = lambda x: f'AND({c("ok", x)}=1,{c("brow", x)}>0,{c("qty", x)}>0)'
-    inv = lambda x: f'TRIM({c("inv", x)})="是"'
+    inv = lambda x: f'{c("invc", x)}=1'
     m.local('b1', lambda x: (f'=IF({fe(x)},CHOOSE({sy("b1", x)},{c("amt", x)},0,0,{c("amt", x)}-{c("cost", x)}),0)'), MONEYF)
     m.local('b2', lambda x: f'=IF(AND({fe(x)},{inv(x)}),{c("amt", x)},0)', MONEYF)
     m.local('b3', lambda x: (f'=IF(AND({fe(x)},{inv(x)}),MAX(0,{c("amt", x)}-ROUND({c("qty", x)}*IF({sy("b3", x)}=2,'
@@ -114,12 +130,12 @@ def build_xm(ws, r):
     sts = '{"已付清","部分清","未付清",""}'
     m.local('pc', lambda x: f'=IF({c("has", x)}=0,0,' + codes([
         (f'{c("du", x)}=0', 1), (f'{c("du", x)}<报_开账日', 2), (f'{c("prow", x)}<=0', 3), (f'{c("brow", x)}<=0', 4),
-        (f'TRIM({c("cus", x)})=""', 6), (f'{c("eok", x)}=0', 5), (f'{c("ok", x)}=0', 7),
+        (f'AND({c("krow", x)}=0,TRIM({c("cus", x)})="")', 6), (f'{c("eok", x)}=0', 5), (f'{c("ok", x)}=0', 7),
         (f'{c("krow", x)}=0', 101), (f'AND(TRIM({c("sp", x)})<>"",{c("prw", x)}=0)', 102),
         (f'AND({c("rt", x)}=1,{c("djamt", x)}=0,{c("amt", x)}<>0)', 103),
-        (f'AND({ap(x)},TRIM({c("inv", x)})="")', 104),
-        (f'AND(TRIM({c("settle", x)})<>"",ISNA(MATCH(TRIM({c("settle", x)}),js_name,0)))', 105),
-        (f'ISNA(MATCH(TRIM({c("st", x)}),{sts},0))', 106)]) + ')', '0')
+        (f'AND({ap(x)},{c("invc", x)}=0)', 104),
+        (f'{c("setc", x)}={PK["settle_bad"]}', 105),
+        (f'{c("stc", x)}=4', 106)]) + ')', '0')
     m.local('pcr', lambda x: f'=IF({c("pc", x)}>0,ROW(),0)', '0')
     # compact customer lists (first row of each customer key among: all counted rows / open rows / rows in the 首页 period)
     for tag, cond in (('a', f'{c("ok", "#")}=1'), ('o', f'{c("open", "#")}=1'), ('p', f'{c("ip", "#")}=1')):

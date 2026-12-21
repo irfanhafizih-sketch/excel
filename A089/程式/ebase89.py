@@ -195,12 +195,13 @@ def price_expr(field, prod, d):
 
 
 def print_to_last(ws, sh, used_cols, hc, last, first_row):
-    """print the header and the rows filled in so far (rows down to SRC_N looked at: rows copied below the reserve count too);
-    the last row goes in the hidden cell hc of row 1. LOOKUP(2,1/…) not SUMPRODUCT(MAX(…)) (WPS, A013 门窗)."""
+    """print the header and the rows filled in so far: the last row with 有内容 (the has column hc, rows down to SRC_N: rows
+    copied below the reserve count too) goes in the hidden cell hc of row 1; the report book's mirrors read rows only down to it.
+    LOOKUP(2,1/…) not SUMPRODUCT(MAX(…)) (WPS, A013 门窗). used_cols: kept for the callers (the has column covers them)."""
     hr = HROW[sh]
-    filled = '+'.join(f'(LEN(${c}${hr}:${c}${SRC_N})>0)' for c in used_cols)
+    rng_ = f'${hc}${hr}:${hc}${SRC_N}'
     c = ws[f'{hc}1']
-    c.value = f'=MAX({ROW0[sh]},IFERROR(LOOKUP(2,1/(({filled})>0),ROW(${used_cols[0]}${hr}:${used_cols[0]}${SRC_N})),{ROW0[sh]}))'
+    c.value = f'=MAX({ROW0[sh]},IFERROR(LOOKUP(2,1/({rng_}=1),ROW({rng_})),{ROW0[sh]}))'
     c.font = F_HELPER
     c.number_format = '0'
     PRINT_AREAS[sh] = f"'{sh}'!$A${first_row}:INDEX('{sh}'!${last}$1:${last}${SRC_N},'{sh}'!${hc}$1)"

@@ -131,6 +131,9 @@ N_CAT = cap(80, 40)
 CAT1 = JR0 + N_CAT - 1
 CATc = dict(name='G', type='H', item='I', note='J')
 JC_HL, JC_HV = 'L', 'M'          # hidden helper cells of the entry book (column L label, M value): 录_* names
+# their order (row JR0 + position): the report book reads 录_n客户、录_n人员、录_n商品 (how long the lists are) by position
+HV_KEYS = (['录_开账日', '录_最后日', '录_今日', '录_范围', '录_符号', '录_快递词']
+           + ['录_n' + k for k in ('账户', '类别', '商业', '客户', '人员', '商品', '结算')])
 
 # ---------------------------------------------------------------- 商业登记 (title row 1, header row 2, data from row 3)
 SY_HR, SY_R0 = 2, 3
@@ -245,8 +248,12 @@ XS_SPEC = [('date', '日期★'), ('biz', '出库商业★'), ('cus', '客户名
            ('p35', '3.5点\n（不开票：高开×3.5%）'), ('p165', '16.5点\n（开票：高开×16.5%）'),
            ('st', '核销状态（已付清/部分清/未付清）')]
 XSc = cols_of(XS_SPEC)                                      # A..R
-XSH_KEYS = ['has', 'du', 'krow', 'prow', 'prw', 'rt', 'fa', 'brow', 'bt', 'insc', 'ok', 'bpk', 'fast']
-XSH = cols_of([(k, k) for k in XSH_KEYS], 20)               # T..AF
+XSH_KEYS = ['has', 'du', 'krow', 'prow', 'prw', 'rt', 'fa', 'brow', 'bt', 'insc', 'ok', 'bpk', 'fast', 'pk1', 'pk2']
+XSH = cols_of([(k, k) for k in XSH_KEYS], 20)               # T..AH (pk1, pk2: the row's small codes packed, one lookup each for the report)
+# pk1 = krow + 4096×(prow+1) + 1048576×prw + 134217728×du (日期, 0 或 36526～73050);  pk2 = rt + 4×fa + 16×(brow+1) + 512×bt + 2048×insc + 4096×ok + 8192×fast
+#       + 16384×核销状态码 (0 空, 1 已付清, 2 部分清, 3 未付清, 4 别的字) + 131072×发票情况码 (0 空, 1 是, 2 否, 3 别的字)
+#       + 524288×结款方式码 (0 空, 1..20 结算方式表第几行, 31 不在表里)
+PK = dict(k1=4096, k2=1048576, du=2 ** 27, st=16384, inv=131072, settle=524288, settle_bad=31)
 
 # ---------------------------------------------------------------- 实时自动库存 (blocks side by side; header row 2, data from row 3)
 KC_HR, KC_R0 = 2, 3
@@ -308,6 +315,10 @@ HAS_KEYS = {ZJ: ['date', 'acct', 'memo', 'inc', 'out', 'cat', 'peer', 'obj'],
             XS: ['date', 'biz', 'cus', 'sp', 'prod', 'qty'],
             HB: ['month', 'cus', 'prod', 'unit'], GZ: ['month', 'name'], TZ: ['date', 'obj', 'atype', 'amt']}
 SHEET_NO = {s: i + 1 for i, s in enumerate(ENTRY_SHEETS)}
+# how far the report book's src_ names read: a light sheet down to SRC_N (its mirror can be made longer); a register (fixed rows)
+# only down to its last row and a margin (a lookup in another file copies the whole range in LibreOffice)
+SRC_LAST = {JC: max(CAT1, ACC1, JR0 + len(SET_KEYS)) + 20, SY: SY1 + 20, KH: max(KH1, JS1) + 20, RY: RY1 + 20, SP: SP1 + 20,
+            RW: RW1 + 20, JG: JG1 + 20, QY: QY1 + 20, BZ: BZ1 + 20, KC: KC1 + 20, FY: FY1 + 20}
 # the light sheets' rows end at PHYS[sheet] (set by build_entry: rows in use + RESERVE); the last row of their whole-column ranges
 COLMAX = {ZJ: ZJ_R0 + CAP[ZJ] + 2000, GJ: GJ_R0 + CAP[GJ] + 1000, XS: XS_R0 + CAP[XS] + 4000, HB: HB_R0 + CAP[HB] + 500,
           GZ: GZ_R0 + CAP[GZ] + 300, TZ: TZ_R0 + CAP[TZ] + 400}

@@ -77,6 +77,7 @@ def _names(wb):
     for nm_, (sh_, c_, r0, r1) in LIST_OF.items():
         r_ = rng(sh_, c_, r0, r1)
         HV.append((f'录_n{nm_[2:]}', f'{nm_[2:]}清单有几行', f'=IFERROR(LOOKUP(2,1/({r_}<>""),ROW({r_}))-{r0 - 1},0)', '0'))
+    assert [h[0] for h in HV] == HV_KEYS, [h[0] for h in HV]
     for i, (name, _l, _f, _fmt) in enumerate(HV):
         add_name(wb, name, cell(JC, JC_HV, JR0 + i))
     for nm_, (sh_, c_, r0, r1) in LIST_OF.items():

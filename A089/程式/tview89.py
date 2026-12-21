@@ -274,7 +274,7 @@ def expect_reports(m):
         rr = R['tot'] + 1 + t
         if t < len(rows_):
             x = rows_[t]
-            vals = dict(A=x['du'], B=x['cus'], C=x['prod'], D=x['qty'], E=x['price'], F=x['amt'], G=x['djamt'], H=x['inv'],
+            vals = dict(A=x['du'], B=x['cusn'], C=x['prod'], D=x['qty'], E=x['price'], F=x['amt'], G=x['djamt'], H=x['inv'],
                         I=x['p35'], J=x['p165'], K=x['exs'], L=x['fan'])
             for L_, v in vals.items():
                 d[(rr, L_)] = v

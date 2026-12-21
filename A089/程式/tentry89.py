@@ -428,8 +428,16 @@ class E:
             ok = 1 if (du >= self.open and du > 0 and trim(x('cus')) != '' and prow > 0 and brow > 0 and isnum(qty) and isnum(amt)) else 0
             bpk = brow * 1000 + prow if ok else 0
             fast = 0 if (ok == 0 or jsr == 0) else self.v[KH][(JS_R0 + jsr - 1, JSH['fast'])]
+            stt, invt, sett = trim(x('st')), trim(inv), trim(settle)
+            stc = 0 if stt == '' else ({'已付清': 1, '部分清': 2, '未付清': 3}.get(stt, 4))
+            invc = 0 if invt == '' else ({'是': 1, '否': 2}.get(invt, 3))
+            setc = 0 if sett == '' else (jsr if jsr > 0 else PK['settle_bad'])
+            pk1 = 0 if not has else krow + PK['k1'] * (prow + 1) + PK['k2'] * prw + PK['du'] * du
+            pk2 = 0 if not has else (rt + 4 * fa + 16 * (brow + 1) + 512 * bt + 2048 * insc + 4096 * ok + 8192 * N(fast)
+                                     + PK['st'] * stc + PK['inv'] * invc + PK['settle'] * setc)
             for k, val in (('has', has), ('du', du), ('krow', krow), ('prow', prow), ('prw', prw), ('rt', rt), ('fa', fa),
-                           ('brow', brow), ('bt', bt), ('insc', insc), ('ok', ok), ('bpk', bpk), ('fast', fast)):
+                           ('brow', brow), ('bt', bt), ('insc', insc), ('ok', ok), ('bpk', bpk), ('fast', fast), ('pk1', pk1),
+                           ('pk2', pk2)):
                 self.put(XS, r, H[k], val)
             self.xsrows.append(dict(r=r, has=has, du=du, ok=ok, bpk=bpk, qty=N(qty) if isnum(qty) else 0.0, amt=amt, djamt=djamt,
                                     cus=x('cus'), prod=x('prod'), sp=sp, biz=biz, date=x('date'), st=x('st'), fast=fast))

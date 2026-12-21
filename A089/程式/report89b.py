@@ -171,7 +171,8 @@ def build_cb(ws, hz):
     widths(ws, {'A': 7, 'B': 30, 'C': 14, 'D': 14, 'E': 14, 'F': 13, 'G': 13, 'H': 11, 'I': 11, 'J': 14, 'K': 10})
     ws.freeze_panes = 'C4'
     ROWS['cb'] = dict(rt1=rt1, ro1=ro1, rs1=rs1, rt2=rt2, ro2=ro2, rs2=rs2, rt3=rt3, ro3=ro3, rs3=rs3, rc=rc)
-    page(ws, True, rows='4:5', area=f"'{CB}'!$A$1:$K${rc + 2}")
+    shrink(ws, f'B5:B{last3}')
+    page(ws, True, area=f"'{CB}'!$A$1:$K${rc + 2}")
 
 
 # ===================================================================================== 客户利润分析表
@@ -190,7 +191,7 @@ def build_kl(ws, hz):
 
     def extra(i, c):
         k = c('key')
-        row_sp = f'INDEX(xm_sp,MATCH({i},xm_qnp,0))&""'
+        row_sp = f'INDEX(xm_spn,MATCH({i},xm_qnp,0))&""'
         return {'sp': (f'=IF({k}=0,"",IF({k}>{N_KH},{row_sp},IF(INDEX(kh_sp,{k})&""<>"",INDEX(kh_sp,{k})&"",{row_sp})))')}
     _profit_table(ws, hz, 'kp', LK, key, name, 'xm_ckp', 'hm_ckp', extra=extra)
     cols = ['D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L']
@@ -202,6 +203,7 @@ def build_kl(ws, hz):
     widths(ws, {'A': 7, 'B': 30, 'C': 12, 'D': 14, 'E': 14, 'F': 14, 'G': 13, 'H': 13, 'I': 11, 'J': 11, 'K': 14, 'L': 10})
     ws.freeze_panes = 'D6'
     ROWS['kl'] = dict(rt=rt, ro=ro, rs=rs, rc=rc)
+    shrink(ws, f'B4:C{last}')
     page(ws, True, rows='4:5', area=f"'{KLR}'!$A$1:$L${rc}")
 
 
@@ -299,13 +301,13 @@ def build_yw(ws, hz, r):
             if k == 'du':
                 v = f'INDEX(xm_du,{i_})'
             elif k == 'cus':
-                v = f'INDEX(xm_cus,{i_})&""'
+                v = f'INDEX(xm_cusn,{i_})&""'
             elif k == 'prod':
                 v = f'INDEX({src(XSc["prod"])},{mr}+{XS_R0 - 2})&""'
             elif k == 'price':
                 v = f'N(INDEX({src(XSc["price"])},{mr}+{XS_R0 - 2}))'
             elif k == 'inv':
-                v = f'INDEX(xm_inv,{i_})&""'
+                v = f'INDEX({src(XSc["inv"])},{mr}+{XS_R0 - 2})&""'
             else:
                 v = f'INDEX(xm_{k},{i_})'
             f = f'=IF({mr}=0,"",{v})'
