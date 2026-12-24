@@ -137,9 +137,24 @@ def t_real(U, tmp):
             p = pr.get((202609, x['牌']), pr.get((202609, x['名']), pr[(202609, x['组'])])).get(G.WS)
             assert abs(e * p - (ws[f'K{r}'].value or 0) - v) < 0.01, (r, x['名']); m += 1
     print('9月往返单价跟原表公式一样', m, '行')
+    # 10 月工资表括号里写的单价，一格一格跟【趟数录入】找到的单价比（自己再从原表读一次）
+    raw = load_workbook(f'{U}/{G.F10}')['10月工资']; ts = wb[Z.S_TS]; n3 = b3 = 0
+    special = {'M6': {('杰峰-安庆', 0): 1060, ('杰峰-安庆', 1): 950}, 'X6': {('顺威-短驳', 0): 180}, 'H8': {('安庆福莱克斯器具', 1): 450}, 'I8': {('马鞍山奥特佳', 1): 1100}, 'Y14': {('高普', 0): 1300}, 'E18': {('瑞昌', 0): 1400},
+               'G18': {('福莱克斯', 1): 950}, 'I18': {('马鞍山奥特佳', 1): 1100}, 'M18': {('杰峰-安庆', 1): 950}, 'E20': {('一体化', 0): 1400, ('瑞昌', 1): 1400}, 'I20': {('马鞍山奥特佳', 1): 1100}, 'M20': {('杰峰-安庆', 1): 950},
+               'E22': {('瑞昌', 0): 1400}, 'E25': {('瑞昌', 0): 1400}, 'X26': {('顺威-安庆', 0): 1400}, 'E27': {('禾瑞', 0): 1300}, 'F69': {('成飞', 0): 1940}, 'E81': {('瑞昌', 0): 1400}}
+    for i, x in enumerate(d['trips']):
+        if x['月'] != 202610: continue
+        for co, p in G.C10.items():
+            t = raw[f'{co}{x["源行"]}'].value
+            if not isinstance(t, str) or not re.search(r'[（(]\d', t): continue
+            m1 = re.fullmatch(r'\s*(\d+)（(\d+)）\s*', t); ref = f'{co}{x["源行"]}'
+            for (pj, way), v in (special[ref] if ref in special else {(p, 0): int(m1[2])}).items():
+                n3 += 1; c1 = ts.cell(Z.T0 + i, (Z.TS_V0 if way else Z.TS_U0) + Z.PROJ.index(pj)).value
+                if c1 != v or (m1 and ref not in special and ts.cell(Z.T0 + i, Z.TS_W0 + Z.PROJ.index(pj)).value != int(m1[1])): b3 += 1; print('单价跟10月工资表不一样', ref, x['名'], t, c1)
+    print('10月工资表括号里的单价', n3, '个，', b3, '个不一样'); assert n3 > 90
     for s, mm in (('核对', 202610),):
         w = wb[s]; print([w.cell(r, 3).value for r in range(5, 14)], [w.cell(r, 4).value for r in range(16, 24)])
-    return bad + b2
+    return bad + b2 + b3
 
 
 def t_alt(U, tmp):
@@ -150,12 +165,13 @@ def t_alt(U, tmp):
         if G.JM in x['p'] and i % 2:
             t = split(x['p'].pop(G.JM))[0]; x['身份'] = Z.ROLES[i // 2 % 3]
             a = t // 3; x['p'].update({k: v for k, v in (('金美-短驳', t - 2 * a), ('金美-城南', a), ('金美-超三', a)) if v})
+        if i % 7 == 0: x['p'][Z.PROJ[-1]] = 2 if i % 2 else '1往返1单程'          # 第 60 个项目也要一路算到工资表
         if G.RQ in x['p']: x['p']['三方库-四期'] = '5往返3单程'; x['身份'] = '车辆'
     pr = []
     for m, w, way, p, l, n in d['prices']:
         p = dict(p)
         if w in dict(Z.GROUPS):
-            for k in Z.PROJ[:26]:
+            for k in Z.PROJ[:26] + ['顺威-短驳', Z.PROJ[-1]]:
                 if k not in p and rnd.random() < (0.8 if way == '往返' else 0.4): p[k] = rnd.choice([120, 180.5, 260, 900, 1333.33])
         pr.append((m, w, way, p, l, n))
     pr.append((202610, '皖B69981', '往返', {'高普': 1234}, set(), '')); pr.append((202610, '许豪', '往返', {'成飞': 1999}, set(), '')); pr.append((202608, '9.6三桥', '往返', {'乐普': 1}, set(), ''))

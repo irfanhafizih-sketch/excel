@@ -74,8 +74,8 @@ def names(wb):
 
 def base(wb, d):
     ws = wb.create_sheet(S_JC)
-    title(ws, '基础资料', '黄色要填，灰色是公式。车组、项目加在下面的空格里；改项目名称，单价表和趟数录入的表头会跟着改。')
-    for c, t in ((1, '① 车组'), (5, '② 项目'), (8, '③ 身份（短驳用）'), (11, '④ 油卡姓名对照'), (15, '⑤ 参数')):
+    title(ws, '基础资料', '黄色要填，灰色是公式。加车组填在空格里；加项目就把「备用」改成新名字，单价表、趟数录入、汇总的表头会跟着改。')
+    for c, t in ((1, '① 车组'), (5, f'="② 项目（共{NP}个，备用"&COUNTIF($F${J0}:$F${J0 + NP - 1},"备用*")&"个）"'), (8, '③ 身份（短驳用）'), (11, '④ 油卡姓名对照'), (15, '⑤ 参数')):
         cell(ws, 4, c, t, F(bold=True, size=11, color='1F3864'), box=False)
     for c, t in ((1, '序号'), (2, '车组（车队）'), (3, '发不发工资'), (5, '序号'), (6, '项目名称'), (8, '身份'), (9, '扣加油费'), (11, '油卡上的姓名'), (12, '归到（承运人）'), (13, '说明'), (15, '参数'), (16, '填这里'), (17, '说明')):
         head(ws, 5, c, t)
@@ -111,7 +111,7 @@ def price(wb, d):
     for k, t in (('序', '序号'), ('月', '从哪个月起'), ('对象', '适用对象（车组／身份／承运人／车牌号）'), ('方式', '往返／单程'), ('备注', '备注'), ('核对', '核对'), ('方', '方式'), ('键', '键')):
         head(ws, D_HEAD, DJ[k], t, GRY if k in ('方', '键', '核对') else HEAD)
     for i in range(NP):
-        head(ws, D_HEAD, DJ_P0 + i, f'={S_JC}!$F${J0 + i}')
+        head(ws, D_HEAD, DJ_P0 + i, f'={S_JC}!$F${J0 + i}&""')
     ws.row_dimensions[D_HEAD].height = 62; ws.row_dimensions[D_BLANK].hidden = True
     rows = d['prices'] if d else []
     for r in range(D0, D0 + D_LAID):
@@ -137,6 +137,8 @@ def price(wb, d):
     for c in range(1, DJ['键'] + 1): ws.column_dimensions[L(c)].width = 9.5
     for k, w in (('序', 6), ('月', 10), ('对象', 22), ('方式', 8), ('备注', 40), ('核对', 26)): ws.column_dimensions[L(DJ[k])].width = w
     for k in ('方', '键'): ws.column_dimensions[L(DJ[k])].hidden = True
+    for j, p in enumerate(PROJ):
+        if p.startswith('备用'): ws.column_dimensions[L(DJ_P0 + j)].width = 6.5
     ws.freeze_panes = ws.cell(D_BLANK, DJ_P0)
 
 
@@ -173,12 +175,13 @@ def trip_formulas(r):
     f['运费'] = f'=IF({a["键"]}="",0,ROUND(SUMPRODUCT({w(0)}:{w(NP - 1)},{u(0)}:{u(NP - 1)})+SUMPRODUCT({dd(0)}:{dd(NP - 1)},{v(0)}:{v(NP - 1)}),2))'
     f['应发数'] = f'=IF(OR({a["属性"]}<>"发工资",{a["不结"]}="是"),0,ROUND(SUM({a["运费"]},{a["拼货"]},{a["高速"]},{a["其他加"]})-SUM({a["油费"]},{a["焊退"]},{a["预支"]},{a["其他扣"]}),2))'
     f['应发'] = f'=IF({a["属性"]}="发工资",{a["应发数"]},"")'
-    half = NP // 2
-    for n, (j0, j1) in enumerate(((0, half), (half, NP)), 1):
+    for n in range(1, N_CUT + 1):
+        j0, j1 = (n - 1) * 20, min(n * 20, NP)
         f[f'缺{n}'] = '=IF(' + a['键'] + '="","",' + '&'.join(f'IF({w(j)}>0,IF({u(j)}="",{h(j)}&{w(j)}&"趟、",""),"")&IF({dd(j)}>0,IF({v(j)}="",{h(j)}&"单程"&{dd(j)}&"趟、",""),"")&IF({w(j)}+{dd(j)}>0,"",IF({x(j)}="","",IF(ISNUMBER({x(j)}),"",{h(j)}&"看不懂、")))' for j in range(j0, j1)) + ')'
         f[f'算{n}'] = '=IF(' + a['键'] + '="","",' + '&'.join(f'IF({w(j)}>0,"＋"&{h(j)}&{w(j)}&"×"&IF({u(j)}="","？",{u(j)}),"")&IF({dd(j)}>0,"＋"&{h(j)}&"单程"&{dd(j)}&"×"&IF({v(j)}="","？",{v(j)}),"")' for j in range(j0, j1)) + ')'
-    f['缺价'] = f'={a["缺1"]}&{a["缺2"]}'
-    f['算式'] = (f'=IF({a["键"]}="","",MID({a["算1"]}&{a["算2"]}&' + '&'.join(f'IF(N({a[k]})=0,"","{s}{t}"&{a[k]})' for k, s, t in (('拼货', '＋', '拼货'), ('高速', '＋', '高速费'), ('其他加', '＋', '其他'), ('油费', '－', '加油费'), ('焊退', '－', '焊退'), ('预支', '－', '预支/油卡'), ('其他扣', '－', '其他扣'))) + ',IF(LEFT(' + a['算1'] + '&' + a['算2'] + ',1)="＋",2,1),2000))')
+    f['缺价'] = '=' + '&'.join(a[f'缺{n}'] for n in range(1, N_CUT + 1))
+    calc = '&'.join(a[f'算{n}'] for n in range(1, N_CUT + 1))
+    f['算式'] = (f'=IF({a["键"]}="","",MID({calc}&' + '&'.join(f'IF(N({a[k]})=0,"","{s}{t}"&{a[k]})' for k, s, t in (('拼货', '＋', '拼货'), ('高速', '＋', '高速费'), ('其他加', '＋', '其他'), ('油费', '－', '加油费'), ('焊退', '－', '焊退'), ('预支', '－', '预支/油卡'), ('其他扣', '－', '其他扣'))) + ',IF(LEFT(' + calc + ',1)="＋",2,1),2000))')
     f['排序'] = f'=IF({a["属性"]}<>"发工资","",IF({a["首"]}=1,{a["月"]}*10000000+{a["组序"]}*100000+{i},""))'
     f['定'] = f'=IF({a["属性"]}<>"发工资","",IF(COUNTIFS(趟_键组,{a["键组"]},趟_缺价,"?*")>0,"缺",IF(SUMIFS(趟_往返数,趟_键组,{a["键组"]})+SUMIFS(趟_单程数,趟_键组,{a["键组"]})=0,"无","定")))'
     f['无油'] = f'=IF(OR({a["属性"]}<>"发工资",{a["定"]}="无",{a["不结"]}="是"),0,IF({a["首"]}<>1,0,IF(SUMIFS(趟_油原,趟_键组,{a["键组"]})+SUMIFS(趟_预支,趟_键组,{a["键组"]})=0,1,0)))'
@@ -210,13 +213,13 @@ def trips(wb, d):
         ws.merge_cells(start_row=4, start_column=c0, end_row=4, end_column=c1)
         for c in range(c0, c1 + 1): cell(ws, 4, c, t if c == c0 else None, F(bold=True), fl, CEN)
     band(TS['月'], TS['身份'], '谁、哪辆车', HEAD); band(TS_P0, TS_P0 + 25, '各项目趟数', SUB); band(TS_P0 + 26, TS_P0 + 30, '金美短驳（分地点，按身份的价）', SUB); band(TS_P0 + 31, TS_P0 + 35, '瑞琪（分路线，按身份的价）', SUB)
-    band(TS_P0 + 36, TS_P0 + 39, '备用', SUB); band(TS['拼货'], TS['其他加'], '加的钱（元）', HEAD); band(TS['焊退'], TS['其他扣'], '扣的钱（元）', HEAD); band(TS['不结'], TS['备注'], '其他', HEAD); band(TS['往返数'], TS['算式'], '自动算（不用填）', GRY)
+    band(TS_P0 + 36, TS_P0 + NP - 1, '其他、备用（名称在【基础资料】② 改）', SUB); band(TS['拼货'], TS['其他加'], '加的钱（元）', HEAD); band(TS['焊退'], TS['其他扣'], '扣的钱（元）', HEAD); band(TS['不结'], TS['备注'], '其他', HEAD); band(TS['往返数'], TS['算式'], '自动算（不用填）', GRY)
     for k, t in HEADS.items():
         head(ws, T_HEAD, TS[k], t, GRY if k in AUTO else HEAD)
-    for k in ('缺价', '组序', '属性', '键', '键人', '键组', '首', '键次', '油原', '价1', '价2', '价3', '单1', '单2', '单3', '排序', '应发数', '定', '无油', '缺1', '缺2', '算1', '算2'):
+    for k in ('缺价', '组序', '属性', '键', '键人', '键组', '首', '键次', '油原', '价1', '价2', '价3', '单1', '单2', '单3', '排序', '应发数', '定', '无油', *CUTS):
         head(ws, T_HEAD, TS[k], k, GRY)
     for j in range(NP):
-        head(ws, T_HEAD, TS_P0 + j, f'={S_JC}!$F${J0 + j}', SUB)
+        head(ws, T_HEAD, TS_P0 + j, f'={S_JC}!$F${J0 + j}&""', SUB)
         for c0, t in ((TS_W0, '往返'), (TS_D0, '单程'), (TS_U0, '往返价'), (TS_V0, '单程价')):
             head(ws, T_HEAD, c0 + j, f'{t}{j + 1}', GRY)
     ws.row_dimensions[T_HEAD].height = 62
@@ -243,6 +246,8 @@ def trips(wb, d):
     ws.conditional_formatting.add(f'{T("应发")}{T0}:{T("应发")}{last}', FormulaRule(formula=[f'OR(${T("定")}{T0}="缺",${T("定")}{T0}="无")'], font=Font(color='B45F06', italic=True)))
     ws.conditional_formatting.add(f'A{T0}:{T("备注")}{last}', FormulaRule(formula=[f'AND(${T("月")}{T0}<>"",${T("月")}{T0}<>${T("月")}{T0 - 1})'], border=Border(top=Side(style='medium', color='1F3864'))))
     for c in range(1, TS_END + 1): ws.column_dimensions[L(c)].width = 8.6
+    for j, p in enumerate(PROJ):                          # 还没用的备用栏窄一点，少滚动
+        if p.startswith('备用'): ws.column_dimensions[L(TS_P0 + j)].width = 5.2
     for k, w in (('序', 6), ('月', 9), ('组', 21), ('名', 10), ('牌', 13), ('应发', 13), ('提示', 44), ('身份', 8), ('备注', 34), ('运费', 12), ('油费', 12), ('预支', 11), ('算式', 60)): ws.column_dimensions[T(k)].width = w
     for c in range(TS_HIDE[0], TS_HIDE[1] + 1): ws.column_dimensions[L(c)].hidden = True
     ws.freeze_panes = ws.cell(T0, TS['身份'])
@@ -305,7 +310,7 @@ def wages(wb, sheet, month):
     ws['A1'] = '=IF(N($V$2)=0,"承运人工资表",INT($V$2/100)&"年"&MOD($V$2,100)&"月 承运人工资表")'
     cell(ws, 2, 5, '空着＝最新的月份。想每个月留一张：复制这张工作表，改这里的月份。', F(color='5B6573'), box=False)
     a, b = G0, G0 + G_N - 1
-    cell(ws, 3, 2, f'=$V$4&" 人：算好了 "&COUNTIF($Q${a}:$Q${b},"算好了")&" 人、"&TEXT(SUMIFS($O${a}:$O${b},$Q${a}:$Q${b},"算好了"),"#,##0.00")&" 元；还缺单价 "&COUNTIF($Q${a}:$Q${b},"缺单价")&" 人（放在「暂算」栏，先别发）；没有趟数 "&COUNTIF($Q${a}:$Q${b},"没有趟数")&" 人；暂不结算 "&COUNTIF($Q${a}:$Q${b},"暂不结算")&" 人"&IF($V$4>{G_N},"。※这张表只放得下 {G_N} 人，请复制最后一行往下扩展","")', F(bold=True, color='1F3864'), box=False)
+    cell(ws, 3, 2, f'=$V$4&" 人：算好了 "&COUNTIF($Q${a}:$Q${b},"算好了")&" 人、"&TEXT(SUMIFS($O${a}:$O${b},$Q${a}:$Q${b},"算好了"),"#,##0.00")&" 元"&IF(COUNTIF($Q${a}:$Q${b},"算好了(负数)")=0,"","；算出来是负数 "&COUNTIF($Q${a}:$Q${b},"算好了(负数)")&" 人、"&TEXT(SUMIFS($O${a}:$O${b},$Q${a}:$Q${b},"算好了(负数)"),"#,##0.00")&" 元（先查趟数、油卡）")&"；还缺单价 "&COUNTIF($Q${a}:$Q${b},"缺单价")&" 人（放在「暂算」栏，先别发）；没有趟数 "&COUNTIF($Q${a}:$Q${b},"没有趟数")&" 人；暂不结算 "&COUNTIF($Q${a}:$Q${b},"暂不结算")&" 人"&IF($V$4>{G_N},"。※这张表只放得下 {G_N} 人，请复制最后一行往下扩展","")', F(bold=True, color='1F3864'), box=False)
     for c, (t, w) in enumerate(GZ_COLS, 1):
         head(ws, 6, c, t); ws.column_dimensions[L(c)].width = w
     ws.row_dimensions[6].height = 30
@@ -380,7 +385,7 @@ def summary(wb):
     for j in range(NP):
         r = p + 2 + j
         w, dd, u, v = (rng(S_TS, c0 + j, T_HEAD, T_HEAD + T_CAP) for c0 in (TS_W0, TS_D0, TS_U0, TS_V0))
-        cell(ws, r, 1, j + 1, al=CEN); cell(ws, r, 2, f'={S_JC}!$F${J0 + j}')
+        cell(ws, r, 1, j + 1, al=CEN); cell(ws, r, 2, f'={S_JC}!$F${J0 + j}&""')
         for c, e in ((3, f'SUMPRODUCT({ok},{w})'), (4, f'SUMPRODUCT({ok},{dd})'), (5, f'SUMPRODUCT({ok},{w},{u})+SUMPRODUCT({ok},{dd},{v})'), (6, f'SUMPRODUCT({ok}*({u}=""),{w})'), (7, f'SUMPRODUCT({ok}*({v}=""),{dd})')):
             cell(ws, r, c, '=' + e, nf=N2 if c == 5 else N0)
     ws.conditional_formatting.add(f'F{p + 2}:G{p + 1 + NP}', FormulaRule(formula=[f'F{p + 2}>0'], font=Font(color='C00000', bold=True)))
@@ -480,11 +485,13 @@ def guide(wb):
     line('单程多少钱', '在【单价表】填「单程」那一行；或者在【基础资料】⑤ 填一个比例（例如 0.5＝往返的一半），全部单程就按这个算。')
     line('金美、瑞琪短驳', '价钱按地点不一样，要请统计员分地点给趟数，填在后面「金美-短驳、城南、江北、城东、超三」和「瑞琪-三方库…」那几栏，再选「身份」（车辆／驾驶员／支援）。\n如果只有总趟数，也可以在【单价表】「金美加返器具(没分地点)」填一个平均价，一样会算。', 52)
     line('一个人几辆车', '一辆车一行，挨着录，工资表会合成一个人一行。趟数写在第一行就可以。')
+    line('拼货', '价格表写每次补 60。趟数录入的「拼货」直接填金额，例如两次填 120。')
     line('不好套公式的', '零星的活直接填「其他加」「其他扣」（元），备注写明是什么。')
     line('压单暂不结算', '「暂不结算」选「是」，这一行先不发，工资表会写着。')
     r += 1
     sec('三、单价怎么找')
     line('先后顺序', '先看有没有这个车牌号或这个人单独的价，再看车组的价，最后看身份的价。都没有就标「缺单价」，那几趟不会算进工资，也不会乱算。')
+    line('加新项目', f'【基础资料】② 一共 {NP} 个项目位置，把「备用」改成新项目的名字就可以。单价表、趟数录入、汇总里同一个位置的表头会自动变，再到【单价表】那一栏填价。旧项目的名称一改，以前的趟数也会变成新名字，所以新项目请用「备用」，不要改旧的。', 54)
     line('某个人价不一样', '在【单价表】加一行，「适用对象」写他的姓名或车牌号，只填不一样的那几个项目，其他项目还是用车组的价。')
     r += 1
     sec('四、加油费怎么扣')
