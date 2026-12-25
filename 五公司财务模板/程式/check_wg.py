@@ -19,7 +19,7 @@ class M:
 
 def model(dat, y=None, mo=None):
     T, st = dat['表'], dat['启用']; m = M()
-    cos = [c[0] for c in dat['公司']]; ci = {c: i for i, c in enumerate(cos)}; gen = [c[2] == '一般' for c in dat['公司']]; rate = [c[3] for c in dat['公司']]
+    cos = [c[0] for c in dat['公司']]; ci = {c: i for i, c in enumerate(cos)}; gen = [c[2] == '一般' for c in dat['公司']]
     names = cos + dat['单位']; pi = {n: i + 1 for i, n in enumerate(names)}; bn = {v: k for k, v in dat['票名'].items()}; bn.update({c[1]: c[0] for c in dat['公司']})
     goods = {g[0]: (i + 1, g[3] != '否') for i, g in enumerate(dat['货品'])}
     cat = {c[0]: (i + 1, SXS.index(c[1]) + 1, KX[c[2]]) for i, c in enumerate(CATS)}
@@ -58,39 +58,36 @@ def model(dat, y=None, mo=None):
     for n, x in enumerate(T[CG], 1):
         if x.get('公司') not in ci or x['日期'] < st:
             continue
-        c, d = ci[x['公司']], x['日期']; amt = r2(x['实额'] if x.get('实额') is not None else (x.get('数量') or 0) * (x.get('单价') or 0)); r = x['税率'] if x.get('税率') is not None else dat['专率']
-        vat = r2(amt / (1 + r) * r) if x['发票'] == '专票' and gen[c] else 0; cost = r2(amt - vat); g = goods.get(x['货品'], (0, False)); p = party(x['供应商'])
-        post(d, c, 2, -amt, p); post(d, c, 6, vat)
+        c, d = ci[x['公司']], x['日期']; amt = r2(x['实额'] if x.get('实额') is not None else (x.get('数量') or 0) * (x.get('单价') or 0))
+        g = goods.get(x['货品'], (0, False)); p = party(x['供应商'])
+        post(d, c, 2, -amt, p)
         if g[1]:
-            EV.append(((d, c, 1, n, 0, 0), dict(t='buy', c=c, g=g[0], q=x['数量'], v=cost, d=d)))
+            EV.append(((d, c, 1, n, 0, 0), dict(t='buy', c=c, g=g[0], q=x['数量'], v=amt, d=d)))
         else:
-            post(d, c, 15, cost)
+            post(d, c, 15, amt)
         if x['发票'] != '无票' and per(d) in (1, 2, 3):
             need.append([2, d, c, p, amt, n, x])
-        x['_amt'], x['_vat'] = amt, vat
+        x['_amt'] = amt
     m.internal = []
     for n, x in enumerate(T[XS], 1):
         if x.get('公司') not in ci or x['日期'] < st:
             continue
         c, d = ci[x['公司']], x['日期']; amt = r2(x['实额'] if x.get('实额') is not None else (x.get('数量') or 0) * (x.get('单价') or 0)); ex = x.get('内外') == '出口'
-        r = x['税率'] if x.get('税率') is not None else 0 if ex or (x['发票'] == '无票' and dat['无票'] == '否') else rate[c]
-        vat = r2(amt - amt / (1 + r)); rev = r2(amt - vat); g = goods.get(x['货品'], (0, False)); p = party(x['客户']); b = p - 1 if p <= CO and p - 1 != c else None
-        post(d, c, 1, amt, p); post(d, c, 'ex' if ex else 'in', -rev, 0, b is not None); post(d, c, 6, -vat)
-        bv = 0
+        g = goods.get(x['货品'], (0, False)); p = party(x['客户']); b = p - 1 if p <= CO and p - 1 != c else None
+        post(d, c, 1, amt, p); post(d, c, 'ex' if ex else 'in', -amt, 0, b is not None)
         if b is not None:
-            bv = vat if x['发票'] == '专票' and gen[b] else 0
-            post(d, b, 2, -amt, c + 1); post(d, b, 6, bv); m.internal.append((d, c, b, rev, g[1]))
+            post(d, b, 2, -amt, c + 1); m.internal.append((d, c, b, amt, g[1]))
             if not g[1]:
-                post(d, b, 15, amt - bv); J.append((d, None, 'elim15', -rev, 0, True, ''))
+                post(d, b, 15, amt); J.append((d, None, 'elim15', -amt, 0, True, ''))
         if g[1]:
             EV.append(((d, c, 3, n, 0, 0), dict(t='sell', c=c, b=b, g=g[0], q=x['数量'], d=d)))
             if b is not None:
-                EV.append(((d, c, 3, n, 1, 0), dict(t='in', c=b, g=g[0], q=x['数量'], v=r2(amt - bv), nv=r2(vat - bv), d=d)))
+                EV.append(((d, c, 3, n, 1, 0), dict(t='in', c=b, g=g[0], q=x['数量'], v=amt, d=d)))
         if x['发票'] != '无票' and per(d) in (1, 2, 3):
             need.append([1, d, c, p, amt, n, x])
             if b is not None:
                 need.append([3, d, b, c + 1, amt, n, x])
-        x['_amt'], x['_vat'], x['_bv'], x['_rev'] = amt, vat, bv, rev
+        x['_amt'] = amt
     # 加工单
     O = {}
     for n, x in enumerate(T[JG], 1):
@@ -129,7 +126,7 @@ def model(dat, y=None, mo=None):
             if e['t'] == 'make':
                 a, z = o['cin'] + o['fee'], o['win'] + o['fee']; iv, iw = r2(r2(a * e['hi']) - r2(a * e['lo'])), r2(r2(z * e['hi']) - r2(z * e['lo']))
             elif e['t'] == 'in':
-                iv, iw = e['v'], r2(prev['uw'] + e['nv'])
+                iv, iw = e['v'], prev['uw']
             else:
                 iv = iw = e['v']
             if q1 <= 0:
@@ -167,7 +164,7 @@ def model(dat, y=None, mo=None):
         if old:
             post(None, c, 'fa', x['原值']); post(None, c, 'dep', -cum)
         else:
-            post(d, c, 'fa', x['原值']); post(d, c, 6, x.get('进项') or 0); post(d, c, 2, -(x['原值'] + (x.get('进项') or 0)), party(x.get('供应商')))
+            post(d, c, 'fa', x['原值']); post(d, c, 2, -x['原值'], party(x.get('供应商')))
         yy, mm = (st.year, st.month) if old else (d.year + d.month // 12, d.month % 12 + 1)
         while dt.date(yy, mm, 1) <= me:
             if x.get('处置') and dt.date(yy, mm, 1) > x['处置']:
@@ -237,7 +234,7 @@ def model(dat, y=None, mo=None):
                     pr[j[4]] += j[3]
             ar = [v for (s, cc, p), v in m.party[e].items() if s == 1 and cc == c]; ap = [v for (s, cc, p), v in m.party[e].items() if s == 2 and cc == c]
             B_['货币资金'] = g('cash'); B_['应收账款'] = sum(v for v in ar if v > 0); B_['预付账款'] = -sum(v for v in ap if v < 0); B_['存货'] = g('stock'); B_['固定资产原价'] = g('fa'); B_['减：累计折旧'] = -g('dep'); B_['长期待摊费用'] = g(10)
-            B_['其他应收款'] = max(0, g(3)) + max(0, g(4)) + sum(v for v in pr.values() if v > 0); B_['其他应付款'] = max(0, -g(4)) + max(0, -g(3)) - sum(v for v in pr.values() if v < 0); B_['其他流动资产（留抵税额）'] = max(0, g(6)); B_['应交税费'] = max(0, -g(6))
+            B_['其他应收款'] = max(0, g(3)) + max(0, g(4)) + sum(v for v in pr.values() if v > 0); B_['其他应付款'] = max(0, -g(4)) + max(0, -g(3)) - sum(v for v in pr.values() if v < 0); B_['其他流动资产（预缴税费）'] = max(0, g(6)); B_['应交税费'] = max(0, -g(6))
             B_['短期借款'] = -g(7); B_['长期借款'] = -g(8); B_['应付账款'] = sum(v for v in ap if v > 0); B_['预收账款'] = -sum(v for v in ar if v < 0); B_['应付职工薪酬'] = -g(5); B_['实收资本'] = -g(9)
             o1 = sum(o0[c, k] for k in ('cash', 3, 4, 5, 6, 7, 8, 9, 10)) + sum(v for (s, cc, p), v in P0.items() if cc == c and s == 1) - sum(v for (s, cc, p), v in P0.items() if cc == c and s == 2) + sum(j[3] for j in J if j[0] is None and j[1] == c)
             B_['未分配利润'] = o1 + m.pl['以前'][c][np_] + (m.pl['本年'][c][np_] if e else 0) - tot(c, 11, at[e])
@@ -398,7 +395,7 @@ def compare(get, dat, y=None, mo=None):
                     trade[cc + 1, x['日期']] += x['_amt']
     for x in dat['表'][GD]:
         if s == 2 and x['日期'] >= dat['启用'] and m.ci[x['公司']] == c:
-            trade[m.pi.get(x.get('供应商'), 999), x['日期']] += x['原值'] + (x.get('进项') or 0)
+            trade[m.pi.get(x.get('供应商'), 999), x['日期']] += x['原值']
     jn = DD(float)
     for x in dat['表'][FL]:
         if x['日期'] >= dat['启用'] and x.get('借方') in KX and x.get('贷方') in KX and m.ci[x['公司']] == c:
@@ -454,9 +451,10 @@ def compare(get, dat, y=None, mo=None):
                 eq(f'发票 {sh} {i} {j}', get(F, r0 + 2 + i, 3 + j), r2(v))
     gen = [c_[2] == '一般' for c_ in dat['公司']]
     for i in range(5):
-        so = sum(x['_vat'] for x in dat['表'][XS] if '_vat' in x and m.ci[x['公司']] == i and m.per(x['日期']) == 3); pi_ = sum(x['_vat'] for x in dat['表'][CG] if '_vat' in x and m.ci[x['公司']] == i and m.per(x['日期']) == 3) + sum(x['_bv'] for x in dat['表'][XS] if x.get('_bv') and x['客户'] == cos[i] and m.per(x['日期']) == 3) + sum(x.get('进项') or 0 for x in dat['表'][GD] if m.ci[x['公司']] == i and x['日期'] >= dat['启用'] and m.per(x['日期']) == 3)
-        a = sum(z[5] for z in m.inv if z[0] == 1 and z[2] == i and z[7] == 3); b = sum(z[5] for z in m.inv if z[0] == 2 and z[2] == i and z[7] == 3 and z[6]) if gen[i] else 0; g6 = -(m.o0[i, 6] + sum(j[3] for j in m.J if j[1] == i and j[2] == 6 and j[0] and j[0] <= m.me))
-        for j, v in enumerate((so, a, so - a, pi_, b, pi_ - b, so - pi_, g6)):
+        z5 = lambda side, ps, sp: sum(z[5] for z in m.inv if z[0] == side and z[2] == i and z[7] in ps and (z[6] or not sp))
+        a3, ay = z5(1, (3,), False), z5(1, (2, 3), False); b3, by = (z5(2, (3,), True), z5(2, (2, 3), True)) if gen[i] else (0, 0)
+        tx = m.pl['本年'][i][[t for t, *_ in PL].index('减：税金及附加（含增值税）')]; g6 = -(m.o0[i, 6] + sum(j[3] for j in m.J if j[1] == i and j[2] == 6 and j[0] and j[0] <= m.me))
+        for j, v in enumerate((a3, b3, a3 - b3, ay, by, ay - by, tx, g6)):
             eq(f'增值税 {i} {j}', get(F, 23 + i, 3 + j), r2(v))
     c, s = cos.index(get(F, 31, 2)), 1 if get(F, 31, 4) == '销售' else 2
     L = sorted([(-v, k[2] if k[2] != 999 else 406, k) for k, v in m.miss.items() if k[0] == s and k[1] == c and (r2(m.nd[k]) or r2(m.gt[k]))])

@@ -90,14 +90,14 @@ def mirrors(bk, caps):
     c = C[CG]
     Mirror(bk, '取_采购', '采', CG, caps[CG], ledger_cols([
         ('rq', '日期', c['日期'], None, 'n'), ('dw', '供应商', c['供应商'], None, 't'), ('dh', '单号', c['单号'], None, 't'), ('hp', '货品', c['货品'], None, 't'), ('sl', '数量', c['数量'], None, 'n'), ('dj', '单价', c['单价'], None, 'n'), ('je', '含税', c['含税'], None, 'n'), ('lx', '发票', c['发票'], None, 't'),
-        ('cb', '成本', c['成本'], None, 'n'), ('se', '进项', c['进项'], None, 'n'), ('co', '公司序', c['co'], None, 'n'), ('dx', '单位序', c['dx'], None, 'n'), ('hx', '货品序', c['hx'], None, 'n'), ('kc', '管库存', c['kc'], None, 'n'), P, YM,
+        ('co', '公司序', c['co'], None, 'n'), ('dx', '单位序', c['dx'], None, 'n'), ('hx', '货品序', c['hx'], None, 'n'), ('kc', '管库存', c['kc'], None, 'n'), P, YM,
         ('ke', '库存键', None, lambda v, r: f'IF(OR({v["p"]}=0,{v["kc"]}=0),"",{KEY(v["rq"], v["co"], 1, RW)})', 'n'),
         ('fy', '进费用', None, lambda v, r: f'IF(OR({v["p"]}=0,{v["kc"]}=1),0,{v["co"]})', 'n'), ('ck', '发票类型键', None, lambda v, r: f'IF({v["p"]}=0,0,({v["co"]}*10+IF({v["lx"]}="专票",1,IF({v["lx"]}="普票",2,3)))*10+{v["p"]})', 'n'),
         ('ak', '应付键', None, lambda v, r: f'IF({v["p"]}=0,0,2*10^4+{v["co"]}*10^3+{PARTY(v["dx"])})', 'n'), ('dz', '对账', None, lambda v, r: f'IF({v["ak"]}=0,0,IF(AND({v["ak"]}=对_键,{v["rq"]}>=对_起,{v["rq"]}<=对_止),{v["rq"]}*10^5+{RW},0))', 'n')] + need(2)))
     c = C[XS]
     Mirror(bk, '取_销售', '销', XS, caps[XS], ledger_cols([
         ('rq', '日期', c['日期'], None, 'n'), ('dw', '客户', c['客户'], None, 't'), ('dh', '单号', c['单号'], None, 't'), ('hp', '货品', c['货品'], None, 't'), ('sl', '数量', c['数量'], None, 'n'), ('dj', '单价', c['单价'], None, 'n'), ('je', '含税', c['含税'], None, 'n'), ('nx', '内外', c['内外'], None, 't'), ('lx', '发票', c['发票'], None, 't'),
-        ('sr', '收入', c['收入'], None, 'n'), ('se', '销项', c['销项'], None, 'n'), ('co', '公司序', c['co'], None, 'n'), ('dx', '单位序', c['dx'], None, 'n'), ('hx', '货品序', c['hx'], None, 'n'), ('kc', '管库存', c['kc'], None, 'n'), ('bk', '买方抵扣', c['bk'], None, 'n'), P, YM,
+        ('co', '公司序', c['co'], None, 'n'), ('dx', '单位序', c['dx'], None, 'n'), ('hx', '货品序', c['hx'], None, 'n'), ('kc', '管库存', c['kc'], None, 'n'), P, YM,
         ('nb', '内部买方', None, lambda v, r: f'IF(AND({v["p"]}>0,{v["dx"]}>=1,{v["dx"]}<={NC},{v["dx"]}<>{v["co"]}),{v["dx"]},0)', 'n'), ('ck', '内外键', None, lambda v, r: f'IF({v["p"]}=0,0,{v["co"]}*10+IF({v["nx"]}="出口",2,1))', 'n'),
         ('pk', '发票类型键', None, lambda v, r: f'IF({v["p"]}=0,0,({v["co"]}*10+IF({v["lx"]}="专票",1,IF({v["lx"]}="普票",2,3)))*10+{v["p"]})', 'n'),
         ('k0', '出库键', None, lambda v, r: f'IF(OR({v["p"]}=0,{v["kc"]}=0),"",{KEY(v["rq"], v["co"], 3, RW)})', 'n'), ('nc', '内部货', None, lambda v, r: f'IF(AND({v["nb"]}>0,{v["kc"]}=1),1,0)', 'n'), ('nn', '累计', 'nc'),
@@ -123,12 +123,12 @@ def mirrors(bk, caps):
     c = C[GD]
     idx = lambda d: f'(YEAR({d})*12+MONTH({d}))'
     cum = lambda T: lambda v, r: f'IF({v["bp"]}=0,0,MIN({v["ke"]},{v["yt"]}+{v["yz"]}*MAX(0,MIN({T},IF({v["zd"]}=0,10^6,{idx(v["zd"])}))-{v["qi"]})))'
-    gd = [('co', '公司序', c['co'], None, 'n'), ('rq', '购入日期', c['日期'], None, 'n'), ('yv', '原值', c['原值'], None, 'n'), ('se', '进项', c['进项'], None, 'n'), ('dx', '单位序', c['dx'], None, 'n'), ('cz', '残值率', c['残值'], None, 'n'), ('ms', '月数', c['月数'], None, 'n'), ('y0', '已提(录)', c['已提'], None, 'n'), ('ut', '用途码', c['yt'], None, 'n'), ('zd', '处置日期', c['处置'], None, 'n'), ('yz', '月折旧', c['月折'], None, 'n'),
+    gd = [('co', '公司序', c['co'], None, 'n'), ('rq', '购入日期', c['日期'], None, 'n'), ('yv', '原值', c['原值'], None, 'n'), ('dx', '单位序', c['dx'], None, 'n'), ('cz', '残值率', c['残值'], None, 'n'), ('ms', '月数', c['月数'], None, 'n'), ('y0', '已提(录)', c['已提'], None, 'n'), ('ut', '用途码', c['yt'], None, 'n'), ('zd', '处置日期', c['处置'], None, 'n'), ('yz', '月折旧', c['月折'], None, 'n'),
           ('bp', '购入期间', None, lambda v, r: f'IF(OR({v["co"]}=0,{v["rq"]}=0,{v["yv"]}<=0),0,IF({v["rq"]}<启用日,9,{PER(v["rq"], v["co"])}))', 'n'),       # 9＝启用前就有
           ('zp', '处置期间', None, lambda v, r: f'IF(OR({v["bp"]}=0,{v["zd"]}=0),0,{PER(v["zd"], v["co"])})', 'n'), ('zy', '处置年月', None, lambda v, r: f'IF({v["zp"]}=0,0,YEAR({v["zd"]})*100+MONTH({v["zd"]}))', 'n'),
           ('yt', '启用前已提', None, lambda v, r: f'IF({v["bp"]}=9,{v["y0"]},0)', 'n'), ('ke', '最多提到', None, lambda v, r: f'IF({v["bp"]}=0,0,MAX({v["yt"]},ROUND({v["yv"]}*(1-{v["cz"]}),2)))', 'n'),
           ('qi', '从哪个月后起提', None, lambda v, r: f'IF({v["bp"]}=0,0,IF({v["bp"]}=9,{idx("启用日")}-1,{idx(v["rq"])}))', 'n'),
-          ('gk', '科目键', None, lambda v, r: f'IF({v["bp"]}=0,0,{v["co"]}*100+{v["ut"]})', 'n'), ('ak', '应付键', None, lambda v, r: f'IF(OR({v["bp"]}=0,{v["bp"]}=9),0,2*10^4+{v["co"]}*10^3+{PARTY(v["dx"])})', 'n'), ('hj', '应付额', None, lambda v, r: f'IF({v["ak"]}=0,0,ROUND({v["yv"]}+{v["se"]},2))', 'n'),
+          ('gk', '科目键', None, lambda v, r: f'IF({v["bp"]}=0,0,{v["co"]}*100+{v["ut"]})', 'n'), ('ak', '应付键', None, lambda v, r: f'IF(OR({v["bp"]}=0,{v["bp"]}=9),0,2*10^4+{v["co"]}*10^3+{PARTY(v["dx"])})', 'n'), ('hj', '应付额', None, lambda v, r: f'IF({v["ak"]}=0,0,ROUND({v["yv"]},2))', 'n'),
           ('zc', '处置时已提', None, lambda v, r: f'IF({v["zp"]}=0,0,{cum(idx(v["zd"]))(v, r)})', 'n'), ('d', '本月止累计', None, lambda v, r: f'INDEX({v["d0"]}:{v["d12"]},看月+1)', 'n'), ('e', '上月止累计', None, lambda v, r: f'INDEX({v["d0"]}:{v["d12"]},看月)', 'n'),
           ('dz', '对账', None, lambda v, r: f'IF({v["ak"]}=0,0,IF(AND({v["ak"]}=对_键,{v["rq"]}>=对_起,{v["rq"]}<=对_止),{v["rq"]}*10^5+{RW},0))', 'n')]
     gd += [(f'd{m}', f'{m}月止累计', None, cum(f'(年度*12+{m})'), 'n') for m in range(13)]
@@ -228,7 +228,7 @@ def stock(bk, cap):
             co=on(f'IF({v["t"]}=31,INDEX(销_nb,{v["n"]}),MOD(INT({v["k"]}/10^9),10))'),
             hx=on(f'IF({v["t"]}=10,INDEX(期_hx,{v["n"]}),IF({v["t"]}=11,INDEX(采_hx,{v["n"]}),IF({v["t"]}=20,INDEX(加_ax,{v["n"]}),IF({v["t"]}=21,INDEX(加_bx,{v["n"]}),INDEX(销_hx,{v["n"]})))))'),
             dq=on(f'IF({v["t"]}=10,INDEX(期_sl,{v["n"]}),IF({v["t"]}=11,INDEX(采_sl,{v["n"]}),IF({v["t"]}=20,-INDEX(加_aq,{v["n"]}),IF({v["t"]}=21,INDEX(加_bq,{v["n"]}),IF({v["t"]}=30,-1,1)*INDEX(销_sl,{v["n"]})))))'),
-            wl=on(f'IF({v["t"]}=10,INDEX(期_je,{v["n"]}),IF({v["t"]}=11,INDEX(采_cb,{v["n"]}),IF({v["t"]}=31,INDEX(销_je,{v["n"]})-INDEX(销_bk,{v["n"]}),0)))'),
+            wl=on(f'IF({v["t"]}=10,INDEX(期_je,{v["n"]}),IF({v["t"]}=11,INDEX(采_je,{v["n"]}),IF({v["t"]}=31,INDEX(销_je,{v["n"]}),0)))'),
             g=on(f'{v["co"]}*1000+{v["hx"]}'),
             gj=on(f'{v["g"]}*10^5+COUNTIF(${L["g"]}$5:{v["g"]},{v["g"]})'),
             pr=on(f'IF(MOD({v["gj"]},10^5)=1,0,MATCH({v["gj"]}-1,${L["gj"]}$4:${L["gj"]}{r - 1},0))'),
@@ -243,7 +243,7 @@ def stock(bk, cap):
         alloc = lambda o: f'ROUND(({o}+INDEX(加_of,{v["n"]}))*INDEX(加_cw,{v["n"]}),2)-ROUND(({o}+INDEX(加_of,{v["n"]}))*INDEX(加_pw,{v["n"]}),2)'
         above = lambda k: f'IF({v["od"]}={a["od"]},{a[k]},0)'
         F['iv'] = on(f'IF(OR({v["t"]}=20,{v["t"]}=30),0,IF({v["t"]}=21,{alloc(above("ov"))},{v["wl"]}))')
-        F['iw'] = on(f'IF(OR({v["t"]}=20,{v["t"]}=30),0,IF({v["t"]}=21,{alloc(above("ow"))},IF({v["t"]}=31,ROUND({a["uw"]}+{v["wl"]}-INDEX(销_sr,{v["n"]}),2),{v["wl"]})))')
+        F['iw'] = on(f'IF(OR({v["t"]}=20,{v["t"]}=30),0,IF({v["t"]}=21,{alloc(above("ow"))},IF({v["t"]}=31,{a["uw"]},{v["wl"]})))')
         for z, w0, iw, u in (('v1', 'v0', 'iv', 'uv'), ('w1', 'w0', 'iw', 'uw')):
             F[z] = on(f'IF({v["q1"]}<=0,0,IF(OR({v["t"]}=20,{v["t"]}=30),IF({v["q0"]}<=0,0,ROUND({v[w0]}*{v["q1"]}/{v["q0"]},2)),IF({v["q0"]}<0,ROUND(({v[w0]}+{v[iw]})*{v["q1"]}/{v["dq"]},2),ROUND({v[w0]}+{v[iw]},2))))')
             F[u] = on(f'ROUND({v[w0]}+{v[iw]}-{v[z]},2)')
@@ -331,7 +331,7 @@ INC = {'in', 'ex', 'k12', 'k13', 'k14'}
 def leaf(k, co, cond, dep, zp):
     """一个损益项目的公式（正数＝收入或费用）。cond(前缀)＝期间条件；dep(键)＝折旧；zp＝处置条件"""
     if k in ('in', 'ex'):
-        return f'SUMIFS(销_sr,销_ck,{co}*10+{1 if k == "in" else 2},{cond("销")})'
+        return f'SUMIFS(销_je,销_ck,{co}*10+{1 if k == "in" else 2},{cond("销")})'
     if k in ('cs', 'cu'):
         return f'SUMIFS(库_cv,库_ck,{co}*10+{1 if k == "cs" else 2},{cond("库")})'
     n = int(k[1:]); s = 1 if k in INC else -1; key = f'{co}*100+{n}'
@@ -339,7 +339,7 @@ def leaf(k, co, cond, dep, zp):
     if n in (15, 16, 17):
         f += f'+SUMIFS(薪_zc,薪_gk,{key},{cond("薪")})+{dep(key)}'
     if n == 15:
-        f += f'+SUMIFS(采_cb,采_fy,{co},{cond("采")})+SUMIFS(销_je,销_nb,{co},销_kc,0,{cond("销")})-SUMIFS(销_bk,销_nb,{co},销_kc,0,{cond("销")})-SUMIFS(加_fc,加_co,{co},{cond("加")})'
+        f += f'+SUMIFS(采_je,采_fy,{co},{cond("采")})+SUMIFS(销_je,销_nb,{co},销_kc,0,{cond("销")})-SUMIFS(加_fc,加_co,{co},{cond("加")})'
     if n == 20:
         f += f'+SUMIFS(固_yv,固_co,{co},{zp})-SUMIFS(固_zc,固_co,{co},{zp})'
     return f
@@ -348,16 +348,16 @@ def leaf(k, co, cond, dep, zp):
 def elim(k, cond):
     """内部抵销：把五家合计里内部的那部分减掉"""
     if k in ('in', 'ex'):
-        return '-(' + '+'.join(f'SUMIFS(销_sr,销_ck,{i}*10+{1 if k == "in" else 2},销_nb,">0",{cond("销")})' for i in FR) + ')'
+        return '-(' + '+'.join(f'SUMIFS(销_je,销_ck,{i}*10+{1 if k == "in" else 2},销_nb,">0",{cond("销")})' for i in FR) + ')'
     if k in ('cs', 'cu'):
         return '+'.join(f'SUMIFS(库_cw,库_ck,{i}*10+{1 if k == "cs" else 2},{cond("库")})-SUMIFS(库_cv,库_ck,{i}*10+{1 if k == "cs" else 2},{cond("库")})' for i in FR)
     n = int(k[1:]); s = '-' if k in INC else '+'; z = '+' if k in INC else '-'
     f = s + '(' + '+'.join(f'SUMIFS(资_je,资_gk,{i}*100+{n},资_nb,1,{cond("资")})+SUMIFS(分_je,分_dk,{i}*100+{n},分_nb,1,{cond("分")})' for i in FR) + ')' + z + '(' + '+'.join(f'SUMIFS(分_je,分_jk,{i}*100+{n},分_nb,1,{cond("分")})' for i in FR) + ')'
-    return f + (f'-SUMIFS(销_sr,销_nb,">0",销_kc,0,{cond("销")})' if n == 15 else '')
+    return f + (f'-SUMIFS(销_je,销_nb,">0",销_kc,0,{cond("销")})' if n == 15 else '')
 
 
 PL = [('一、营业收入', ['+in', '+ex', '+k12'], 1), ('　内销收入', 'in', 0), ('　出口收入', 'ex', 0), ('　其他业务收入', 'k12', 0), ('减：营业成本', ['+cs', '+cu', '+k15'], 1), ('　销售成本', 'cs', 0), ('　领用耗用（食材、盘亏）', 'cu', 0), ('　加工费用（人工、水电、折旧等）', 'k15', 0),
-      ('　　毛利', ['+in', '+ex', '+k12', '-cs', '-cu', '-k15'], 2), ('减：税金及附加', 'k19', 0), ('　　销售费用', 'k16', 0), ('　　管理费用', 'k17', 0), ('　　财务费用', 'k18', 0), ('加：其他收益（政府补贴）', 'k13', 0),
+      ('　　毛利', ['+in', '+ex', '+k12', '-cs', '-cu', '-k15'], 2), ('减：税金及附加（含增值税）', 'k19', 0), ('　　销售费用', 'k16', 0), ('　　管理费用', 'k17', 0), ('　　财务费用', 'k18', 0), ('加：其他收益（补贴、退税）', 'k13', 0),
       ('二、营业利润', ['+in', '+ex', '+k12', '-cs', '-cu', '-k15', '-k19', '-k16', '-k17', '-k18', '+k13'], 1), ('加：营业外收入', 'k14', 0), ('减：营业外支出', 'k20', 0),
       ('三、利润总额', ['+in', '+ex', '+k12', '-cs', '-cu', '-k15', '-k19', '-k16', '-k17', '-k18', '+k13', '+k14', '-k20'], 1), ('减：所得税费用', 'k21', 0), ('四、净利润', ['+in', '+ex', '+k12', '-cs', '-cu', '-k15', '-k19', '-k16', '-k17', '-k18', '+k13', '+k14', '-k20', '-k21'], 1)]
 MEAS = ['今年以前', '本年到上月', '本月', '本年累计']
@@ -402,7 +402,7 @@ def accounts(bk):
                     if k == 'k5':
                         f += f'+SUMIFS(薪_zc,薪_co,{i},{P_m("薪")})-SUMIFS(薪_ge,薪_co,{i},{P_m("薪")})'
                     if k == 'k6':
-                        f += f'+SUMIFS(薪_ge,薪_co,{i},{P_m("薪")})+SUMIFS(销_se,销_co,{i},{P_m("销")})-SUMIFS(采_se,采_co,{i},{P_m("采")})-SUMIFS(销_bk,销_nb,{i},{P_m("销")})-SUMIFS(固_se,固_co,{i},固_bp,{m})'
+                        f += f'+SUMIFS(薪_ge,薪_co,{i},{P_m("薪")})'
                     if k in ('k3', 'k10'):
                         f = f'-({f})'
                 ws[f'{c}{r}'].value = f'=ROUND({f},2)'
@@ -424,7 +424,7 @@ def accounts(bk):
     PLR = {t: top + i for i, (t, *_) in enumerate(PL)}
     # _资负：年初 5 栏＋抵销，期末 5 栏＋抵销；下面是内部往来
     wb_ = bk.hidden('_资负', '资产负债表项目：年初（B～F，G 抵销）、期末（H～L，M 抵销）')
-    AS = ['货币资金', '应收账款', '预付账款', '其他应收款', '存货', '其他流动资产（留抵税额）', '流动资产合计', '固定资产原价', '减：累计折旧', '固定资产净值', '长期待摊费用', '非流动资产合计', '资产总计']
+    AS = ['货币资金', '应收账款', '预付账款', '其他应收款', '存货', '其他流动资产（预缴税费）', '流动资产合计', '固定资产原价', '减：累计折旧', '固定资产净值', '长期待摊费用', '非流动资产合计', '资产总计']
     LS_ = ['短期借款', '应付账款', '预收账款', '应付职工薪酬', '应交税费', '其他应付款', '流动负债合计', '长期借款', '负债合计', '实收资本', '未分配利润', '所有者权益合计', '负债和所有者权益总计']
     R = {t: T0 + i for i, t in enumerate(AS + LS_)}
     nr = T0 + len(R) + 2                                      # 内部往来：行＝谁，栏＝对谁（正数＝对方欠我）
@@ -439,7 +439,7 @@ def accounts(bk):
             bal = lambda k: '+'.join(f'_科目!{CL(2 + m * NC + i)}{row[k]}' for m in range(4 if e else 2))
             peer = f'{CL(c0 + 1)}{nr + i - 1}:{CL(c0 + 5)}{nr + i - 1}'
             if i < 6:
-                F = {'货币资金': bal('cash'), '应收账款': f'SUMIF(往_{i}收{e},">0")', '预付账款': f'-SUMIF(往_{i}付{e},"<0")', '其他应收款': f'MAX(0,{bal("k3")})+MAX(0,-({bal("k4")}))+SUMIF({peer},">0")', '存货': bal('kc'), '其他流动资产（留抵税额）': f'MAX(0,-({bal("k6")}))', '固定资产原价': bal('fa'), '减：累计折旧': bal('dep'), '长期待摊费用': bal('k10'),
+                F = {'货币资金': bal('cash'), '应收账款': f'SUMIF(往_{i}收{e},">0")', '预付账款': f'-SUMIF(往_{i}付{e},"<0")', '其他应收款': f'MAX(0,{bal("k3")})+MAX(0,-({bal("k4")}))+SUMIF({peer},">0")', '存货': bal('kc'), '其他流动资产（预缴税费）': f'MAX(0,-({bal("k6")}))', '固定资产原价': bal('fa'), '减：累计折旧': bal('dep'), '长期待摊费用': bal('k10'),
                      '短期借款': bal('k7'), '应付账款': f'SUMIF(往_{i}付{e},">0")', '预收账款': f'-SUMIF(往_{i}收{e},"<0")', '应付职工薪酬': bal('k5'), '应交税费': f'MAX(0,{bal("k6")})', '其他应付款': f'MAX(0,{bal("k4")})+MAX(0,-({bal("k3")}))-SUMIF({peer},"<0")', '长期借款': bal('k8'), '实收资本': bal('k9'),
                      '未分配利润': f'取_期初!{CL(1 + i)}{QR["未分配利润"]}+_利润!{CL(1 + i)}{PLR["四、净利润"]}+{bal("k11")}' + (f'+_利润!{CL(19 + i)}{PLR["四、净利润"]}' if e else '')}
             else:                                             # 内部抵销：前 5 个往来单位就是五家公司
