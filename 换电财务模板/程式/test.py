@@ -2,14 +2,15 @@
 import sys, os, datetime as dt, collections as Co, time
 import openpyxl
 from tkit import *
-import demo, check, build, view
+import demo, check, build, view, test2
 
 D = dt.date; PA, PB, BUS, ELEC = demo.PA, demo.PB, demo.BUS, demo.ELEC
+# 最后一栏给 test2：(科目余额表公司, 凭证公司, 矿山期间, 第几个矿, 从第几页印)
 #    年   月   利润表 资产负债 经营 站点            平台对账(公司, 期间, 哪个平台)  应收应付(公司, 边)  对账单(公司, 单位, 边, 从, 到)                        工资  进销存          资金汇总          账户明细(第几个, 从, 到)                 折旧
 VIEWS_ = [
-    (None, None, None, None, None, (None, '本月'), (None, '本月', PA), (0, 1), (0, PA, 1, None, None), None, (0, '本月'), ('本月', None), (0, None, None), None),
-    (2026, 12, 0, 1, 1, (2, '本年累计'), (0, '本年累计', PB), (2, 2), (2, BUS[2][0], 1, D(2026, 11, 20), D(2027, 1, 25)), 0, (1, '本年累计'), ('本年累计', 1), (12, D(2026, 11, 20), D(2027, 1, 5)), 2),
-    (2027, 1, 2, 0, 0, (0, '本年累计'), (1, '本月', PB), (1, 1), (1, ELEC, 2, None, None), 1, (2, '本月'), ('本月', 0), (5, None, None), 0),
+    (None, None, None, None, None, (None, '本月'), (None, '本月', PA), (0, 1), (0, PA, 1, None, None), None, (0, '本月'), ('本月', None), (0, None, None), None, (None, 2, '本月', 0, 1)),
+    (2026, 12, 0, 1, 1, (2, '本年累计'), (0, '本年累计', PB), (2, 2), (2, BUS[2][0], 1, D(2026, 11, 20), D(2027, 1, 25)), 0, (1, '本年累计'), ('本年累计', 1), (12, D(2026, 11, 20), D(2027, 1, 5)), 2, (2, 0, '本年累计', 1, 14)),
+    (2027, 1, 2, 0, 0, (0, '本年累计'), (1, '本月', PB), (1, 1), (1, ELEC, 2, None, None), 1, (2, '本月'), ('本月', 0), (5, None, None), 0, (0, 1, '本年累计', 0, 2)),
 ]
 
 
@@ -32,7 +33,7 @@ def book(path, dat, v, tmp):
         for sh, i in (('站点分析', 5), ('平台对账', 6)):
             put(sh, 'B3', nm(v[i][0])); put(sh, 'D3', v[i][1])
         put('平台对账', 'B28', v[6][2]); put('应收应付', 'B3', co[v[7][0]]); put('应收应付', 'D3', ('应收', '应付')[v[7][1] - 1]); z = v[8]; put('对账单', 'B3', co[z[0]]); put('对账单', 'E3', z[1]); put('对账单', 'H3', ('应收', '应付')[z[2] - 1]); put('对账单', 'J3', z[3]); put('对账单', 'J4', z[4])
-        put('进销存', 'B3', co[v[10][0]]); put('进销存', 'E3', v[10][1]); put('资金汇总', 'B3', v[11][0]); put('资金汇总', 'D3', nm(v[11][1])); put('账户明细', 'B3', dat['账户'][v[12][0]][1]); put('账户明细', 'E3', v[12][1]); put('账户明细', 'F3', v[12][2])
+        put('进销存', 'B3', co[v[10][0]]); put('进销存', 'E3', v[10][1]); put('资金汇总', 'B3', v[11][0]); put('资金汇总', 'D3', nm(v[11][1])); put('账户明细', 'B3', dat['账户'][v[12][0]][1]); put('账户明细', 'E3', v[12][1]); put('账户明细', 'F3', v[12][2]); [put(*k, x) for k, x in test2.picks(v[14], co, dat).items()]
     os.makedirs(tmp, exist_ok=True); os.environ['CW_TMP'] = tmp; build._merged(path, lambda wb: demo.write(wb, dat), pick, {k: len(T[k]) + 5 for k in T}, caps_of(dat))
 
 
@@ -110,6 +111,7 @@ def check_view(path, dat, m, v, tag, bk):
         for q, val in zip('EFGHIJKLMN', (x['底'], x['计件'], x['补贴'], x['扣款'], x['应发'], x['个'], x['个税'], x['实发'], x['公'], x['总'])):
             c.eq(ws, f'{q}{r}', val, f"{x['w']} {q}")
     c.eq(ws, f'B{7 + len(R)}', '', '多出来的行'); wage_months(c, w, v[9], 10 + N_YG)
+    test2.check_new(c, w, m, dat, v[14], y, mo)
     # 首页
     ws = '首页'; g = lambda i, t: S[i, 1][t]; rv, net = PL[0][1], PL[-1][1]
     for i in range(NC + 1):
@@ -142,6 +144,7 @@ def entry(c, m, dat):
 
 def one(k, kind, out):
     if kind == 'few':                                                       # 清单故意只留几行：列不下的时候合计还是要对
+        test2.pz.NV = 10
         kit_v.N_ZM, view.N_DZ = 4, 5
     dat = demo.make(seed=11, start=D(2026, 1, 1), last=D(2027, 2, 24), per=12 if kind == 'max' else 1.4) if kind in ('big', 'max') else demo.make(hard=kind in ('hard', 'few'), nice=kind == 'nice')
     v = VIEWS_[k]; f = f'{out}/{kind}{k}/m.xlsx'; m = check.Model(dat); os.makedirs(os.path.dirname(f), exist_ok=True)

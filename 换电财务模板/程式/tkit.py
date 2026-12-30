@@ -72,7 +72,7 @@ def balance_items(w, co, day, both=False):
                 x[k] += 0 if k in ('应收内部公司', '应付内部公司') else v
         return x
     b = lambda k: r2(w.bal(co, k, day)); ap = w.party(co, 2, day).values(); x = Co.Counter()
-    x['货币资金'], x['平台待结算款'], x['存货'], x['固定资产原价'], x['减：累计折旧'], x['长期待摊费用'] = b(CASH), b(PLAT), b(STK), b(FA), -b(AD), b(LT)
+    x['货币资金'], x['平台待结算款'], x['存货'], x['固定资产原价'], x['减：累计折旧'], x['长期待摊费用'] = sum(b(k) for k in kit_v.CASHES if k != PLAT), b(PLAT), b(STK), b(FA), -b(AD), b(LT)
     x['预付账款'], x['应付账款'] = -sum(v for v in ap if v < 0), sum(v for v in ap if v > 0); o1, o2, tx = b(OR_), b(OP_), b(TX)
     x['其他应收款'] = max(0, o1) + max(0, o2); x['其他应付款'] = max(0, -o1) + max(0, -o2); x['其他流动资产（预缴税费）'], x['应交税费'] = max(0, tx), max(0, -tx)
     x['短期借款'], x['应付职工薪酬'], x['长期借款'], x['实收资本'] = -b(SB), -b(WG), -b(LB_), -b(CAP_)

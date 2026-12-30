@@ -7,6 +7,7 @@ from openpyxl.workbook.defined_name import DefinedName
 from lay import *
 from sty import *
 from kit_e import LK, opening_cols
+CASHES = globals().get('CASHES') or (CASH, PLAT)                        # 期初从【基础资料】账户来的科目
 FR = range(1, NC + 1)
 RW = 'ROW()-4'
 
@@ -198,7 +199,7 @@ def ledger_gl(bk):
                     t += [f'+SUMIFS(固_yv,固_co,{i},{cond("固", w, "zp")})-SUMIFS(固_zc,固_co,{i},{cond("固", w, "zp")})']
                 t += [f(i, k, w) for f in getattr(bk, 'extra_gl', []) if f(i, k, w)]
                 if w == 'o':
-                    if k in (CASH, PLAT):
+                    if k in CASHES:
                         t += [f'+SUMIF(账户键,{K},账户期初)']
                     if k in sign_in:
                         t += [f'{"+" if sign_in[k] > 0 else "-"}取_期初!{CL(1 + i)}{next(QR[x[0]] for x in QKM if x[3] == k and x[1] == "in")}']

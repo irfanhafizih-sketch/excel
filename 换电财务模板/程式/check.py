@@ -38,7 +38,7 @@ def when(v):
 class Model:
     def __init__(s, d):
         s.d, s.start = d, d['启用']; s.co = [x[0] for x in d['公司']]
-        s.acc = [a[1] for a in d['账户']]; s.acco = [s.co.index(a[0]) for a in d['账户']]; s.accp = [PLAT if a[2] == '平台' else CASH for a in d['账户']]
+        s.acc = [a[1] for a in d['账户']]; s.acco = [s.co.index(a[0]) for a in d['账户']]; s.accp = [{'平台': PLAT, '银行': CASH, '现金': XJ}.get(a[2], QT) for a in d['账户']]
         s.item = {x['货品']: x for x in d['货品']}; s.staff = {x['员工']: x for x in d['员工']}; s.units = d['单位']; s.d = dict(d, 单位=[x[0] for x in d['单位']]); s.rate = {x[0]: x[2] or 0 for x in d['单位']}
         s.site = {}
         for i, x in enumerate(d['站点']):
@@ -118,8 +118,8 @@ class Model:
                     L = [(d0, v) for c, w, f, d0, v in s.d['价'] if c == x['公司'] and w == who and f == x['计费'] and d0 <= day]
                     if L:
                         p = max(L, key=lambda z: z[0])[1]; break
-            q = N(x.get(('度数', '次数', '里程', '里程')[jf - 1])); amt = r2(x['实额'] if x.get('实额') is not None else q * (p or 0)); a = x.get('账户'); code = 32 if jf == 4 else 31
-            ci = x['次数'] if x.get('次数') is not None else 1 if jf < 4 and amt else 0; z = dict(i=i, day=day, co=co, u=u, zn=s.site.get(x.get('站点')), jf=jf, p=p or 0, amt=amt, ci=ci, du=N(x.get('度数')), a=a if a in s.acc else None); s.H.append(z)
+            q = N(x.get(('度数', '次数', '里程', '里程', '吨数')[jf - 1])); amt = r2(x['实额'] if x.get('实额') is not None else q * (p or 0)); a = x.get('账户'); code = 32 if jf == 4 else 31
+            ci = x['次数'] if x.get('次数') is not None else 1 if jf != 4 and amt else 0; z = dict(tn=N(x.get('吨数')), cp=(x.get('车牌') or '').strip(), i=i, day=day, co=co, u=u, zn=s.site.get(x.get('站点')), jf=jf, p=p or 0, amt=amt, ci=ci, du=N(x.get('度数')), a=a if a in s.acc else None); s.H.append(z)
             if z['a']:
                 k = s.acc.index(a); s.post(day, '换', (s.acco[k], s.accp[k], amt), (co, code, -amt)); s.cash[a].append((day, amt, 'H'))
             else:
@@ -132,7 +132,7 @@ class Model:
             if co is None or not s.ok(day):
                 continue
             g = cat.get(x.get('类别'), 0); g = 37 if g < 34 or g in (42, 43, XFER) else g; amt = r2(N(x.get('金额'))); a = x.get('账户') if x.get('账户') in s.acc else None; u = x.get('单位')
-            s.E.append(dict(i=i, day=day, co=co, zn=s.site.get(x.get('站点')), g=g, amt=amt, du=N(x.get('度数')) if g == 34 else 0, a=a))
+            s.E.append(dict(u=u if u in s.d['单位'] else None, cat=x.get('类别') if x.get('类别') in cat else None, zy=x.get('摘要'), i=i, day=day, co=co, zn=s.site.get(x.get('站点')), g=g, amt=amt, du=N(x.get('度数')) if g == 34 else 0, a=a))
             if a:
                 k = s.acc.index(a); s.post(day, '费', (s.acco[k], s.accp[k], -amt), (co, g, amt)); s.cash[a].append((day, -amt, 'E'))
             else:
@@ -156,18 +156,18 @@ class Model:
             s.M.append(dict(day=day, a=a, zc=zc, co=co, k=k, sx=sx, cat=x.get('类别') if x.get('类别') in cat else None, amt=amt, u=u, i=i, o=o, sr=N(x.get('收入')), zc_=N(x.get('支出')), zy=x.get('摘要')))
 
     def goods(s):
-        s.GX = []
+        s.GX = []; s.BUY = []
         for i, x in enumerate(s.d['表'][JH]):
             co = s.comp(x.get('公司')); t = JT.index(x['类型']) + 1 if x.get('类型') in JT else 0; g = x.get('货品'); to = s.comp(x.get('调到')); day = x.get('日期')
             if co is None or not t or g not in s.item or not s.ok(day) or t == 4 and (to is None or to == co):
                 continue
             n = N(x.get('数量')); s.GX.append(day)
             if t == 1:
-                amt = r2(x['实额'] if x.get('实额') is not None else n * N(x.get('单价'))); s.post(day, '进', (co, AP, -amt), (co, STK, amt)); s.stk.append(((day, co, 1, i), 10, co, g, n, amt, None)); s.side(AP, co, x.get('单位'), day, amt, 0)
+                amt = r2(x['实额'] if x.get('实额') is not None else n * N(x.get('单价'))); s.post(day, '进', (co, AP, -amt), (co, STK, amt)); s.BUY.append(dict(i=i, day=day, co=co, g=g, amt=amt, u=x.get('单位') if x.get('单位') in s.d['单位'] else None)); s.stk.append(((day, co, 1, i), 10, co, g, n, amt, None)); s.side(AP, co, x.get('单位'), day, amt, 0)
             else:
                 s.stk.append(((day, co, 2, i), 20, co, g, -n, 0, 'use' if t in (2, 3) else to))
         q, v = Co.Counter(), Co.Counter(); s.S = []; s.neg = []
-        def go(day, t, co, g, dn, inv, i=None):
+        def go(day, t, co, g, dn, inv, i=None, to=None):
             """进：成本进；出：按平均成本；结存数量不是正数时，结存金额一定是 0（差额进成本）"""
             k = (co, g); q0, v0 = q[k], v[k]; q1 = r2(q0 + dn, 4); out = t in (20, 30)
             if q1 <= 0:
@@ -176,11 +176,11 @@ class Model:
                 v1 = 0 if q0 <= 0 else r2(v0 * q1 / q0)
             else:
                 v1 = r2((v0 + inv) * q1 / dn) if q0 < 0 else r2(v0 + inv)
-            c = r2(v0 + inv - v1); q[k], v[k] = q1, v1; s.S.append(dict(day=day, t=t, co=co, g=g, dn=dn, inv=inv, c=c, q=q1, v=v1, i=i)); q1 < 0 and out and s.neg.append((day, co, g)); return c
+            c = r2(v0 + inv - v1); q[k], v[k] = q1, v1; s.S.append(dict(to=to, day=day, t=t, co=co, g=g, dn=dn, inv=inv, c=c, q=q1, v=v1, i=i)); q1 < 0 and out and s.neg.append((day, co, g)); return c
         for key, t, co, g, dn, inv, to in sorted(s.stk, key=lambda z: z[0]):
-            day = key[0] if t > 1 else None; c = go(day, t, co, g, dn, inv, key[3])
+            day = key[0] if t > 1 else None; c = go(day, t, co, g, dn, inv, key[3], to)
             if t == 20 and to != 'use':
-                c2 = go(day, 21, to, g, -dn, c); s.post(day, '库', (co, STK, -c), (to, STK, c)); c2 and s.J.extend([(day, to, STK, -c2, '库'), (day, to, C_SALE, c2, '库')])
+                c2 = go(day, 21, to, g, -dn, c, None, co); s.post(day, '库', (co, STK, -c), (to, STK, c)); c2 and s.J.extend([(day, to, STK, -c2, '库'), (day, to, C_SALE, c2, '库')])
             elif c:
                 s.J += [(day, co, STK, -c, '库'), (day, co, C_USE if t == 20 else C_SALE, c, '库')]
 
@@ -202,7 +202,7 @@ class Model:
                 day_ = dt.date(ym // 100, ym % 100, 28); s.J += [(day_, co, ut, a, '固'), (day_, co, AD if code == FA else LT, -a, '固')]
             if zp:
                 s.J += [(zp, co, 44, r2(bp - done), '固'), (zp, co, code, -(bp if code == FA else r2(bp - done)), '固')] + ([(zp, co, AD, done, '固')] if code == FA else [])
-            s.A.append(dict(co=co, mc=x['名称'], code=code, day=day, bp=bp, y0=y0, mon=mon, zp=zp, ut=ut, zd=x.get('站点'), sl=x.get('数量')))
+            s.A.append(dict(i=i, old=old, u=x.get('供应商') if x.get('供应商') in s.d['单位'] else None, co=co, mc=x['名称'], code=code, day=day, bp=bp, y0=y0, mon=mon, zp=zp, ut=ut, zd=x.get('站点'), sl=x.get('数量')))
 
     def journal(s):
         s.F = []
@@ -210,7 +210,7 @@ class Model:
             co = s.comp(x.get('公司')); a, b = KMC.get(x.get('借方')), KMC.get(x.get('贷方')); m = r2(N(x.get('金额'))); day = x.get('日期')
             if co is None or not a or not b or XFER in (a, b) or not s.ok(day):
                 continue
-            s.J += [(day, co, a, m, '分'), (day, co, b, -m, '分')]; s.F.append(dict(day=day))
+            s.J += [(day, co, a, m, '分'), (day, co, b, -m, '分')]; s.F.append(dict(day=day, co=co, a=a, b=b, m=m, u=x.get('单位') if x.get('单位') in s.d['单位'] else None, zy=x.get('摘要'), i=i))
             for k, up in ((a, AR), (b, AP)):                                # 借应收、贷应付＝增加
                 k == up and s.side(k, co, x.get('单位'), day, m, 0)
             for k, dn in ((b, AR), (a, AP)):
@@ -256,3 +256,57 @@ class Model:
     def peer(s, co, day):
         """这家公司跟别的公司：正＝对方欠我们（每家分开看）"""
         return [r2(sum(z[3] for z in s.IC if z[1] == co and z[2] == x and z[0] <= day)) for x in range(NC) if x != co]
+
+    # ---------- 记账凭证：直接从每一笔资料写分录，不看上面的 J，也不看表格
+    def vouchers(s, co, y, m):
+        """[(日期, 来源, [(科目, 明细, 借, 贷)…])]：逐笔的按 日期、哪张表、第几行 排，后面是每月汇总的。金额 0 的不出"""
+        a, b = dt.date(y, m, 1), eom(y, m); on = lambda z: z['day'] is not None and a <= z['day'] <= b; who = lambda c: '往来：' + s.co[c]; no = '没登记的单位'; out = []; ac = lambda n: (s.accp[s.acc.index(n)], n); nil = lambda v: abs(v) < .005
+        for z in s.M:
+            if not on(z) or nil(z['amt']):
+                continue
+            o = z['o'] if z['k'] == XFER and z['o'] in s.acc else None; c2 = s.acco[s.acc.index(o)] if o else z['co']
+            if co not in (z['zc'], c2):
+                continue
+            up = ac(z['a']) if z['zc'] == co else (IC, who(z['zc'])); dn = (IC, who(c2)) if c2 != co else ac(o) if o else (OP_ if z['k'] in (0, XFER) else z['k'], z['u'] or ''); v = abs(z['amt']); d, c = (up, dn) if z['amt'] > 0 else (dn, up)
+            out.append((z['day'], 1, z['i'], [(*d, v, 0), (*c, 0, v)]))
+        for z in s.E:
+            if not on(z) or nil(z['amt']):
+                continue
+            pc = s.acco[s.acc.index(z['a'])] if z['a'] else None
+            if co in (z['co'], pc):
+                d = (z['g'], s.d['站点'][z['zn']][0] if z['zn'] is not None else '') if z['co'] == co else (IC, who(z['co'])); c = (AP, z['u'] or no) if pc is None else ac(z['a']) if pc == co else (IC, who(pc)); out.append((z['day'], 2, z['i'], [(*d, z['amt'], 0), (*c, 0, z['amt'])]))
+        out += [(z['day'], 3, z['i'], [(STK, z['g'], z['amt'], 0), (AP, z['u'] or no, 0, z['amt'])]) for z in s.BUY if on(z) and z['co'] == co and not nil(z['amt'])]
+        out += [(z['day'], 4, z['i'], [(z['code'], z['mc'], z['bp'], 0), (AP, z['u'] or no, 0, z['bp'])]) for z in s.A if on(z) and z['co'] == co and not z['old']]
+        out += [(z['day'], 5, z['i'], [(z['a'], z['u'] or '', z['m'], 0), (z['b'], z['u'] or '', 0, z['m'])]) for z in s.F if on(z) and z['co'] == co and not nil(z['m'])]
+        out.sort(key=lambda z: z[:3]); one = [(z[0], [tuple(l) for l in z[3]]) for z in out]
+        # 每月汇总
+        def book(rows):
+            D_, C_ = Co.Counter(), Co.Counter()
+            for k, x, d, c in rows:
+                D_[k, x] += d; C_[k, x] += c
+            L = [(k, x, r2(v), 0) for (k, x), v in D_.items() if not nil(v)] + [(k, x, 0, r2(v)) for (k, x), v in C_.items() if not nil(v)]
+            return [(b, L)] if L else []
+        P = [z for z in s.P if on(z) and z['co'] == co]; ck = {1: 31, 5: 31, 2: CARD, 3: DEP_, 4: DEP_}
+        tail = book([(AR, z['u'], z['net'], 0) for z in P] + [(49, '', z['fee'], 0) for z in P] + [(ck[z['ty']], '', 0, z['e']) for z in P if z['ty'] in ck])
+        rows = []
+        for z in s.H:
+            if on(z):
+                pc = s.acco[s.acc.index(z['a'])] if z['a'] else None; code = 32 if z['jf'] == 4 else 31
+                if z['co'] == co:
+                    rows += [(*(ac(z['a']) if pc == co else (IC, who(pc)) if pc is not None else (AR, z['u'] or no)), z['amt'], 0), (code, '', 0, z['amt'])]
+                elif pc == co:
+                    rows += [(*ac(z['a']), z['amt'], 0), (IC, who(z['co']), 0, z['amt'])]
+        tail += book(rows); v = s.pk.get((co, y * 100 + m), 0); tail += book([(CARD, '', v, 0), (32, '', 0, v)])
+        W = [z for z in s.W if z['ym'] == y * 100 + m and z['co'] == co]; tail += book([(YT[s.staff[z['w']]['员用途']], '', z['总'], 0) for z in W] + [(WG, '', 0, z['总'] - z['个税']) for z in W] + [(TX, '代扣个税', 0, z['个税']) for z in W])
+        G = [(z, z['mon'].get(y * 100 + m, 0)) for z in s.A if z['co'] == co]; tail += book([(z['ut'], '', q, 0) for z, q in G] + [(AD if z['code'] == FA else LT, '', 0, q) for z, q in G]); rows = []
+        for z in s.A:
+            if z['co'] == co and z['zp'] and a <= z['zp'] <= b:
+                got = z['y0'] + sum(q for ym, q in z['mon'].items() if ym <= y * 100 + m); left = z['bp'] - got
+                rows += [(44, '处置损失', left, 0)] + ([(AD, '', got, 0), (FA, '', 0, z['bp'])] if z['code'] == FA else [(LT, '', 0, left)])
+        tail += book(rows); S = [z for z in s.S if on(z)]; use = [z for z in S if z['co'] == co and not (z['t'] == 20 and z['to'] != 'use')]; tail += book([(35, '', z['c'], 0) for z in use] + [(STK, '', 0, z['c']) for z in use])
+        mv = [z for z in S if z['t'] == 21]; tail += book([(IC, who(z['co']), z['inv'], 0) for z in mv if z['to'] == co] + [(STK, '调进来', z['inv'], 0) for z in mv if z['co'] == co] + [(STK, '调出去', 0, z['inv']) for z in mv if z['to'] == co] + [(IC, who(z['to']), 0, z['inv']) for z in mv if z['co'] == co])
+        net = {k: r2(s.flow(co, k, a, b)) for k in PLC}; inc = [k for k in PLC if k in INC]; cost = [k for k in PLC if k not in INC]
+        tail += book([(k, '', -net[k], 0) for k in inc] + [(BNL, '', 0, -sum(net[k] for k in inc))]); tail += book([(BNL, '', sum(net[k] for k in cost), 0)] + [(k, '', 0, net[k]) for k in cost])
+        if m == 12:
+            p = r2(-sum(s.flow(co, k, dt.date(y, 1, 1), b) for k in PLC)); q = abs(p); tail += book([(BNL, '', q, 0), (DIV, '未分配利润', 0, q)] if p > 0 else [(DIV, '未分配利润', q, 0), (BNL, '', 0, q)])
+        return one, tail
