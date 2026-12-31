@@ -5,7 +5,7 @@ from openpyxl.utils import get_column_letter as CL
 FN = '微软雅黑'
 D = dt.date
 SM, JC, QC, FY, ZJ, JH, GZ, GD, FL, XP, JP, KU, LK = '使用说明', '基础资料', '期初数据', '费用登记', '资金流水', '进货领用', '工资表', '固定资产', '其他分录', '销项发票', '进项发票', '_库存', '_联动'
-T0, EDGE, BOUND = 5, 20000, 30000                                   # 第一行资料、录入本公式看到第几行、报表本取数最多到第几行
+T0, EDGE, BOUND = 5, 50000, 60000                                   # 第一行资料、录入本公式看到第几行、报表本取数最多到第几行
 OPEN = 190001                                                       # 期初的「年月」
 M_, Q_F, D_, I_, PCT, R_F = '#,##0.00', '#,##0.####', 'yyyy/mm/dd', '0', '0.##%', '0.0000##'
 
@@ -176,7 +176,7 @@ def layout(name, title, rev, cost, start=D(2027, 1, 1), company='（填营业执
         LED[sh] = [_no, _hd(46), ('日期', '开票日期', 12, 'a', D_), ('对方', who, 24, 'a', None, 'left'), ('额', '金额\n(不含税)', 12, 'a', M_), ('税', '税额', 11, 'a', M_), ('计', '价税合计', 13, 'a', M_)] + [(f'p{i}', '从这一格开始贴 ▶\n(连表头一起贴)' if i == 1 else f'粘贴 {i}', 19, 'i', None, 'left') for i in range(1, N_FP + 1)] + h_('有 ih hr k1 k2 k3 k4 k5 k6 k7 k8 k9 k10 no fk zf hs dt dx ym')
     for sh, x in ledgers.items():
         LED[sh] = x['cols']
-    G['LED'] = LED = {sh: splice(LED[sh], (add or {}).get(sh)) + h_(' '.join([f'{k}{i}' for i, o in enumerate(G['OUTS']) if o[0] == sh for k in ('排键', '排序', '排量', '排额')] + [f'{k}{i}' for i in [f'钱{j}' for j, o in enumerate(G['CASHIN']) if o[0] == sh] + ['收付', '转入'] * (sh == ZJ) for k in ('排键', '排序', '排额')])) for sh in LEDGERS}; G['C'] = {sh: {x[0]: CL(i) for i, x in enumerate(v, 1) if x[0] != '-'} for sh, v in LED.items()}
+    G['LED'] = LED = {sh: splice(LED[sh], (add or {}).get(sh)) + h_(' '.join([f'{k}{i}' for i, o in enumerate(G['OUTS']) if o[0] == sh for k in ('批', '货', '下同', '剩', '列', '列批', '下张', '卖量', '卖额')] + [f'{k}{i}' for i in [f'钱{j}' for j, o in enumerate(G['CASHIN']) if o[0] == sh] + ['收付', '转入'] * (sh == ZJ) for k in ('排键', '排序', '排额')] + ['累'] + ['最晚'] * (sh == JH or sh in [o[0] for o in G['OUTS']]) + ['格'] * (sh in [o[0] for o in G['OUTS']]) + ('格 月 下同 剩 笔 列 列键 列键2' + ' 同单 整大 入总' * WI).split() * (sh == JH))) for sh in LEDGERS}; G['C'] = {sh: {x[0]: CL(i) for i, x in enumerate(v, 1) if x[0] != '-'} for sh, v in LED.items()}
     for sh, v in LED.items():
         ks = [x[0] for x in v if x[0] != '-']; assert len(ks) == len(set(ks)), (sh, '栏位键重复')
     o = obj['t'] if obj else ''; ch = lambda t: t if obj else ''

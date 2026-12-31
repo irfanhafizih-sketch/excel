@@ -12,7 +12,7 @@ from openpyxl.drawing.spreadsheet_drawing import AnchorMarker, TwoCellAnchor
 from openpyxl.drawing.text import CharacterProperties, Font as DFont, Paragraph, ParagraphProperties, RegularTextRun
 from kit_v import *
 from lay import *
-from view import S_, near
+from view import S_, near, shop_sums
 PAGE, WHITE, INK, SOFT = 'EEF2F8', 'FFFFFF', '1F2A44', '6B7690'
 C1, C2, C3, C4_, C5_ = '257DE0', '00B894', '6A4CE2', 'F2A600', 'EE7FAC'     # 收入、利润、扣完费用；仓库三种＝C1 C4 C3
 N_TS, N_TG = 8, 10                                                  # 店铺、商品排名各列几个
@@ -92,12 +92,12 @@ def feed(bk, per):
     ws = bk.hidden('_看板', '首页图表用的数，全部自动。金额：元'); P = bk.pl_row; lo = '板_起'; I = IN_('单', lo); bk.name('板_上', '_看板!$B$2'); bk.name(lo, '_看板!$D$2'); ws['A2'].value, ws['C2'].value = '上个月', '图表从哪个月'; ws['B2'].value = '=IF(看月=1,年零-88,看年月-1)'; ws['D2'].value = LOW(per)
     for i, t in enumerate(['月份', '实际收入', '订单利润', '净利润', '平台、客户该付', '已经到账'], 1):
         head(ws, (4, i), t)
-    M = lambda m, f: f'=IF({m}>看月,0,{f})'; got = '-(' + ''.join(('+' if g > 0 else '-') + f'SUMIFS({p}_{am},{p}_{k},">={i}000000",{p}_{k},"<{i + 1}000000",{{0}})' for i in (1, 3) for p, k, am, g, _ in bk.pty[i] if p == '资').lstrip('+') + ')'
+    M = lambda m, f: f'=IF({m}>看月,0,{f})'; paid = '-(' + ''.join(('+' if g > 0 else '-') + f'SUMIFS({p}_{am},{p}_{k},">={i}000000",{p}_{k},"<{i + 1}000000",{{0}})' for i in (1, 3) for p, k, am, g, _ in bk.pty[i] if p == '资').lstrip('+') + ')'
     for m in range(1, 13):
-        r = 4 + m; ws[f'A{r}'].value = f'{m}月'; at_ = AT('单', m); ws[f'B{r}'].value = M(m, f'ROUND({S_("sr", at_)},2)'); ws[f'C{r}'].value = M(m, f'ROUND({S_("lr", at_)},2)'); ws[f'D{r}'].value = M(m, f'利润表!${CL(4 + m)}${P["四、净利润"]}'); ws[f'E{r}'].value = M(m, f'ROUND({S_("ys", at_)},2)'); ws[f'F{r}'].value = M(m, f'ROUND({got.format(AT("资", m))},2)')
+        r = 4 + m; ws[f'A{r}'].value = f'{m}月'; at_ = AT('单', m); ws[f'B{r}'].value = M(m, f'ROUND({S_("sr", at_)},2)'); ws[f'C{r}'].value = M(m, f'ROUND({S_("lr", at_)},2)'); ws[f'D{r}'].value = M(m, f'利润表!${CL(4 + m)}${P["四、净利润"]}'); ws[f'E{r}'].value = M(m, f'ROUND({S_("ys", at_)},2)'); ws[f'F{r}'].value = M(m, f'ROUND({paid.format(AT("资", m))},2)')
     # 平台：照实际收入排前 5 名，第 6 行是其他；每 100 元花在哪
     PART = [('商品成本', ('cb',)), ('平台扣点、手续费、罚款', ('kd', 'sx', 'fa')), ('国际、快递运费', ('gj', 'yf')), ('操作、包装', ('cz', 'bz')), ('剩下的利润', ('lr',))]; [head(ws, (19, i), t) for i, t in enumerate(['平台', '实际收入'] + [t for t, _ in PART], 1)]
-    KS = [('sr',)] + [k for _, k in PART]; mine = lambda k, i: f'SUMPRODUCT((店_台={i})*SUMIFS(单_{k},单_ox,ROW(店_台)-4,{I}))'
+    KS = [('sr',)] + [k for _, k in PART]; mine = shop_sums(bk, ws, '首页', lo, 37, 27, [k for ks in KS for k in ks]); one = lambda k, i: f'${CL(28 + [x for ks in KS for x in ks].index(k))}${36 + i}'
     J, V, n = ranked(ws, N_PF, 20, N_PF, 'J', [lambda i, r, V, ks=ks: 'ROUND(' + '+'.join(mine(k, i) for k in ks) + ',2)' for ks in KS], lambda v: v[0], lambda i: f'INDEX(平台表,{i})=""'); ALL = ['+'.join(S_(k, I) for k in ks) for ks in KS]
     for q in range(7):
         r = 20 + q; j = f'${J}{19 + q}'; g = (lambda c: f'ROUND({ALL[c]},2)') if q == 0 else (lambda c: f'IF({j}=0,0,INDEX({V[c]},{j}))') if q < 6 else None
@@ -107,11 +107,11 @@ def feed(bk, per):
             ws[f'{CL(2 + c)}{r}'].value = 0 if q == 6 else f'=IF($B{r}<=0,0,ROUND({g(c)}/$B{r}*100,1))'; ws[f'{CL(2 + c)}{r}'].number_format = BIG
     # 店铺排名
     dj = lambda D_: f'+IF({lo}=看年月,{D_("j1")},{D_("j2")})'; adv = lambda i: f'ROUND({obj_sum(bk, i, C_SELL, lambda p: IN_(p, lo), dj)},2)'
-    J, V, n = ranked(ws, N_OB, 37, N_OB, 'J', [lambda i, r, V: f'ROUND({S_("lr", f"单_ox,{i}", I)},2)', lambda i, r, V: adv(i), lambda i, r, V: f'ROUND({S_("sr", f"单_ox,{i}", I)},2)'], lambda v: v[0], lambda i: f'INDEX(对象表,{i})=""'); [head(ws, (36, i), t) for i, t in enumerate(['店铺', '订单利润', '扣掉广告、会员费以后'], 1)]
+    J, V, n = ranked(ws, N_OB, 37, N_OB, 'J', [lambda i, r, V: f'ROUND({one("lr", i)},2)', lambda i, r, V: adv(i), lambda i, r, V: f'ROUND({one("sr", i)},2)'], lambda v: v[0], lambda i: f'INDEX(对象表,{i})=""'); [head(ws, (36, i), t) for i, t in enumerate(['店铺', '订单利润', '扣掉广告、会员费以后'], 1)]
     for k in range(1, N_TS + 1):
         r = 36 + k; j = f'${J}{r}'; ws[f'A{r}'].value = f'=IF({j}=0,"",INDEX(对象表,{j}))'; ws[f'B{r}'].value = f'=IF({j}=0,0,INDEX({V[0]},{j}))'; ws[f'C{r}'].value = f'=IF({j}=0,0,ROUND(INDEX({V[0]},{j})-INDEX({V[1]},{j}),2))'; ws[f'B{r}'].number_format = ws[f'C{r}'].number_format = INT_
     # 款式：排名用利润；滞销＝有库存，30 天没卖出去或照现在的速度要卖太久（全部店铺）
-    id_ = lambda i: f'款式分析!{bk.ks["id"]}${5 + i}'; J, V, n = ranked(ws, N_TG, 70, N_KS, 'J', [lambda i, r, V: f'ROUND({S_("lr", f"单_ks,{id_(i)}", I)},2)', lambda i, r, V: f'ROUND(SUMIF(货品款,{id_(i)},存_量),4)', lambda i, r, V: f'ROUND({S_("jl", f"单_ks,{id_(i)}", *near)},4)'], lambda v: v[0], lambda i: f'{id_(i)}=0'); [head(ws, (69, i), t) for i, t in enumerate(['款号', '订单利润'], 1)]
+    id_ = lambda i: f'款式分析!{bk.ks["id"]}${5 + i}'; at1 = lambda i: f'INDEX(款_单首,{i})'; q1 = bk.total('单', 'ks', '板润', '图表期间的利润', lambda v, r: f'IF(AND({v["ym"]}>=板_起,{v["ym"]}<=看年月),{v["lr"]},0)'); q2 = bk.total('单', 'ks', '板三十', '最近30天卖出(全部店铺)', lambda v, r: f'IF(AND({v["rq"]}>月末-30,{v["rq"]}<=月末),{v["jl"]},0)'); J, V, n = ranked(ws, N_TG, 70, N_KS, 'J', [lambda i, r, V: f'ROUND({got(q1, at1(i))},2)', lambda i, r, V: f'ROUND(SUMIF(货品款,{id_(i)},存_量),4)', lambda i, r, V: f'ROUND({got(q2, at1(i))},4)'], lambda v: v[0], lambda i: f'{id_(i)}=0'); [head(ws, (69, i), t) for i, t in enumerate(['款号', '订单利润'], 1)]
     for k in range(1, N_TG + 1):
         r = 69 + k; j = f'${J}{r}'; ws[f'A{r}'].value = f'=IF({j}=0,"",INDEX(货品款号,INDEX(款式分析!{bk.ks["id"]}$6:{bk.ks["id"]}${5 + N_KS},{j})))'; ws[f'B{r}'].value = f'=IF({j}=0,0,INDEX({V[0]},{j}))'; ws[f'B{r}'].number_format = INT_
     ws['D69'].value, ws['D70'].value = '滞销的款', f'=SUMPRODUCT(({V[1]}>0)*(({V[2]}<=0)+({V[1]}*30>参_滞销*{V[2]})>0))'; ws['E69'].value, ws['E70'].value = '滞销的件数', f'=SUMPRODUCT(({V[1]}>0)*(({V[2]}<=0)+({V[1]}*30>参_滞销*{V[2]})>0)*{V[1]})'

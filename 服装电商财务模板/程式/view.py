@@ -1,6 +1,7 @@
 """自己的报表：订单利润（挑着列）、店铺利润（标准的店铺对照后面加每店每月）、款式分析（按款号）、颜色尺码（选一个款号）、平台对账、加工单；资金汇总后面接外币货款、汇兑损益；进销存列全部 SKU。
 两层利润：订单利润＝实际收入－这一单的全部成本；扣广告后＝再减这家店自己的销售费用（广告、会员费、客服工资，照实际收入摊到款式）。"""
 import inspect
+import re
 import kit_v
 from kit_v import *
 from order import FEES, UN0
@@ -73,33 +74,6 @@ def store_months(bk):
     return f'$A$1:${CL(W)}${e + 3}'
 
 
-def segment(on, lo, hi):
-    """取_进货里照款号、SKU 排好的那几栏（进_o…），从第几行到第几行"""
-    return f'=IF({on}=0,1,IFERROR(MATCH({lo}-0.5,进_ps,1),0)+1)', f'=IF({on}=0,0,IFERROR(MATCH({hi}-0.5,进_ps,1),0))'
-
-
-def part(t, a, b, keep=False):
-    """公式里 SUMIFS(进_…,进_ks 或 进_hx,哪一个,…) 改成只看排好的那一段，不用看几千行"""
-    out, i = '', 0
-    for m in re.finditer(r'(SUMIFS|COUNTIFS)\(', t):
-        if m.start() < i:
-            continue
-        d, q, k, args, s = 1, False, m.end(), [], m.end()
-        while d:
-            c = t[k]; q ^= c == '"'
-            if not q:
-                d += (c == '(') - (c == ')')
-                if (c == ',' and d == 1) or d == 0:
-                    args.append(t[s:k]); s = k + 1
-            k += 1
-        h = m[1] == 'SUMIFS'; P = [(args[x], args[x + 1]) for x in range(h, len(args), 2)]
-        if not any(x in ('进_hx', '进_ks') for x, _ in P):
-            continue
-        P = [(x, y) for x, y in P if x != '进_ks' and (keep or x != '进_hx')]; R = lambda x: f'INDEX({x.replace("进_", "进_o")},{a}):INDEX({x.replace("进_", "进_o")},{b})'
-        out += t[i:m.start()] + f'{m[1]}(' + ','.join(([R(args[0])] if h else []) + [f'{R(x)},{y}' for x, y in P]) + ')'; i = k
-    return out + t[i:]
-
-
 # ---------- 款式分析
 G_ = [('sl', 4), ('th', 4), ('cj', 2), ('tk', 2), ('sr', 2), ('cb', 2), ('pt', 2), ('yz', 2), ('lr', 2), ('gg', 2)]
 SUMK = dict(pt=('kd', 'sx', 'fa'), yz=('gj', 'yf', 'cz', 'bz'))
@@ -125,18 +99,22 @@ def styles(bk):
     say(ws, 'N3', f'={SPAN("$B$3")}&IF(N({sc})<0,"　※ 店铺没登记，请从下拉里选","")&IF({nk}>{n},"　※ 款号超过 {n} 个，后面的没列出来（合计是全部的）","")')
     for i, (t, _) in enumerate(H, 1):
         head(ws, (4, i), t, PURPLE if i < 5 or i > 15 else GREEN)
-    ws.row_dimensions[4].height = 46; sku = sku_sheet(bk, f'款式分析!{lo}', f'款式分析!{sc}'); per = lambda j: (f'单_kp,{j}',); E = END('进'); P0 = 30                                                    # 右边算数区从第 30 栏开始
+    ws.row_dimensions[4].height = 46; sku = sku_sheet(bk, f'款式分析!{lo}', f'款式分析!{sc}'); E = END('进'); P0 = 30                                                    # 右边算数区从第 30 栏开始
     stq = lambda j: f'SUMIF(货品款,{j},存_量)'; stm = lambda j: f'SUMIFS(进_iv,进_ks,{j},{E})+SUMIFS(进_yk,进_ks,{j},进_w2,">0",{E})+SUMIFS(进_fe,进_ks,{j},进_w2,">0",{E})-SUMIFS(进_cx,进_ks,{j},进_w2,">0",{E})-{S_("kc", f"单_ks,{j}", END("单"))}'
+    # 取数表先一笔一笔往上累计好（到月底的库存金额、最近 30 天卖出），这里每一款只拿它第一次出现的那一行；期间里的只加「kp」那一栏
+    in_ = lambda v: f'{v["ym"]}>0,{v["ym"]}<=看年月'; shop = lambda v: f'IF(ISNUMBER(款_店),{v["ox"]}=款_店,TRUE)'; Q1 = bk.total('进', 'ks', '款进额', '到月底进来的金额', lambda v, r: f'IF(AND({in_(v)}),{v["iv"]}+IF({v["w2"]}>0,{v["yk"]}+{v["fe"]}-{v["cx"]},0),0)')
+    Q2 = bk.total('单', 'ks', '款出额', '到月底卖出的成本', lambda v, r: f'IF(AND({in_(v)}),{v["kc"]},0)'); Q3 = bk.total('单', 'ks', '款三十', '最近30天卖出(选的店铺)', lambda v, r: f'IF(AND({v["rq"]}>月末-30,{v["rq"]}<=月末,{shop(v)}),{v["jl"]},0)')
     # 第几个款 → 款号第一行：右边第一栏
     c0 = CL(P0); a, z = 6, 5 + n
     for i in range(1, n + 1):
         ws[f'{c0}{5 + i}'].value = f'=IF({i}>{nk},0,LARGE(款_首,{nk}-{i - 1}))'
     hide(ws, c0); id_ = lambda i: f'${c0}{5 + i}'
-    SA, SB = CL(P0 + len(G_) + 6), CL(P0 + len(G_) + 7)               # 这个款在排好的进货里从第几行到第几行
+    A1, A2, A3 = (CL(P0 + len(G_) + i) for i in (6, 7, 8)); hide(ws, A1, A2, A3); bk.name('款_单首', f'款式分析!${A2}$6:${A2}${5 + n}')      # 这个款第一次在取数表第几行：进货、订单、订单里合条件的
     for i in range(1, n + 1):
-        ws[f'{SA}{5 + i}'].value, ws[f'{SB}{5 + i}'].value = segment(id_(i), f'({id_(i)}+1000)*10^9', f'({id_(i)}+1001)*10^9')
-    hide(ws, SA, SB)
-    fs = [(lambda i, r, V, k=k, d=d: f'ROUND({_am(k, *per(id_(i)))},{d})') for k, d in G_] + [lambda i, r, V: f'ROUND({stq(id_(i))},4)', lambda i, r, V: f'ROUND(IF(${SB}{r}<${SA}{r},0,{part(stm(id_(i)).rsplit("-", 1)[0], f"${SA}{r}", f"${SB}{r}")})-{stm(id_(i)).rsplit("-", 1)[1]},2)', lambda i, r, V: f'ROUND({S_("jl", f"单_ks,{id_(i)}", f"单_ox,{sc}", *near)},4)']
+        for c, q in ((A1, '进_ks'), (A2, '单_ks'), (A3, '单_kp')):
+            ws[f'{c}{5 + i}'].value = f'=IF({id_(i)}=0,0,{first(q, id_(i))})'
+    val = lambda k, i, r: '+'.join(some('单_kp', id_(i), f'单_{x}', f'${A3}{r}') for x in SUMK.get(k, (k,))) if k != 'th' else f'{some("单_kp", id_(i), "单_sl", f"${A3}{r}")}-{some("单_kp", id_(i), "单_jl", f"${A3}{r}")}'
+    fs = [(lambda i, r, V, k=k, d=d: f'ROUND({val(k, i, r)},{d})') for k, d in G_] + [lambda i, r, V: f'ROUND({stq(id_(i))},4)', lambda i, r, V: f'ROUND({got(Q1, f"${A1}{r}")}-{got(Q2, f"${A2}{r}")},2)', lambda i, r, V: f'ROUND({got(Q3, f"${A2}{r}")},4)']
     J, V, cnt = ranked(ws, n, 6, n, CL(P0 + 1), fs, lambda v: f'IF({so}=1,{v[8]},IF({so}=2,{v[0]},IF({so}=3,{v[10]},-{v[8]})))', lambda i: f'OR({id_(i)}=0,IF($J$3="",FALSE,INDEX(货品季,{m1(id_(i))})<>$J$3))'); at_ = dict(zip([k for k, _ in G_] + ['kq', 'je', '30'], V)); st = Stamp(ws)
     def line_(r, g, j=None):
         t = j is None; on = (lambda f: '=' + f) if t else (lambda f: f'=IF({j}=0,"",{f})'); w = lambda i, f, fm, b=False: st(r, i, f, (i, t), fmt=fm, h='right', bold=t or b, bg=SUB if t else None, color=CUR if t else None)
@@ -151,9 +129,9 @@ def styles(bk):
 
 def sku_sheet(bk, lo, sc):
     """_款：每个 SKU 在【款式分析】选的期间有没有卖、有没有货（算动销率）"""
-    ws = bk.hidden('_款', '每个 SKU：选的期间卖了几件、月底有没有货（算动销率用）'); [head(ws, f'{a}4', t) for a, t in zip('ABCD', ('款序', '期间卖出', '有卖出', '有货或有卖出'))]
+    ws = bk.hidden('_款', '每个 SKU：选的期间卖了几件、月底有没有货（算动销率用）'); [head(ws, f'{a}4', t) for a, t in zip('ABCDE', ('款序', '期间卖出', '有卖出', '有货或有卖出', '第一次在订单第几行'))]; Q = bk.total('单', 'hx', '款卖', '款式分析选的期间卖出', lambda v, r: f'IF({v["kp"]}>0,{v["sl"]},0)')
     for j in range(1, N_HP + 1):
-        r = 4 + j; ws[f'A{r}'].value = f'=INDEX(货品款,{j})'; ws[f'B{r}'].value = f'=IF(A{r}=0,0,{S_("sl", f"单_hx,{j}", '单_kp,">0"')})'; ws[f'C{r}'].value = f'=IF(B{r}>0,1,0)'; ws[f'D{r}'].value = f'=IF(A{r}=0,0,IF(OR(B{r}>0,INDEX(存_量,{j})>0),1,0))'
+        r = 4 + j; ws[f'A{r}'].value = f'=INDEX(货品款,{j})'; ws[f'B{r}'].value = f'=IF(A{r}=0,0,{got(Q, f"E{r}")})'; ws[f'E{r}'].value = f'=IF(A{r}=0,0,{first("单_hx", j)})'; ws[f'C{r}'].value = f'=IF(B{r}>0,1,0)'; ws[f'D{r}'].value = f'=IF(A{r}=0,0,IF(OR(B{r}>0,INDEX(存_量,{j})>0),1,0))'
     R = lambda c: f'_款!${c}$5:${c}${4 + N_HP}'; return dict(k=R('A'), m=R('C'), y=R('D'))
 
 
@@ -203,6 +181,16 @@ def sizes(bk):
 
 
 # ---------- 平台对账
+def shop_sums(bk, ws, t, lo, r0, c0, ks):
+    """每个店铺这段期间（lo 到首页选的那个月）的合计，一个店铺一行、一项一栏，放在 ws 右边；回传 (键, 第几个平台) → 那个平台的合计公式。取数表先归好是哪个店铺的，这里只看那一栏"""
+    K = bk.key('单', '店' + lo, f'店铺序({t}选的期间)', lambda v, r: f'IF(AND({v["ym"]}>={lo},{v["ym"]}<=看年月),{v["ox"]},0)'); at_ = {k: CL(c0 + 1 + i) for i, k in enumerate(ks)}; f0 = CL(c0); head(ws, f'{f0}{r0 - 1}', '第一次在第几行'); [head(ws, f'{c}{r0 - 1}', k) for k, c in at_.items()]
+    for o in range(1, N_OB + 1):
+        r = r0 + o - 1; ws[f'{f0}{r}'].value = f'={first(K, o)}'
+        for k, c in at_.items():
+            ws[f'{c}{r}'].value = '=' + some(K, o, f'单_{k}', f'${f0}{r}')
+    return lambda k, i: f'SUMIF(店_台,{i},{ws.title}!${at_[k]}${r0}:${at_[k]}${r0 + N_OB - 1})'
+
+
 def platforms(bk):
     HD = ['期初没结', '成交额', '退款', '平台扣点', '手续费', '售后罚款', '该结给我们', '已经到账', '其他调整', '期末没结']; ws = sheet(bk.wb, '平台对账', '平台对账 · 每个店铺该结多少、到账多少、还欠多少', '该结＝成交额－退款－扣点－手续费－罚款，外币店铺都折成人民币，最右边是没结的原币。选了客户的外贸、批发订单由客户直接欠我们，看【应收应付】和【资金汇总】第四段。', [16, 15] + [14] * 10 + [14, 8, 14, 24], '30561E'); lab(ws, 'A3', '期间 →'); choose(ws, 'B3', '本月', PERIOD); lo, one = aux(ws, 'S', [('期间起', LOW('$B$3')), ('看哪个店', None)]); say(ws, 'C3', '=' + SPAN('$B$3'))
     key = lambda o: f'(3*10^6+{o})'; T = lambda o, cd, p0: ''.join(('+' if g > 0 else '-') + f'SUMIFS({p}_{am},{p}_{k},{key(o)},{cd(p)})' for p, k, am, g, _ in bk.pty[3] if p0 is None or p == p0).lstrip('+'); pay = lambda o, cd: f'-({T(o, cd, "资")})'; adj = lambda o, cd: T(o, cd, '分'); opn = lambda o, cd: f'SUMIF(期_dx,{o},期_平台货款)' + ('+' + T(o, cd, None)).replace('+-', '-'); od = lambda k, o, cd: f'SUMIFS(单_{k},单_dx,{o},单_ku,0,{cd("单")})'; W = 'P'
@@ -227,7 +215,7 @@ def platforms(bk):
     bk.hidden('_平台', '每一行订单属于哪个平台：店铺 → 平台'); wp = bk.wb['_平台']
     for o in range(1, n + 1):
         wp[f'A{4 + o}'].value = f'=IF(INDEX(对象表,{o})="",0,IFERROR(MATCH(INDEX(对象台,{o}),平台表,0),0))'
-    bk.name('店_台', f'_平台!$A$5:$A${4 + n}'); mine = lambda k, i: f'SUMPRODUCT((店_台={i})*SUMIFS(单_{k},单_ox,ROW(店_台)-4,{per("单")}))'
+    bk.name('店_台', f'_平台!$A$5:$A${4 + n}'); bk.name('台_起', f'平台对账!{lo}'); mine = shop_sums(bk, wp, '平台对账', '台_起', 5, 2, ['jl'] + [k for _, k in PT])
     for i in range(1, N_PF + 1):
         r += 1; on = lambda f, z='0': f'=IF($A{r}="",{z},{f})'; sp(r, 1, f'=INDEX(平台表,{i})&""', 'a', h='center', bold=True); sp(r, 2, on(f'COUNTIF(店_台,{i})'), 'n', fmt=CNT, h='center'); sp(r, 3, on(f'ROUND({mine("jl", i)},4)'), 'q', fmt=QTY, h='right')
         for q, (t, k) in enumerate(PT, 4):
@@ -246,11 +234,12 @@ N_WO = 200
 def works(bk):
     n = N_WO; H = [('加工单号', 15), ('加工厂', 20), ('做什么款', 18), ('领料日期', 12), ('要做几件', 9.5), ('已经入库', 9.5), ('还差几件', 9.5), ('用掉的面料\n辅料', 13), ('加工费', 12), ('入库成衣\n的成本', 13), ('每件成本', 10), ('其中面料\n每件', 10), ('其中加工费\n每件', 10), ('还在加工厂\n的面料', 13), ('最后一次\n入库', 12), ('提醒', 44)]
     ws = sheet(bk.wb, '加工单', '加工单 · 每张单领了多少料、收回几件、一件多少钱', '最近的在上面，算到首页选的那个月月底。「用掉的面料」＝已经跟着衣服进成衣库存的；「还在加工厂的面料」＝领出去、还没跟着衣服回来的，就是资产负债表的「在产品」。', [w for _, w in H], '7030A0'); LOOK = ['全部', '只看没做完的']; lab(ws, 'A3', '看哪些 →'); choose(ws, 'B3', LOOK[0], '"' + ','.join(LOOK) + '"')
-    cnt, day, al_ = aux(ws, 'S', [('几张', None), ('工期', '=参_工期'), ('一共几张', f'=COUNTIFS(进_w0,1,{END("进")})')]); w = bk.hidden('_加工', '每张加工单一行（按第一次领料、入库的次序）'); E = END('进'); K = 'A B C D E F G H'.split(); [head(w, f'{a}4', t) for a, t in zip(K, ('第几行', '单', '领料', '转进成衣', '加工费', '入库件数', '要做几件', '列出来'))]; M = 1500; w['J1'].value, w['K1'].value = '一共几张', '=COUNTIF(进_w0,1)'
+    cnt, day, al_ = aux(ws, 'S', [('几张', None), ('工期', '=参_工期'), ('一共几张', f'=COUNTIFS(进_w0,1,{END("进")})')]); w = bk.hidden('_加工', '每张加工单一行（按第一次领料、入库的次序）'); E = END('进'); in_ = lambda v: f'{v["ym"]}>0,{v["ym"]}<=看年月'; tot = {k: bk.total('进', 'wo', '加' + k, t, lambda v, r, p=p, x=x: f'IF(AND({in_(v)}{"," + v["tp"] + "=" + p if p else ""}),{v[x] if x else 1},0)') for k, t, p, x in (('领', '加工领料', '8', 'cx'), ('转', '面料转进成衣', '9', 'lz'), ('费', '加工费', '9', 'fe'), ('件', '入库件数', '9', 'sl'), ('有', '有几行', '', ''))}      # 同一张加工单一笔一笔往上累计好，下面只拿第一行的
+    L_ = bk.tab['进']['L']; big = bk.key('进', '加做', '加工单一共做几件', lambda v, r: f'IF({v["wo"]}=0,0,MAX(IF(AND({in_(v)}),{v["zd"]},0),IF({v["接wo"]}=0,0,INDEX(${L_["加做"]}$5:${L_["加做"]}${BOUND + 4},{v["接wo"]}))))'); K = 'A B C D E F G H'.split(); [head(w, f'{a}4', t) for a, t in zip(K, ('第几行', '单', '领料', '转进成衣', '加工费', '入库件数', '要做几件', '列出来'))]; M = 1500; w['J1'].value, w['K1'].value = '一共几张', '=COUNTIF(进_w0,1)'
     for i in range(1, M + 1):
-        r = 4 + i; g = f'$B{r}'; up = f'A{r - 1}' if i > 1 else '0'; S = lambda c, t: f'SUMIF(进_wt,{g}*100+{t},进_{c})'; on = lambda f: f'=IF({g}=0,0,{f})'
-        w[f'A{r}'].value = f'=IF({i}>$K$1,0,{up}+MATCH(1,INDEX(进_w0,{up}+1):INDEX(进_w0,ROWS(进_w0)),0))'; w[f'B{r}'].value = f'=IF(A{r}=0,0,INDEX(进_wo,A{r}))'; w[f'C{r}'].value = on(f'ROUND({S("cx", 8)},2)'); w[f'D{r}'].value = on(f'ROUND({S("lz", 9)},2)'); w[f'E{r}'].value = on(f'ROUND({S("fe", 9)},2)'); w[f'F{r}'].value = on(f'ROUND({S("sl", 9)},4)'); w[f'G{r}'].value = on(f'_xlfn.MAXIFS(进_zd,进_wo,{g},{E})')
-        w[f'H{r}'].value = f'=IF({g}=0,0,IF(COUNTIFS(进_wo,{g},进_wt,">0")=0,0,IF(加_看=1,{i},IF(ABS(C{r}-D{r})>0.05,{i},0))))'
+        r = 4 + i; g = f'$B{r}'; up = f'A{r - 1}' if i > 1 else '0'; S = lambda k: got(tot[k], f'$A{r}'); on = lambda f: f'=IF({g}=0,0,{f})'
+        w[f'A{r}'].value = f'=IF({i}>$K$1,0,{up}+MATCH(1,INDEX(进_w0,{up}+1):INDEX(进_w0,ROWS(进_w0)),0))'; w[f'B{r}'].value = f'=IF(A{r}=0,0,INDEX(进_wo,A{r}))'; w[f'C{r}'].value = on(f'ROUND({S("领")},2)'); w[f'D{r}'].value = on(f'ROUND({S("转")},2)'); w[f'E{r}'].value = on(f'ROUND({S("费")},2)'); w[f'F{r}'].value = on(f'ROUND({S("件")},4)'); w[f'G{r}'].value = on(got(big, f'$A{r}'))
+        w[f'H{r}'].value = f'=IF({g}=0,0,IF({S("有")}=0,0,IF(加_看=1,{i},IF(ABS(C{r}-D{r})>0.05,{i},0))))'
     R = {k: f'_加工!${a}$5:${a}${4 + M}' for k, a in zip(('j', 'wo', 'uc', 'lz', 'fe', 'sl', 'zd', 'qf'), K)}; bk.name('加_看', '加工单!$T$4'); ws['S4'].value, ws['T4'].value = '看', f'=IF($B$3="{LOOK[1]}",2,1)'; ws[cnt.replace('$', '')].value = f'=COUNTIF({R["qf"]},">0")'
     say(ws, 'C3', f'={UNIT}&"　一共 "&{cnt}&" 张"&IF({cnt}>{n},"　※ 只列最近 {n} 张（合计是全部的）","")&IF(_加工!$K$1>{M},"　※ 超过 {M} 张，后面的没算","")')
     for i, (t, _) in enumerate(H, 1):
@@ -307,12 +296,3 @@ _src = inspect.getsource(kit_v.stock_view).replace('min(N_HP, 500)', 'N_HP'); as
 _ns = dict(vars(kit_v)); exec(_src, _ns)
 def stock_view(bk):
     _ns['stock_view'](bk); ws = bk.wb['进销存']; X = re.search(r'SUMPRODUCT\(\(货品低>0\)\*\(ROUND\(货品低-\$([A-Z]+)\$7', str([c.value for row in ws.iter_rows(max_row=6) for c in row if c.value])).group(1); bk.name('存_量', f'进销存!${X}$7:${X}${6 + N_HP}')
-    # 每种货品先找出自己在排好的进货里从第几行到第几行，后面只加那一段（没有的就看第一行，加出来是 0）
-    x = CI(X); A, B_, a, b = (CL(x + i) for i in (1, 2, 3, 4)); J, Q = CL(x - 2), CL(x - 1); rg = lambda c: f'${c}$7:${c}${6 + N_HP}'
-    for r in range(7, 7 + N_HP):
-        j, k = r - 6, f'${J}{r}'; key = f'((INDEX(货品款,{j})+1000)*10^4+{j})*10^5'; p, q = (f'IFERROR(MATCH({key}{t},进_ps,1),0)' for t in ('-0.5', '+99999.5'))
-        ws[f'{A}{r}'].value, ws[f'{B_}{r}'].value = f'=IF(INDEX(货品表,{j})="",1,IF({q}>{p},{p}+1,1))', f'=MAX({A}{r},IF(INDEX(货品表,{j})="",1,{q}))'; ws[f'{a}{r}'].value, ws[f'{b}{r}'].value = (f'=IF({k}=0,1,INDEX({rg(c)},{k}))' for c in (A, B_))
-        for c in ws[r]:
-            if isinstance(c.value, str) and '进_hx' in c.value:
-                own = c.column_letter in (Q, X); c.value = part(c.value, f'${A if own else a}{r}', f'${B_ if own else b}{r}', True)
-    hide(ws, A, B_, a, b)

@@ -43,7 +43,7 @@ def entry_extra(wb):
                 q.value = q.value.replace('收外币欠款时把欠款当时的汇率填上，差额自动记汇兑损益', '收外币的欠款也自动照平均入账汇率冲掉，差额自动记汇兑损益')
     for (q,) in wb[ZJ][f'{C[ZJ]["汇差"]}4':f'{C[ZJ]["汇差"]}{wb[ZJ].max_row}']:                                # 没有汇兑差额就空着，不要整栏 0.00
         q.number_format = '#,##0.00;[Red]-#,##0.00;""'
-    order.auto_rows(wb); order.sold_ends(wb); hide(wb[JC], B['货归'], B['款键']); wb.properties.creator = wb.properties.lastModifiedBy = '财务'; wb.properties.title = TITLE_ + '财务'
+    order.auto_rows(wb); order.stock_sort(wb); hide(wb[JC], B['货归'], B['款键']); wb.properties.creator = wb.properties.lastModifiedBy = '财务'; wb.properties.title = TITLE_ + '财务'
 
 
 # ---------- 录入本的使用说明
