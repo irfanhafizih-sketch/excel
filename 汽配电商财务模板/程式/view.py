@@ -8,7 +8,7 @@ RT = '0.0%;[Red]-0.0%;"-"'
 FK = [x[3] for x in FEES]                                           # kd yj tc yf cz bz
 S_ = lambda am, *cd: f'SUMIFS(单_{am},' + ','.join(cd) + ')'
 low = lambda ws, rng, p, q, line: [ws.conditional_formatting.add(rng, FormulaRule(formula=[f], font=Font(color=c, bold=True), fill=PatternFill(bgColor=b))) for f, c, b in ((f'AND(ISNUMBER({p}),N({p})<0)', 'FFC00000', 'FFFFD7D7'), (f'AND(ISNUMBER({q}),{q}<{line},{p}>0)', 'FFC55A11', 'FFFCE4D6'))]
-SEL = lambda a, n: f'IF({a}="",">=0",IFERROR(MATCH({a},{n},0),-1))'      # 没选＝全部；选错了＝没有
+SEL0 = lambda a, n: f'IF({a}="",0,IFERROR(MATCH({a},{n},0),-1))'       # 0＝全部，-1＝选错了
 
 
 def store_rate(bk):
@@ -73,20 +73,27 @@ def goods(bk):
     for a, t in (('A3', '期间 →'), ('F3', '店铺 →'), ('I3', '仓库 →')):
         lab(ws, a, t)
     choose(ws, 'B3', '本月', PERIOD); join(ws, 'B3', 'C3'); choose(ws, 'G3', None, '选对象'); choose(ws, 'J3', None, '选仓库')
-    lo, sc, wc, line, slow = aux(ws, 'V', [('期间起', LOW('$B$3')), ('店铺', '=' + SEL('$G$3', '对象表')), ('仓库', '=' + SEL('$J$3', '仓库表')), ('低利润线', '=参_利线'), ('滞销', '=参_滞销')]); bk.name('商_起', f'商品利润!{lo}'); store_rate(bk)
+    lo, sc, wc, line, slow = aux(ws, 'V', [('期间起', LOW('$B$3')), ('店铺', '=' + SEL0('$G$3', '对象表')), ('仓库', '=' + SEL0('$J$3', '仓库表')), ('低利润线', '=参_利线'), ('滞销', '=参_滞销')]); bk.name('商_起', f'商品利润!{lo}'); store_rate(bk)
     say(ws, 'K3', f'={SPAN("$B$3")}&IF(OR(N({sc})<0,N({wc})<0),"　※ 店铺或仓库没登记，请从下拉里选","")')
     for i, (t, _) in enumerate(H, 1):
         head(ws, (4, i), t, PURPLE if i < 3 or i > 15 else GREEN)
-    ws.row_dimensions[4].height = 32; per = lambda j: (f'单_hx,{j}', f'单_ox,{sc}', f'单_w1,{wc}', IN_('单', lo)); G = [('sl', 4), ('th', 4), ('cj', 2), ('tk', 2), ('sr', 2), ('cb', 2), ('tc', 2), ('kd', 2), ('yj', 2), ('yf', 2), ('cz', 2), ('bz', 2), ('lr', 2), ('gg', 2)]
-    ew = f'IF({wc}=">=0",">0",{wc})'; stk = lambda j: f'ROUND(SUMIFS(进_dq,进_hx,{j},进_w1,{ew},{END("进")})+SUMIFS(进_sl,进_hx,{j},进_w2,{ew},{END("进")})-{S_("jl", f"单_hs,{j}", f"单_w1,{wc}", END("单"))},4)'; m30 = lambda j: S_('jl', f'单_hx,{j}', f'单_ox,{sc}', f'单_w1,{wc}', '单_rq,">"&(月末-30)', '单_rq,"<="&月末')
-    th = lambda *cd: f'{S_("sl", *cd)}-{S_("jl", *cd)}'; val = lambda k: (lambda i, r, V: f'ROUND({th(*per(i)) if k == "th" else S_(k, *per(i))},{dict(G)[k]})')
-    J, V, cnt = ranked(ws, n, 6, n, 'Z', [val(k) for k, _ in G] + [lambda i, r, V: stk(i), lambda i, r, V: f'ROUND({m30(i)},4)'], lambda v: v[12], lambda i: f'INDEX(货品表,{i})=""'); at_ = {k: v for (k, _), v in zip(G + [('kq', 0), ('30', 0)], V)}; st = Stamp(ws)
+    ws.row_dimensions[4].height = 32; bk.name('商_店', f'商品利润!{sc}'); bk.name('商_仓', f'商品利润!{wc}'); G = [('sl', 4), ('th', 4), ('cj', 2), ('tk', 2), ('sr', 2), ('cb', 2), ('tc', 2), ('kd', 2), ('yj', 2), ('yf', 2), ('cz', 2), ('bz', 2), ('lr', 2), ('gg', 2)]
+    # 取数表先把每一行归到「第几个商品」（期间、店铺、仓库不合的＝0），这里只看那一栏
+    ok = lambda v, w='w1': f'OR(商_仓=0,{v[w]}=商_仓)'; shop = lambda v: f'OR(商_店=0,{v["ox"]}=商_店)'; end = lambda v: f'{v["ym"]}>0,{v["ym"]}<=看年月'
+    K = bk.key('单', '商', '商品序(商品利润选的)', lambda v, r: f'IF(AND({v["ym"]}>=商_起,{v["ym"]}<=看年月,{shop(v)},{ok(v)}),{v["hx"]},0)'); Q1 = bk.total('单', 'hx', '出', '到月底卖出(选的仓库)', lambda v, r: f'IF(AND({v["hs"]}>0,{end(v)},{ok(v)}),{v["jl"]},0)'); Q2 = bk.total('单', 'hx', '三十', '最近30天卖出', lambda v, r: f'IF(AND({v["rq"]}>月末-30,{v["rq"]}<=月末,{shop(v)},{ok(v)}),{v["jl"]},0)')
+    Q3 = bk.total('进', 'hx', '入', '到月底进出(选的仓库)', lambda v, r: f'IF(AND({end(v)}),IF(AND({v["w1"]}>0,{ok(v)}),{v["dq"]},0)+IF(AND({v["w2"]}>0,{ok(v, "w2")}),{v["sl"]},0),0)')
+    A1, A2, A3 = 'AS', 'AT', 'AU'; hide(ws, A1, A2, A3); bk.name('商_首', f'商品利润!${A2}$6:${A2}${5 + N_HP}')               # 每个商品第一次在取数表第几行：进货、订单、订单里合条件的
+    for i in range(1, N_HP + 1):
+        for c, q in ((A1, '进_hx'), (A2, '单_hx'), (A3, K)):
+            ws[f'{c}{5 + i}'].value = f'=IF(INDEX(货品表,{i})="",0,{first(q, i)})'
+    stk = lambda r: f'ROUND({got(Q3, f"${A1}{r}")}-{got(Q1, f"${A2}{r}")},4)'; m30 = lambda r: got(Q2, f'${A2}{r}'); val = lambda k: (lambda i, r, V: f'ROUND({some(K, i, "单_sl", f"${A3}{r}") + "-" + some(K, i, "单_jl", f"${A3}{r}") if k == "th" else some(K, i, "单_" + k, f"${A3}{r}")},{dict(G)[k]})')
+    J, V, cnt = ranked(ws, n, 6, n, 'Z', [val(k) for k, _ in G] + [lambda i, r, V: stk(r), lambda i, r, V: f'ROUND({m30(r)},4)'], lambda v: v[12], lambda i: f'INDEX(货品表,{i})=""'); at_ = {k: v for (k, _), v in zip(G + [('kq', 0), ('30', 0)], V)}; st = Stamp(ws)
     def line_(r, g, j=None):
         """g(键)＝公式文字"""
         t = j is None; on = (lambda f: '=' + f) if t else (lambda f: f'=IF({j}=0,"",{f})'); w = lambda i, f, fm, b=False: st(r, i, f, (i, t), fmt=fm, h='right', bold=t or b, bg=SUB if t else None, color=CUR if t else None); s = lambda *k: 'ROUND(' + '+'.join(g(x) for x in k) + ',2)'
         w(3, on(g('sl')), QTY); w(4, on(g('th')), QTY); w(5, on(f'IF({g("cj")}<=0,0,{g("tk")}/{g("cj")})'), RT); w(6, on(g('sr')), MON, True); w(7, on(g('cb')), MON); w(8, on(g('tc')), MON); w(9, on(s('kd', 'yj')), MON); w(10, on(s('yf', 'cz', 'bz')), MON); w(11, on(g('lr')), MON, True); w(12, on(f'IF({g("sr")}<=0,"",{g("lr")}/{g("sr")})'), RT, True); w(13, on(g('gg')), MON); w(14, on(s('lr') [:-3] + f'-{g("gg")},2)'), MON, True); w(15, on(f'IF({g("sr")}<=0,"",({g("lr")}-{g("gg")})/{g("sr")})'), RT)
         w(16, on(g('kq')) if not t else None, QTY); w(17, on(g('30')) if not t else None, QTY); w(18, on(f'IF(OR({g("kq")}<=0,{g("30")}<=0),"",ROUND({g("kq")}/{g("30")}*30,0))') if not t else None, '#,##0')
-    lab(ws, 'A5', '合计'); put(ws, 'B5', None, bg=SUB); put(ws, 'S5', None, bg=SUB); allc = (f'单_ox,{sc}', f'单_w1,{wc}', IN_('单', lo)); line_(5, lambda k: f'ROUND({th(*allc) if k == "th" else S_(k, *allc)},{dict(G)[k]})'); put(ws, 'P5', None, bg=SUB)
+    lab(ws, 'A5', '合计'); put(ws, 'B5', None, bg=SUB); put(ws, 'S5', None, bg=SUB); allc = (f'单_ox,IF({sc}=0,">=0",{sc})', f'单_w1,IF({wc}=0,">=0",{wc})', IN_('单', lo)); line_(5, lambda k: f'ROUND({S_("sl", *allc) + "-" + S_("jl", *allc) if k == "th" else S_(k, *allc)},{dict(G)[k]})'); put(ws, 'P5', None, bg=SUB)
     for k in range(1, n + 1):
         r = 5 + k; j = f'${J}{r}'; st(r, 1, f'=IF({j}=0,"",INDEX(货品表,{j}))', 'n'); st(r, 2, f'=IF({j}=0,"",INDEX(货品类,{j})&"")', 'c', h='center'); line_(r, lambda q: f'INDEX({at_[q]},{j})', j)
         st(r, 19, f'=IF({j}=0,"",' + chain([(f'K{r}<0', '"※ 亏本"'), (f'AND(N(L{r})<{line},F{r}>0)', '"△ 利润低"'), (f'N{r}<0', '"△ 扣掉广告就亏本"')]) + f'&IF(P{r}<=0,"",IF(Q{r}<=0,"　△ 30 天没卖出去",IF(N(R{r})>{slow},"　△ 滞销",IF(N(R{r})<7,"　△ 快断货","")))))', 'w', size=9)

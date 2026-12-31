@@ -165,10 +165,17 @@ def income(bk):
 
 
 # ---------- 对象（项目、店铺、车辆、生产线）损益
-def obj_sum(bk, o, k, cd, dep):
-    """对象 o 的科目 k（收入、费用都写正数）。dep：折旧用哪一栏，'j1' 本月 'j2' 本年 或月份数字"""
-    t = [f'{"+" if (s > 0) != (k in INC) else "-"}SUMIFS({p}_{am},{p}_{key},{k},{p}_ox,{o},{cd(p)})' for p, key, am, s, codes in bk.gl if k in codes and p in bk.ox]
-    if '固' in bk.ox:
+def obj_key(bk, tag, who):
+    """给 obj_sum 用：取数表先把「哪个对象（或哪个月）× 科目」算成一栏键。who(v)＝(不要的条件, 写哪个数) 的公式文字"""
+    def term(p, key, am, k, o):
+        c = (p, key) in bk.const; q = bk.key(p, ('' if c else key) + tag, '对象×科目' + tag, lambda v, r: f'IF({who(v)[0]},0,' + (f'{who(v)[1]})' if c else f'({who(v)[1]})*100+{v[key]})')); return sum1(q, o if c else f'{o}*100+{k}', f'{p}_{am}')
+    return term
+
+
+def obj_sum(bk, o, k, cd, dep, term=None, at=None):
+    """对象 o 的科目 k（收入、费用都写正数）。dep：折旧用哪一栏，'j1' 本月 'j2' 本年 或月份数字。term＝obj_key(…)（快很多），at＝键里前面那个数（不写＝第几个对象）；没有 term（或者那张取数表是行业自己排的，加不了栏）就照 cd 的条件加"""
+    t = [('+' if (s > 0) != (k in INC) else '-') + (term(p, key, am, k, o if at is None else at) if term and p in bk.tab else f'SUMIFS({p}_{am},{p}_{key},{k},{p}_ox,{o},{cd(p)})') for p, key, am, s, codes in bk.gl if k in codes and p in bk.ox]
+    if '固' in bk.ox:                                               # 折旧、处置：固定资产只有几百行，直接加
         D_ = lambda q: f'SUMIFS(固_{q},固_ut,{k},固_ox,{o})'
         if k in set(YT_GD.values()) | {C_ADM}:
             t.append(dep(D_) if callable(dep) else (f'+{D_(f"d{dep}")}-{D_(f"d{dep - 1}")}' if isinstance(dep, int) else f'+{D_(dep)}'))
@@ -191,7 +198,8 @@ def objects(bk, note=None):
     for k, t in heads:
         head(ws, f'{at[k]}{h1}', t, GREEN)
     codes = REV + COST + [C_SELL, C_ADM] + rest; cd = lambda p: IN_(p, lo); dj = lambda D_: f'+IF({lo}=看年月,{D_("j1")},{D_("j2")})'
-    J, V, cnt = ranked(ws, n, a, n, CL(W + 5), [(lambda i, r, V, k=k: f'ROUND({obj_sum(bk, i, k, cd, dj)},2)') for k in codes] + [(lambda i, r, V, t=t: t[1](i, cd)) for t in more], lambda v: '+'.join(v[:len(REV)]) + f'+({"+".join(v[:len(REV)])}-' + '-'.join(v[len(REV):len(REV) + len(COST)]) + ')/10^4', lambda i: f'INDEX(对象表,{i})=""'); at_v = {k: V[i] for i, k in enumerate(codes)}
+    bk.name('象_起', f'{OBJV}!{lo}'); bk.name('象_选', f'{OBJV}!{sel}'); T1 = obj_key(bk, '对', lambda v: (f'OR({v["ox"]}<=0,{v["ym"]}<象_起,{v["ym"]}>看年月)', v['ox'])); T2 = obj_key(bk, '选', lambda v: (f'OR({v["ox"]}<=0,{v["ox"]}<>象_选,{v["ym"]}<=年零,{v["ym"]}>看年月)', f'{v["ym"]}-年零'))
+    J, V, cnt = ranked(ws, n, a, n, CL(W + 5), [(lambda i, r, V, k=k: f'ROUND({obj_sum(bk, i, k, cd, dj, T1)},2)') for k in codes] + [(lambda i, r, V, t=t: t[1](i, cd)) for t in more], lambda v: '+'.join(v[:len(REV)]) + f'+({"+".join(v[:len(REV)])}-' + '-'.join(v[len(REV):len(REV) + len(COST)]) + ')/10^4', lambda i: f'INDEX(对象表,{i})=""'); at_v = {k: V[i] for i, k in enumerate(codes)}
     st = Stamp(ws); tr, pub = h1 + 1, end + 1; NEG = [k for k in PLC if k not in INC]
     def line(r, get, kind):
         """get(码)＝公式文字（没有等号）"""
@@ -219,7 +227,7 @@ def objects(bk, note=None):
     bar(ws, b0 - 2, 'A', CL(W), f'="{"一" if top else "二"}、选一个{OBJ}，看"&年度&"年每个月"', GREEN); lab(ws, f'A{b0 - 1}', f'选{OBJ} →'); choose(ws, f'B{b0 - 1}', '=INDEX(选对象,1)', '选对象'); C2 = [('B', '本年累计')] + [(CL(2 + m), f'{m}月') for m in range(1, 13)]
     say(ws, f'C{b0 - 1}', f'=IF({sel}=0,"※ 请从下拉里选{OBJ}","只算选了这个{OBJ}的，没有分摊公共费用")', color='30561E')
     def val(k, c):
-        m = CI(c) - 2; return f'=ROUND(SUM(C{{r}}:N{{r}}),2)' if m == 0 else f'=IF(OR({sel}=0,{m}>看月),0,ROUND({obj_sum(bk, sel, k, lambda p: AT(p, m), m)},2))'
+        m = CI(c) - 2; return f'=ROUND(SUM(C{{r}}:N{{r}}),2)' if m == 0 else f'=IF(OR({sel}=0,{m}>看月),0,ROUND({obj_sum(bk, sel, k, lambda p: AT(p, m), m, T2, m)},2))'
     P = pl_block(ws, b0 + 1, C2, val, GREEN); ws.row_dimensions[b0].height = 24
     for r in P.values():
         c = ws[f'B{r}']; c.value = c.value.replace('{r}', str(r)) if '{r}' in str(c.value) else c.value
@@ -327,25 +335,39 @@ def stock_view(bk):
     lab(ws, 'A6', '合计')
     for i in range(2, W + 1):
         c = CL(i); num(ws, f'{c}6', f'=ROUND(SUM({c}7:{c}{6 + n}),2)' if 4 <= i < W - 2 and i % 2 else None, MON, True, SUB, CUR)
-    S = lambda col, j, tp, cd, w='w1': f'SUMIFS(进_{col},进_hx,{j},进_{w},{wc if N_WH else w0},{f"进_tp,{tp}," if tp else ""}{cd("进")})'; O = lambda c, j, cd: ''.join(f'+SUMIFS({o["p"]}_{o[c]},{o["p"]}_{o["hx"]},{j}{"," + o["p"] + "_" + o["w"] + "," + wc if N_WH and o.get("w") else ""},{cd(o["p"])})' for o in bk.out).lstrip('+') or '0'
-    D_ = '调到' in C[JH]; E_ = EXTRA; plus = lambda *x: '+'.join(x)
-    def qa(k, j, cd):
-        """(数量, 金额)"""
-        if k == 'op':
-            return S('dq', j, None, cd) + ('+' + S('sl', j, 6, cd, 'w2') if D_ else '') + (f'-({O("sl", j, cd)})' if bk.out else ''), S('iv', j, None, cd) + (f'+{S("yk", j, 6, cd, "w2")}-{S("cx", j, 6, cd, "w2")}' + (f'+{S("fe", j, 6, cd, "w2")}' if E_ else '') if D_ else '') + (f'-({O("cb", j, cd)})' if bk.out else '')
-        return {'in': lambda: (f'{S("sl", j, 2, cd)}-{S("sl", j, 3, cd)}', plus(*(S(c, j, t, cd) for c in (['je', 'fe'] if E_ else ['je']) for t in (2, 3)))), 'mk': lambda: (S('sl', j, 9, cd), S('lz', j, 9, cd) + ('+' + S('fe', j, 9, cd) if E_ else '')), 'ti': lambda: (S('sl', j, 6, cd, 'w2'), S('yk', j, 6, cd, 'w2') + ('+' + S('fe', j, 6, cd, 'w2') if E_ else '')), 'to': lambda: (S('sl', j, 6, cd), S('yk', j, 6, cd)),
-                'use': lambda: (plus(*(S('sl', j, t, cd) for t in ((4, 8) if WIPS else (4,)))), plus(*(S('cx', j, t, cd) for t in ((4, 8) if WIPS else (4,))))), 'sell': lambda: (O('sl', j, cd), O('cb', j, cd)), 'adj': lambda: (S('sl', j, 5, cd), '-(' + plus(*(S('cx', j, t, cd) for t in (2, 3, 5, 7, 9) if t != 9 or WIPS)) + (('+' + S('cx', j, 6, cd, 'w2')) if D_ else '') + ')')}[k]()
-    per = lambda p: IN_(p, lo); bef = lambda p: BE(p, lo); st = Stamp(ws)
+    # 取数表先看每一行算不算（调出、调进各一栏：0 不算、100 选的期间以前、其他＝期间里的哪一种类型），再照货品一笔一笔往上累计；这里每一格只拿那种货品的合计，不用再把整张表加一遍
+    bk.name('存_起', f'进销存!{lo}'); bk.name('存_仓', f'进销存!{wx}'); ok = lambda w: f'IF(存_仓=0,{w}>0,{w}=存_仓)' if N_WH else f'{w}>0'; D_ = '调到' in C[JH]; E_ = EXTRA; late = lambda v: f'OR({v["ym"]}<=0,{v["ym"]}>看年月)'; plus = lambda *x: '+'.join(q for q in x if q)
+    bk.key('进', '存', '哪一种(选的期间)', lambda v, r: f'IF(OR({v["hx"]}=0,{late(v)}),0,IF({ok(v["w1"])},IF({v["ym"]}<存_起,100,{v["tp"]}),0))'); D_ and bk.key('进', '调', '调进来(选的期间)', lambda v, r: f'IF(OR({v["hx"]}=0,{v["tp"]}<>6,{late(v)}),0,IF({ok(v["w2"])},IF({v["ym"]}<存_起,100,6),0))')
+    a_, b_ = lambda v: cell(v['存']), lambda v: cell(v['调']); fe = lambda v: f'+{v["fe"]}' if E_ else ''; is_ = lambda x, *t: f'{x}={t[0]}' if len(t) == 1 else 'OR(' + ','.join(f'{x}={i}' for i in t) + ')'; if_ = lambda c, x: f'IF({c},{x},0)'
+    MV = {'op': (lambda v: plus(if_(is_(a_(v), 100), v['dq']), D_ and if_(is_(b_(v), 100), v['sl'])), lambda v: plus(if_(is_(a_(v), 100), v['iv']), D_ and if_(is_(b_(v), 100), f'{v["yk"]}-{v["cx"]}{fe(v)}'))),
+          'in': (lambda v: if_(is_(a_(v), 2, 3), v['dq']), lambda v: if_(is_(a_(v), 2, 3), v['je'] + fe(v))), 'mk': (lambda v: if_(is_(a_(v), 9), v['sl']), lambda v: if_(is_(a_(v), 9), v['lz'] + fe(v))), 'ti': (lambda v: if_(is_(b_(v), 6), v['sl']), lambda v: if_(is_(b_(v), 6), v['yk'] + fe(v))),
+          'use': (lambda v: if_(is_(a_(v), 4, *([8] * WIPS)), v['sl']), lambda v: if_(is_(a_(v), 4, *([8] * WIPS)), v['cx'])), 'to': (lambda v: if_(is_(a_(v), 6), v['sl']), lambda v: if_(is_(a_(v), 6), v['yk'])), 'adj': (lambda v: if_(is_(a_(v), 5), v['sl']), lambda v: '-(' + plus(if_(is_(a_(v), 2, 3, 5, 7, *([9] * WIPS)), v['cx']), D_ and if_(is_(b_(v), 6), v['cx'])) + ')')}
+    name_ = {g: t.split('\n')[0] for t, g in G}; tot = {}      # {(哪一栏, 0 数量 1 金额): [(前缀, 正负, 公式名称)]}
+    for g in [g for _, g in G[:-1]]:
+        for i in (0, 1):
+            tot[g, i] = [('进', '+', bk.total('进', 'hx', f'{g}{"数额"[i]}', name_[g] + ('数量', '金额')[i], lambda v, r, g=g, i=i: MV[g][i](v)))] if g in MV else []
+    any_ = [('进', bk.total('进', 'hx', '有货', '选的仓库有动过', lambda v, r: f'IF({plus(a_(v), D_ and b_(v))}>0,1,0)'))]; end_ = [('进', '+', bk.total('进', 'hx', '月底存', '到月底一共剩几个(全部仓库)', lambda v, r: f'IF(OR({late(v)},{v["w1"]}<=0{"," + v["tp"] + "=6" if D_ else ""}),0,{v["dq"]})'))]; by = lambda o: o.get('by', o['hx'])
+    for o in bk.out:                                                # 业务表卖出去的：hx＝第几种货品（不出库的＝0）；by＝用哪一栏串起来（不写＝hx）
+        p = o['p']; out = lambda v, o=o: '' if by(o) == o['hx'] else f'{v[o["hx"]]}=0,'; bk.key(p, '存', '出库(选的期间)', lambda v, r, o=o: f'IF(OR({v[o["hx"]]}=0,{late(v)}),0,' + (f'IF({ok(v[o["w"]])},' if N_WH and o.get('w') else '(') + f'IF({v["ym"]}<存_起,1,2)' + (',0))' if N_WH and o.get('w') else '))'))
+        for n_, g, sg in ((1, 'op', '-'), (2, 'sell', '+')):
+            for i, c in enumerate(('sl', 'cb')):
+                tot[g, i].append((p, sg, bk.total(p, by(o), f'{"前卖"[n_ - 1]}{"数额"[i]}', ('以前卖出', '卖出')[n_ - 1] + ('数量', '成本')[i], lambda v, r, o=o, n_=n_, c=c: f'IF({cell(v["存"])}={n_},{v[o[c]]},0)')))
+        any_.append((p, bk.total(p, by(o), '有货', '选的仓库有动过', lambda v, r: f'IF({cell(v["存"])}>0,1,0)'))); end_.append((p, '-', bk.total(p, by(o), '月底卖', '到月底一共卖出(全部仓库)', lambda v, r, o=o, out=out: f'IF(OR({out(v)}{late(v)}),0,{v[o["sl"]]})')))
+    src_ = ['进'] + [o['p'] for o in bk.out]; ro = {p: CL(L0 + 6 + i) for i, p in enumerate(src_)}; me = {p: CL(L0 + 6 + len(src_) + i) for i, p in enumerate(src_)}; key_ = {'进': 'hx', **{o['p']: by(o) for o in bk.out}}      # 右边藏的：每种货品（ro）、列出来的每一行（me）在取数表第几行
+    st = Stamp(ws); hide(ws, *ro.values(), *me.values())
     for j in range(1, N_HP + 1):
-        r = 6 + j; f_ = lambda c, w: f'SUMIFS(进_{c},进_hx,{j},进_{w},">0",{END("进")})'
-        ws[f'{Q}{r}'].value = f'={f"N({Q}{r - 1})+" if j > 1 else ""}IF(INDEX(货品表,{j})="",0,IF(COUNTIFS(进_hx,{j},进_w1,{wc},{END("进")})' + (f'+COUNTIFS(进_hx,{j},进_w2,{wc},{END("进")})' if D_ else '') + ''.join(f'+COUNTIFS({o["p"]}_{o["hx"]},{j}{"," + o["p"] + "_" + o["w"] + "," + wc if N_WH and o.get("w") else ""},{END(o["p"])})' for o in bk.out) + '>0,1,0))'
-        ws[f'{X}{r}'].value = f'=IF(INDEX(货品表,{j})="",0,ROUND({f_("dq", "w1")}' + (f'+SUMIFS(进_sl,进_hx,{j},进_w2,">0",{END("进")})' if D_ else '') + ''.join(f'-SUMIFS({o["p"]}_{o["sl"]},{o["p"]}_{o["hx"]},{j},{END(o["p"])})' for o in bk.out) + ',4))'
+        r = 6 + j
+        for p, c in ro.items():
+            ws[f'{c}{r}'].value = f'=IF(INDEX(货品表,{j})="",0,{first(f"{p}_{key_[p]}", j)})'
+        ws[f'{Q}{r}'].value = f'={f"N({Q}{r - 1})+" if j > 1 else ""}IF({"+".join(got(q, f"${ro[p]}{r}") for p, q in any_)}>0,1,0)'; ws[f'{X}{r}'].value = f'=ROUND({"".join(sg + got(q, f"${ro[p]}{r}") for p, sg, q in end_).lstrip("+")},4)'
     for k in range(1, n + 1):
         r = 6 + k; j = f'${J}{r}'; ws[f'{J}{r}'].value = f'=IF({k}>{cnt},0,MATCH({k},${Q}$7:${Q}${6 + N_HP},0))'; on = lambda f, z='0': f'=IF({j}=0,{z},{f})'
+        for p, c in me.items():
+            ws[f'{c}{r}'].value = on(f'INDEX(${ro[p]}$7:${ro[p]}${6 + N_HP},{j})')
         for i, q in enumerate(('货品表', '货品类', '货品单位'), 1):
             st(r, i, on(f'INDEX({q},{j})', '""'), i, h='left' if i == 1 else 'center')
         for i, (_, g) in enumerate(G[:-1]):
-            q, m = qa(g, j, bef if g == 'op' else per); st(r, 4 + 2 * i, on(f'ROUND({q},4)'), 'q', fmt=QTY, h='right'); st(r, 5 + 2 * i, on(f'ROUND({m},2)'), 'm', fmt=MON, h='right')
+            q, m = ('ROUND(' + ''.join(sg + got(nm, f'${me[p]}{r}') for p, sg, nm in tot[g, z]).lstrip('+') + f',{(4, 2)[z]})' for z in (0, 1)); st(r, 4 + 2 * i, on(q), 'q', fmt=QTY, h='right'); st(r, 5 + 2 * i, on(m), 'm', fmt=MON, h='right')
         sg = lambda o: f'{CL(4 + o)}{r}' + ''.join(f'{"-" if g in ("use", "sell", "to") else "+"}{CL(4 + 2 * i + o)}{r}' for i, (_, g) in enumerate(G[1:-1], 1)); e = 4 + 2 * (len(G) - 1); a, b = CL(e), CL(e + 1)
         st(r, e, f'=ROUND({sg(0)},4)', 'q'); st(r, e + 1, f'=ROUND({sg(1)},2)', 'm'); st(r, W - 2, f'=IF({a}{r}<=0,0,ROUND({b}{r}/{a}{r},4))', 'p', fmt='#,##0.00##;[Red]-#,##0.00##;"-"', h='right'); st(r, W - 1, on(f'INDEX(货品低,{j})'), 'q')
         st(r, W, on(f'IF({a}{r}<-0.00001,"※ 不够，漏录进货？",IF(AND({CL(W - 1)}{r}>0,INDEX(${X}$7:${X}${6 + N_HP},{j})<{CL(W - 1)}{r}),"△ 该补货了",IF(AND({a}{r}=0,ABS({b}{r})>1),"△ 数量 0、金额不是 0","")))', '""'), 'w', size=9)
@@ -457,21 +479,26 @@ def invoices(bk):
     for i, h in enumerate(['序', '单位', f'=IF({s}=1,"年初没开","年初没收")', f'=IF({s}=1,"本年应开","本年应收")', f'=IF({s}=1,"本年已开","本年已收")', f'=IF({s}=1,"还没开票","还没收票")', '本月应开、应收', '本月已开、已收'], 1):
         head(ws, (4, i), h, GREEN)
     ws.row_dimensions[4].height = 24; lab(ws, 'A5', '合'); lab(ws, 'B5', '合计'); total(ws, 5, 'CDEFGH', 6, 5 + n); st = Stamp(ws)
+    ro = {(x[0], x[2]): None for e in (1, 2) for x in bk.inv[e]} | {('销', 'dx'): None, ('票', 'dx'): None}; ro = {k: CL(CI('AC') + i) for i, k in enumerate(ro)}      # 这个单位第一次出现在第几行（没有的就不用加）
+    unit = lambda p, dx, on=None: bk.key(p, dx + (on or '') + '票', '单位×时间(发票跟进)', lambda v, r: f'IF(OR({v["ym"]}<=0,{v["ym"]}>看年月{"," + v[on] + "<=0" if on else ""}),0,({v[dx]}+1)*10+{STAGE(v["ym"])})')
+    due1 = lambda e, u, n_, r: ''.join('+' + some(unit(x[0], x[2], x[3] if len(x) > 3 else None), (u + 1) * 10 + n_, f'{x[0]}_{x[1]}', f'${ro[x[0], x[2]]}{r}') for x in bk.inv[e]).lstrip('+') or '0'; got1 = lambda e, u, n_, r: some(unit('销票'[e - 1], 'dx'), (u + 1) * 10 + n_, f'{"销票"[e - 1]}_hj', f'${ro["销票"[e - 1], "dx"]}{r}')      # n_：1 这个月、2 今年前几个月、3 以前
     def due(e, u, cd):
         return ''.join(f'+SUMIFS({x[0]}_{x[1]},{x[0]}_{x[2]},{u}{f",{x[0]}_{x[3]},{Q_}>0{Q_}" if len(x) > 3 else ""},{cd(x[0])})' for x in bk.inv[e]).lstrip('+') or '0'
-    got = lambda e, u, cd: f'SUMIFS({"销票"[e - 1]}_hj,{"销票"[e - 1]}_dx,{u},{cd("销票"[e - 1])})'; two = lambda f: f'IF({s}=1,{f(1)},{f(2)})'
+    two = lambda f: f'IF({s}=1,{f(1)},{f(2)})'
     # 右边藏的：每个单位一行（最后一行＝没写单位、没登记的）
-    yr = lambda p: IN_(p, '(年零+1)'); bf = lambda p: f'{p}_ym,">0",{p}_ym,"<"&年零'; mo = lambda p: f'{p}_ym,看年月'; V = dict(初='V', 应='W', 开='X', 月应='Y', 月开='Z'); K, J = 'AA', 'AB'
+    V = dict(初='V', 应='W', 开='X', 月应='Y', 月开='Z'); K, J = 'AA', 'AB'
     for i in range(1, n + 1):
-        r = 5 + i; u = i if i < n else 0; op = f'SUMIF(期_dx,{u},期_{{}})' if u else '0*0'; F = dict(初=two(lambda e: f'{op.format(QF[e - 1])}+{due(e, u, bf)}-{got(e, u, bf)}'), 应=two(lambda e: due(e, u, yr)), 开=two(lambda e: got(e, u, yr)), 月应=two(lambda e: due(e, u, mo)), 月开=two(lambda e: got(e, u, mo))); gate = f'INDEX(单位表,{i})=""' if u else None
+        r = 5 + i; u = i if i < n else 0; op = f'SUMIF(期_dx,{u},期_{{}})' if u else '0*0'; F = dict(初=two(lambda e: f'{op.format(QF[e - 1])}+{due1(e, u, 3, r)}-{got1(e, u, 3, r)}'), 月应=two(lambda e: due1(e, u, 1, r)), 月开=two(lambda e: got1(e, u, 1, r)), 应=f'{V["月应"]}{r}+' + two(lambda e: due1(e, u, 2, r)), 开=f'{V["月开"]}{r}+' + two(lambda e: got1(e, u, 2, r))); gate = f'INDEX(单位表,{i})=""' if u else None
         for k, f in F.items():
             ws[f'{V[k]}{r}'].value = f'=IF({gate},0,ROUND({f},2))' if gate else f'=ROUND({f},2)'
+        for (p, dx), c in ro.items():
+            ws[f'{c}{r}'].value = f'=IF({gate},0,{first(f"{p}_{dx}", u)})' if gate else f'={first(f"{p}_{dx}", u)}'
         ws[f'{K}{r}'].value = f'=IF(AND(V{r}=0,W{r}=0,X{r}=0),"",{"ABS(V" + str(r) + "+W" + str(r) + "-X" + str(r) + ")" if u else "-1"}-{i}/10^6)'; ws[f'{J}{r}'].value = f'=IF({i}>{cnt},0,MATCH(LARGE(${K}$6:${K}${5 + n},{i}),${K}$6:${K}${5 + n},0))'
         j = f'${J}{r}'; st(r, 1, f'=IF({j}=0,"",{i})', 'a', h='center'); st(r, 2, f'=IF({j}=0,"",IF({j}={n},"（没写单位、没登记的）",INDEX(单位表,MIN({N_DW},{j}))))', 'b')
         for c, k in (('C', '初'), ('D', '应'), ('E', '开'), ('G', '月应'), ('H', '月开')):
             st(r, CI(c), f'=IF({j}=0,0,INDEX(${V[k]}$6:${V[k]}${5 + n},{j}))', 'm', fmt=MON, h='right')
         st(r, 6, f'=ROUND(C{r}+D{r}-E{r},2)', 'mb', fmt=MON, h='right', bold=True)
-    hide(ws, *V.values(), K, J); dim(ws, f'C6:H{5 + n}', '$B6'); r = 7 + n; bar(ws, r, 'A', 'K', '="二、"&年度&"年每个月的发票（税额只是参考，缴多少以税务局为准）"', GREEN)
+    hide(ws, *V.values(), K, J, *ro.values()); dim(ws, f'C6:H{5 + n}', '$B6'); r = 7 + n; bar(ws, r, 'A', 'K', '="二、"&年度&"年每个月的发票（税额只是参考，缴多少以税务局为准）"', GREEN)
     H = ['月份', None, '开出去\n不含税金额', '开出去\n税额', '开出去\n价税合计', '收进来\n不含税金额', '收进来\n税额', '收进来\n价税合计', '税额相减\n(开－收)', '应开\n(卖了多少)', '应收票\n(买了多少)']
     for i, h in enumerate(H, 1):
         head(ws, (r + 1, i), h, GREEN)

@@ -5,7 +5,7 @@ _往来：每个单位的应收应付。_资负：资产负债表项目。总账
 from openpyxl.workbook.defined_name import DefinedName
 from lay import *
 from sty import *
-from kit_e import LK, ocols, m1, CI
+from kit_e import LK, ocols, m1, CI, cell, next_same
 RW = 'ROW()-4'
 Q_ = chr(34)
 
@@ -15,9 +15,30 @@ class Book:
     gl  总账来源 (前缀, 科目码栏, 金额栏, 方向 1 借 -1 贷, {会用到的科目码})
     pty 往来来源 {第几边: [(前缀, 往来键栏, 金额栏, 正负, '增'/'收')]}（欠多了＝正）
     biz 不经过资金流水、直接进账户的 (前缀, 金额栏（收正付负）, 说明)，那张表要有 zx 栏
-    ox  有对象栏（ox）的前缀；  sums 每月汇总一张的凭证（写法看 pz.py）；  vsrc 一行一张的凭证；  dz 对账单来源；  mx 账户明细来源；  out 业务表出库；  inv 发票要跟的来源"""
+    ox  有对象栏（ox）的前缀；  sums 每月汇总一张的凭证（写法看 pz.py）；  vsrc 一行一张的凭证；  dz 对账单来源；  mx 账户明细来源；  out 业务表出库；  inv 发票要跟的来源
+    const {(前缀, 科目码栏): 码}：整栏都是同一个科目码的（没登记也对，只是慢一点）；  tab 每张取数表的栏（key() 用）"""
     def __init__(self, wb, ext):
-        self.wb, self.ext = wb, ext; self.gl, self.pty, self.biz, self.mir, self.ox, self.sums, self.vsrc, self.dz, self.mx, self.out, self.inv = [], {s: [] for s in SIDES}, [], {}, set(), [], [], [], [], [], {1: [], 2: []}; self.opens, self.flip, self.sum_names = {'进'}, {('资', 'je')}, []
+        self.wb, self.ext = wb, ext; self.gl, self.pty, self.biz, self.mir, self.ox, self.sums, self.vsrc, self.dz, self.mx, self.out, self.inv = [], {s: [] for s in SIDES}, [], {}, set(), [], [], [], [], [], {1: [], 2: []}; self.opens, self.flip, self.sum_names = {'进'}, {('资', 'je')}, []; self.tab, self.const = {}, {}
+
+    def key(self, p, k, h, f):
+        """取数表最右边再加一栏先算好的键（同名的只加一次），报表用 SUMIF 只看这一栏，不用每一格都把好几栏条件从头比一遍。
+        f(v, r) 跟 mirror 的公式栏一样写，不要的行回 0。回传公式名称 前缀_k"""
+        t = self.tab[p]; L, ws = t['L'], t['ws']
+        if k not in L:
+            i = len(L) + 1
+            while any((r, i) in ws._cells for r in range(1, 7)):     # 行业可能在右边自己加了栏，不能盖掉
+                i += 1
+            c = L[k] = CL(i); head(ws, f'{c}4', h); self.name(f'{p}_{k}', f'{ws.title}!${c}$5:INDEX({ws.title}!${c}$5:${c}${BOUND + 4},MAX(1,{ws.title}!$B$1))')
+            for r in range(5, 5 + t['cap']):
+                ws[f'{c}{r}'].value = '=' + f({q: f'${x}{r}' for q, x in L.items()}, r)
+        return f'{p}_{k}'
+
+    def total(self, p, by, k, h, f):
+        """照 by 那一栏（第几种货品…，不会跟着看哪个月变的）加总，不用每一种都把整张表加一遍：取数表右边加两栏，
+        一栏找下面第一个同一种的在第几行（同一个 by 只加一次），一栏从最后一行往上一笔接一笔累计（栏名 k，f(v, r)＝这一行算多少）。
+        报表拿那一种第一次出现的那一行（first）就是合计：got(前缀_k, 第几行)"""
+        L = self.tab[p]['L']; end = BOUND + 4; whole = lambda q: f'${L[q]}$5:${L[q]}${end}'; nx = '接' + by
+        self.key(p, nx, '下一笔同一种的', lambda v, r: next_same(whole(by), v[by], 4)[1:]); return self.key(p, k, h, lambda v, r: f'IF({v[by]}=0,0,{f(v, r)}+IF({v[nx]}=0,0,INDEX({whole(k)},{v[nx]})))')
 
     def src(self, sheet, ref):
         return f"'[1]{sheet}'!{ref}" if self.ext else f'{sheet}!{ref}'
@@ -54,7 +75,21 @@ def mirror(bk, sheet, pre, source, cap, cols):
                 s = bk.src(source, f'${C[source][x]}{r}')
                 f = f'=IF($A{r}=0,"",TRIM({s}&""))' if kind == 't' else (f'=IF($A{r}=0,0,N({s}))' if kind == 'n' else f'=IF({v["ym"]}=0,0,N({s}))')
             ws[f'{L[k]}{r}'].value = f
+    bk.tab[pre] = dict(ws=ws, L=L, cap=cap)
     return L
+
+
+def sum1(rng, val, am):
+    """只看一栏键的合计；这个键没有出现过就不用加（几百个商品、几百个单位，大部分是没有的）"""
+    return f'IF(ISNA(MATCH({val},{rng},0)),0,SUMIF({rng},{val},{am}))'
+
+
+first = lambda rng, val: f'IFERROR(MATCH({val},{rng},0),0)'                 # 第一次出现在第几行（没有＝0）
+got = lambda rng, at: f'IF({at}=0,0,INDEX({rng},{at}))'
+some = lambda rng, val, am, at: f'IF({at}=0,0,SUMIF({rng},{val},{am}))'      # 已经知道有没有（at＝first 算好的那一格）就不用再找
+
+
+STAGE = lambda y: f'IF({y}=看年月,1,IF({y}>年零,2,3))'                  # 1 看的这个月、2 今年前几个月、3 以前年度（先挡掉 0 和以后的）
 
 
 YMOF = lambda d: f'YEAR({d})*100+MONTH({d})'
@@ -269,30 +304,47 @@ def by_side(f, var='应_边'):
 
 
 def parties(bk):
-    """每个往来单位：每一边（应收：正＝对方欠我；应付：正＝我欠对方）的年初、期末；右边是【应收应付】选的那一边"""
-    ws = bk.hidden('_往来', '每个往来单位一行；最后一行是没登记的单位'); last = T0 + N_DW; head(ws, 'A4', '序'); head(ws, 'B4', '单位'); c = 3; at = {}
+    """每个往来单位：每一边（应收：正＝对方欠我；应付：正＝我欠对方）的年初、期末；右边是【应收应付】选的那一边。
+    来源表先把「第几边第几个单位 × 哪一段时间」算成一栏键，这里每一格只看那一栏"""
+    ws = bk.hidden('_往来', '每个往来单位一行；最后一行是没登记的单位'); last = T0 + N_DW; head(ws, 'A4', '序'); head(ws, 'B4', '单位'); c = 3; at = {}; mv = {}
+    when = {'期': ('{0}_ym,看年月', '{0}_ym,">"&年零,{0}_ym,"<"&看年月', '{0}_ym,">0",{0}_ym,"<="&年零'), '龄': tuple(f'{{0}}_ym,">{OPEN}",{{0}}_rq,"<="&月末{z},{{0}}_rq,">"&月末-{z_}' for z, z_ in (('', 30), ('-30', 60), ('-60', 90)))}
+    per = lambda p, key: bk.key(p, key + '期', '往来键×时间', lambda v, r: f'IF(OR({v[key]}=0,{v["ym"]}<=0,{v["ym"]}>看年月),0,{v[key]}*10+{STAGE(v["ym"])})')
+    age = lambda p, key: bk.key(p, key + '龄', '往来键×几天', lambda v, r: f'IF(OR({v[key]}=0,{v["ym"]}<={OPEN},{v["rq"]}>月末,{v["rq"]}<=月末-90),0,{v[key]}*10+IF({v["rq"]}>月末-30,1,IF({v["rq"]}>月末-60,2,3)))')
+    at1 = {}                                                         # 每个来源：这个单位第一次出现在第几行（跟看哪个月没关系，没有的就不用加）
+    def one(s, i, n, by, p, key, am):
+        if p not in bk.tab:                                         # 行业自己排的取数表（没用 mirror，加不了栏）：照条件加
+            return f'SUMIFS({p}_{am},{p}_{key},{s}*10^6+$A{i},{when["期" if by is per else "龄"][n - 1].format(p)})'
+        return some(by(p, key), f'({s}*10^6+$A{i})*10+{n}', f'{p}_{am}', f'${at1[s, p, key]}{i}')
+    def part(s, i, n, kind=None, by=per):
+        """第 s 边、_往来第 i 行、第 n 段时间：增（或收）的合计；kind 不写＝全部（减少的是负数）"""
+        return ''.join(('+' if g > 0 else '-') + one(s, i, n, by, p, key, am) for p, key, am, g, w in bk.pty[s] if kind in (None, w)) or '+0'
     for s in SIDES:
         for e in (0, 1):
-            L = at[s, e] = CL(c); c += 1; head(ws, f'{L}4', SIDES[s]['t'] + ('末' if e else '初'))
+            L = at[s, e] = CL(c); c += 1; head(ws, f'{L}4', SIDES[s]['t'] + ('末' if e else '初')); bk.name(f'往_{s}_{e}', f'_往来!${L}${T0}:${L}${last}')
+    X = {k: CL(c + 1 + i) for i, k in enumerate('初 末 增 收 月增 月收 s30 s60 s90 a30 a60 a90 a99 键'.split())}; c += 16
+    for k, L in X.items():
+        head(ws, f'{L}4', k); bk.name(f'看_{k}', f'_往来!${L}${T0}:${L}${last}')
+    for s in SIDES:                                                 # 每一边：这个月、今年前几个月，增、收各一栏
+        for k in ('增1', '增2', '收1', '收2'):
+            mv[s, k] = CL(c); head(ws, f'{CL(c)}4', SIDES[s]['t'] + k); c += 1
+    for s in SIDES:
+        for p, key in dict.fromkeys((x[0], x[1]) for x in bk.pty[s] if x[0] in bk.tab):
+            at1[s, p, key] = CL(c); head(ws, f'{CL(c)}4', '第一次在第几行'); c += 1
             for r in range(T0, last + 1):
-                k = f'({s * 10 ** 6}+$A{r})'; cd = lambda p: f'{p}_ym,">0",{p}_ym,"<="&看年月' if e else f'{p}_ym,">0",{p}_ym,"<"&年零'
-                f = f'SUMIF(期_dx,$A{r},期_{SIDES[s]["t"]})' + ''.join(f'{"+" if g > 0 else "-"}SUMIFS({p}_{am},{p}_{key},{k},{cd(p)})' for p, key, am, g, _ in bk.pty[s])
-                ws[f'{L}{r}'].value = f'=IF($B{r}="",0,ROUND({f},2))'
-            bk.name(f'往_{s}_{e}', f'_往来!${L}${T0}:${L}${last}')
+                ws[f'{at1[s, p, key]}{r}'].value = f'=IF($B{r}="",0,{first(f"{p}_{key}", f"{s}*10^6+$A{r}")})'
     for r in range(T0, last):
         ws[f'A{r}'].value = r - 4; ws[f'B{r}'].value = f'=INDEX(单位表,$A{r})&""'
     ws[f'A{last}'].value, ws[f'B{last}'].value = 9999, '（单位没登记）'; bk.name('往_名', f'_往来!$B${T0}:$B${last}')
-    X = {k: CL(c + 1 + i) for i, k in enumerate('初 末 增 收 月增 月收 s30 s60 s90 a30 a60 a90 a99 键'.split())}
-    for k, L in X.items():
-        head(ws, f'{L}4', k); bk.name(f'看_{k}', f'_往来!${L}${T0}:${L}${last}')
     for r in range(T0, last + 1):
-        x = {k: f'${L}{r}' for k, L in X.items()}; on = lambda f: f'=IF($B{r}="",0,{f})'
-        flow = lambda kind, cd: by_side(lambda s: '(' + (''.join(f'{"+" if (g > 0) == (kind == "增") else "-"}SUMIFS({p}_{am},{p}_{key},{s}*10^6+$A{r},{cd(p)})' for p, key, am, g, w in bk.pty[s] if w == kind).lstrip('+') or '0') + ')')
-        yr, mo = (lambda p: f'{p}_ym,">"&年零,{p}_ym,"<="&看年月'), (lambda p: f'{p}_ym,看年月')
-        for k, f in (('初', by_side(lambda s: f'${at[s, 0]}{r}')), ('末', by_side(lambda s: f'${at[s, 1]}{r}')), ('增', f'ROUND({flow("增", yr)},2)'), ('收', f'ROUND({x["初"]}+{x["增"]}-{x["末"]},2)'), ('月增', f'ROUND({flow("增", mo)},2)'), ('月收', f'ROUND({flow("收", mo)},2)')):
+        x = {k: f'${L}{r}' for k, L in X.items()}; on = lambda f: f'=IF($B{r}="",0,{f})'; m = lambda s, k: f'${mv[s, k]}{r}'
+        for s in SIDES:
+            for k, kind, n in (('增1', '增', 1), ('增2', '增', 2), ('收1', '收', 1), ('收2', '收', 2)):
+                ws[f'{mv[s, k]}{r}'].value = on(part(s, r, n, kind).lstrip('+') if kind == '增' else '-(' + part(s, r, n, kind).lstrip('+') + ')')
+            ws[f'{at[s, 0]}{r}'].value = on(f'ROUND(SUMIF(期_dx,$A{r},期_{SIDES[s]["t"]}){part(s, r, 3)},2)'); ws[f'{at[s, 1]}{r}'].value = on(f'ROUND(${at[s, 0]}{r}+{m(s, "增1")}+{m(s, "增2")}-{m(s, "收1")}-{m(s, "收2")},2)')
+        for k, f in (('初', by_side(lambda s: f'${at[s, 0]}{r}')), ('末', by_side(lambda s: f'${at[s, 1]}{r}')), ('增', f'ROUND({by_side(lambda s: m(s, "增1") + "+" + m(s, "增2"))},2)'), ('收', f'ROUND({x["初"]}+{x["增"]}-{x["末"]},2)'), ('月增', f'ROUND({by_side(lambda s: m(s, "增1"))},2)'), ('月收', f'ROUND({by_side(lambda s: m(s, "收1"))},2)')):
             ws[f'{X[k]}{r}'].value = on(f)
-        for k, d in (('s30', 30), ('s60', 60), ('s90', 90)):
-            ws[f'{X[k]}{r}'].value = on(f'IF({x["末"]}<=0,0,{flow("增", lambda p, d=d: f"{p}_ym,{Q_}>{OPEN}{Q_},{p}_rq,{Q_}>{Q_}&(月末-{d}),{p}_rq,{Q_}<={Q_}&月末")})')
+        for k, n, f in (('s30', 1, ''), ('s60', 2, x['s30'] + '+'), ('s90', 3, x['s60'] + '+')):      # 30 天内、60 天内、90 天内增加的（一段一段接着加）
+            ws[f'{X[k]}{r}'].value = on(f'IF({x["末"]}<=0,0,{f}{by_side(lambda s: "(" + part(s, r, n, "增", age).lstrip("+") + ")")})')
         ws[f'{X["a30"]}{r}'].value = f'=ROUND(MAX(0,MIN({x["末"]},{x["s30"]})),2)'; ws[f'{X["a60"]}{r}'].value = f'=ROUND(MAX(0,MIN({x["末"]},{x["s60"]})-{x["a30"]}),2)'; ws[f'{X["a90"]}{r}'].value = f'=ROUND(MAX(0,MIN({x["末"]},{x["s90"]})-{x["a30"]}-{x["a60"]}),2)'
         ws[f'{X["a99"]}{r}'].value = f'=ROUND(MAX(0,{x["末"]})-{x["a30"]}-{x["a60"]}-{x["a90"]},2)'; ws[f'{X["键"]}{r}'].value = f'=IF(AND({x["初"]}=0,{x["末"]}=0,{x["增"]}=0,{x["收"]}=0),"",{x["末"]}-({RW})/10^6)'
 

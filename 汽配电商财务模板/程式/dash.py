@@ -92,9 +92,9 @@ def feed(bk, per):
     ws = bk.hidden('_看板', '首页图表用的数，全部自动。金额：元'); P = bk.pl_row; lo = '板_起'; I = IN_('单', lo); bk.name('板_上', '_看板!$B$2'); bk.name(lo, '_看板!$D$2'); ws['A2'].value, ws['C2'].value = '上个月', '图表从哪个月'; ws['B2'].value = '=IF(看月=1,年零-88,看年月-1)'; ws['D2'].value = LOW(per)
     for i, t in enumerate(['月份', '实际收入', '订单利润', '净利润', '平台该结', '已经到账'], 1):
         head(ws, (4, i), t)
-    M = lambda m, f: f'=IF({m}>看月,0,{f})'; got = '-(' + ''.join(('+' if g > 0 else '-') + f'SUMIFS({p}_{am},{p}_{k},">=3000000",{p}_{k},"<4000000",{{0}})' for p, k, am, g, _ in bk.pty[3] if p == '资').lstrip('+') + ')'
+    M = lambda m, f: f'=IF({m}>看月,0,{f})'; paid = '-(' + ''.join(('+' if g > 0 else '-') + f'SUMIFS({p}_{am},{p}_{k},">=3000000",{p}_{k},"<4000000",{{0}})' for p, k, am, g, _ in bk.pty[3] if p == '资').lstrip('+') + ')'
     for m in range(1, 13):
-        r = 4 + m; ws[f'A{r}'].value = f'{m}月'; at_ = AT('单', m); ws[f'B{r}'].value = M(m, f'ROUND({S_("sr", at_)},2)'); ws[f'C{r}'].value = M(m, f'ROUND({S_("lr", at_)},2)'); ws[f'D{r}'].value = M(m, f'利润表!${CL(4 + m)}${P["四、净利润"]}'); ws[f'E{r}'].value = M(m, f'ROUND({S_("ys", at_)},2)'); ws[f'F{r}'].value = M(m, f'ROUND({got.format(AT("资", m))},2)')
+        r = 4 + m; ws[f'A{r}'].value = f'{m}月'; at_ = AT('单', m); ws[f'B{r}'].value = M(m, f'ROUND({S_("sr", at_)},2)'); ws[f'C{r}'].value = M(m, f'ROUND({S_("lr", at_)},2)'); ws[f'D{r}'].value = M(m, f'利润表!${CL(4 + m)}${P["四、净利润"]}'); ws[f'E{r}'].value = M(m, f'ROUND({S_("ys", at_)},2)'); ws[f'F{r}'].value = M(m, f'ROUND({paid.format(AT("资", m))},2)')
     # 三种仓库卖多少；每 100 元花在哪
     PART = [('商品成本', ('cb',)), ('头程关税', ('tc',)), ('平台扣点、佣金', ('kd', 'yj')), ('运费、操作、包装', ('yf', 'cz', 'bz')), ('剩下的利润', ('lr',))]; [head(ws, (19, i), t) for i, t in enumerate(['仓库类型', '实际收入'] + [t for t, _ in PART], 1)]
     for i, t in enumerate(WT + ['全部'], 1):
@@ -106,7 +106,8 @@ def feed(bk, per):
     J, V, n = ranked(ws, N_OB, 27, N_OB, 'J', [lambda i, r, V: f'ROUND({S_("lr", f"单_ox,{i}", I)},2)', lambda i, r, V: adv(i), lambda i, r, V: f'ROUND({S_("sr", f"单_ox,{i}", I)},2)'], lambda v: v[0], lambda i: f'INDEX(对象表,{i})=""'); [head(ws, (26, i), t) for i, t in enumerate(['店铺', '订单利润', '扣掉广告、月租以后'], 1)]
     for k in range(1, N_TS + 1):
         r = 26 + k; j = f'${J}{r}'; ws[f'A{r}'].value = f'=IF({j}=0,"",INDEX(对象表,{j}))'; ws[f'B{r}'].value = f'=IF({j}=0,0,INDEX({V[0]},{j}))'; ws[f'C{r}'].value = f'=IF({j}=0,0,ROUND(INDEX({V[0]},{j})-INDEX({V[1]},{j}),2))'; ws[f'B{r}'].number_format = ws[f'C{r}'].number_format = INT_
-    J, V, n = ranked(ws, N_TG, 60, N_HP, 'J', [lambda i, r, V: f'ROUND({S_("lr", f"单_hx,{i}", I)},2)'], lambda v: v[0], lambda i: f'INDEX(货品表,{i})=""'); [head(ws, (59, i), t) for i, t in enumerate(['商品', '订单利润'], 1)]
+    rn = bk.total('单', 'hx', '板润', '图表期间的利润', lambda v, r: f'IF(AND({v["ym"]}>=板_起,{v["ym"]}<=看年月),{v["lr"]},0)')
+    J, V, n = ranked(ws, N_TG, 60, N_HP, 'J', [lambda i, r, V: f'ROUND({got(rn, f"INDEX(商_首,{i})")},2)'], lambda v: v[0], lambda i: f'INDEX(货品表,{i})=""'); [head(ws, (59, i), t) for i, t in enumerate(['商品', '订单利润'], 1)]
     for k in range(1, N_TG + 1):
         r = 59 + k; j = f'${J}{r}'; ws[f'A{r}'].value = f'=IF({j}=0,"",INDEX(货品表,{j}))'; ws[f'B{r}'].value = f'=IF({j}=0,0,INDEX({V[0]},{j}))'; ws[f'B{r}'].number_format = INT_
     bk.db = dict(mon=5, wh=20, st=27, gd=60)
