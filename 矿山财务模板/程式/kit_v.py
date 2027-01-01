@@ -123,7 +123,7 @@ def ranked(ws, n, r0, m, col, vals, key, cond):
 # ---------- 资产负债表、利润表
 def balance(bk):
     R, A, B_ = bk.bs, ASSETS_, LIABS; ws = sheet(bk.wb, '资产负债表', '资产负债表', '年份、月份在【首页】选。可以直接打印。', [34, 18, 18, 34, 18, 18], '1F4E79')
-    say(ws, 'A3', '="编制单位："&公司名'); put(ws, 'F3', '=TEXT(月末,"yyyy年m月d日")&"　单位："&参_本位币', h='right', box=False, bold=True)
+    say(ws, 'A3', '="编制单位："&公司名'); put(ws, 'F3', '=YEAR(月末)&"年"&MONTH(月末)&"月"&DAY(月末)&"日"&"　单位："&参_本位币', h='right', box=False, bold=True)
     for a, t in zip('ABCDEF', ('资产', '期末余额', '年初余额', '负债和所有者权益', '期末余额', '年初余额')):
         head(ws, f'{a}4', t)
     ws.row_dimensions[4].height = 24; last = 4 + max(len(A), len(B_))
@@ -134,7 +134,7 @@ def balance(bk):
         for r in range(4 + len(items), last):
             for q in (a, b, c):
                 put(ws, f'{q}{r}', None)
-    say(ws, f'A{last + 1}', f'=IF(ROUND(B{last}-E{last},2)=0,"✔ 期末平衡","※ 期末不平衡，差 "&TEXT(B{last}-E{last},"#,##0.00"))&"　"&IF(ROUND(C{last}-F{last},2)=0,"✔ 年初平衡","※ 年初不平衡，差 "&TEXT(C{last}-F{last},"#,##0.00"))', color='30561E')
+    say(ws, f'A{last + 1}', f'=IF(ROUND(B{last}-E{last},2)=0,"✔ 期末平衡","※ 期末不平衡，差 "&FIXED(B{last}-E{last},2))&"　"&IF(ROUND(C{last}-F{last},2)=0,"✔ 年初平衡","※ 年初不平衡，差 "&FIXED(C{last}-F{last},2))', color='30561E')
     ws.freeze_panes = 'A5'
     return f'$A$1:$F${last + 1}'
 
@@ -161,7 +161,7 @@ def income(bk):
         put(ws, f'A{e + k}', t, bold=True); bk.pl_row[t] = e + k
         for c, *_ in G:
             num(ws, f'{c}{e + k}', f'=IF({c}{rv}=0,0,{c}{q}/{c}{rv})', RATE)
-    say(ws, f'A{e + 2}', f'=IF(ABS(SUM(E{np_}:P{np_})-C{np_})<0.05,"✔ 十二个月加起来等于本年累计","※ 十二个月加起来跟本年累计差 "&TEXT(SUM(E{np_}:P{np_})-C{np_},"#,##0.00"))', color='30561E')
+    say(ws, f'A{e + 2}', f'=IF(ABS(SUM(E{np_}:P{np_})-C{np_})<0.05,"✔ 十二个月加起来等于本年累计","※ 十二个月加起来跟本年累计差 "&FIXED(SUM(E{np_}:P{np_})-C{np_},2))', color='30561E')
     ws.freeze_panes = 'D5'; bk.pl_ok = f'利润表!$A${e + 2}'
     return f'$A$1:$C${e + 2}'
 
@@ -284,7 +284,7 @@ def funds(bk):
     cat('没登记的类别、转账没选对方', None, f'=ROUND(SUMIFS(资_{am},资_lb,0,{IN_("资", lo)})+SUMIFS(资_{am},资_gm,{XFER},资_dh,0,{IN_("资", lo)}),2)'); dim(ws, f'C{s0}:C{r}', f'$A{s0}')
     cat('换汇的差额', None, f'=ROUND(SUMIFS(资_{am},资_gm,{XFER},资_dh,">0",{IN_("资", lo)})+SUMIFS(资_dj,资_dh,">0",{IN_("资", lo)}),2)'); cat('月底调汇（外币账户的汇率变动）', None, f'=ROUND({rv("13+看月")}-{rv(p0)},2)')
     r += 1; lab(ws, f'A{r}', '合计（资金增加）'); put(ws, f'B{r}', None, bg=SUB); total(ws, r, 'C', s0, r - 1)
-    say(ws, f'D{r}', f'=IF(ROUND(C{r}-N6+M6,2)=0,"✔ 等于上面期末减期初","※ 跟上面期末减期初差 "&TEXT(C{r}-N6+M6,"#,##0.00"))', color='30561E'); ws.freeze_panes = 'B7'; bk.fund = dict(tot=6, a=a0, m=m0, cat=s0, end=r); bk.fund_ok2 = f'资金汇总!$D${r}'
+    say(ws, f'D{r}', f'=IF(ROUND(C{r}-N6+M6,2)=0,"✔ 等于上面期末减期初","※ 跟上面期末减期初差 "&FIXED(C{r}-N6+M6,2))', color='30561E'); ws.freeze_panes = 'B7'; bk.fund = dict(tot=6, a=a0, m=m0, cat=s0, end=r); bk.fund_ok2 = f'资金汇总!$D${r}'
     return f'$A$1:${Z}${r}'
 
 
@@ -297,7 +297,7 @@ def detail(bk):
     ws[f'{XN}6'].value = f'=IF({z}=0,"",IF(INDEX(账户币,{m1(z)})=0,参_本位币,INDEX(汇_名,INDEX(账户币,{m1(z)}))))'
     for k, a in (('明_户', z), ('明_起', lo), ('明_止', hi)):
         bk.name(k, f'账户明细!{a}')
-    say(ws, 'A4', f'=IF({z}=0,"※ 请选账户",TEXT({lo},"yyyy/m/d")&"～"&TEXT({hi},"yyyy/m/d")&"　共 "&{cnt}&" 笔"&IF({cnt}>{n},"　※ 只列前 {n} 笔（合计是全部的），要看后面的请缩短日期","")&"　期末余额 "&TEXT({op}+$F$6-$G$6,"#,##0.00")&" "&{oy})')
+    say(ws, 'A4', f'=IF({z}=0,"※ 请选账户",YEAR({lo})&"/"&MONTH({lo})&"/"&DAY({lo})&"～"&YEAR({hi})&"/"&MONTH({hi})&"/"&DAY({hi})&"　共 "&{cnt}&" 笔"&IF({cnt}>{n},"　※ 只列前 {n} 笔（合计是全部的），要看后面的请缩短日期","")&"　期末余额 "&FIXED({op}+$F$6-$G$6,2)&" "&{oy})')
     for i, h in enumerate(['序', '日期', '类别', '摘要', '对方'] + [f'="{t}（"&{oy}&"）"' for t in ('收入', '支出', '余额')] + [HB('收入折'), HB('支出折')], 1):
         head(ws, (5, i), h, GOLD)
     put(ws, 'A6', None, bg=SUB); put(ws, 'B6', f'={lo}', DAY, 'center', bg=SUB); put(ws, 'C6', '期初余额', bold=True, bg=SUB); put(ws, 'D6', '右边两格是本段合计 →', size=9, color='8B5E00', bg=SUB); put(ws, 'E6', None, bg=SUB); tot = lambda q: '=ROUND(' + ('+'.join(f'SUMIF({s["k"]},">0",{s["p"]}_{s[q]})' for s in S if s.get(q)) or '0') + ',2)'
@@ -321,7 +321,7 @@ def stock_view(bk):
     if N_WH:
         lab(ws, 'D3', '仓库 →'); choose(ws, 'E3', None, '选仓库'); join(ws, 'E3', 'F3')
     lo, wx, cnt, neg, low = aux(ws, CL(L0), [('期间起', LOW('$B$3')), ('仓库', f'=IF($E$3="",0,IFERROR(MATCH($E$3,仓库表,0),0))' if N_WH else 0), ('几种', f'=MAX(${CL(L0 + 4)}$7:${CL(L0 + 4)}${6 + N_HP})'), ('期末负数', None), ('低于最低库存', None)]); J, Q, X = CL(L0 + 3), CL(L0 + 4), CL(L0 + 5)
-    ws[neg.replace('$', '')].value = f'=COUNTIF(${X}$7:${X}${6 + N_HP},"<-0.00001")'; ws[low.replace('$', '')].value = f'=SUMPRODUCT((货品低>0)*(ROUND(货品低-${X}$7:${X}${6 + N_HP},4)>0))'; wc = f'IF({wx}=0,">0",{wx})'
+    ws[neg.replace('$', '')].value = f'=COUNTIF(${X}$7:${X}${6 + N_HP},"<"&-0.00001)'; ws[low.replace('$', '')].value = f'=SUMPRODUCT((货品低>0)*(ROUND(货品低-${X}$7:${X}${6 + N_HP},4)>0))'; wc = f'IF({wx}=0,">0",{wx})'
     say(ws, 'G3' if N_WH else 'D3', f'={SPAN("$B$3")}' + (f'&IF($E$3="","　全部仓库",IF({wx}=0,"　※ 没选对仓库",""))' if N_WH else '') + f'&IF({cnt}>{n},"　※ 超过 {n} 种，后面的没列出来（合计不对）","")')
     for a, t in (('A', '名称'), ('B', '分类'), ('C', '单位')):
         head(ws, f'{a}4', t, PURPLE); head(ws, f'{a}5', None, PURPLE); ws.merge_cells(f'{a}4:{a}5')
@@ -413,7 +413,7 @@ def statement(bk):
     for k, a in (('对_键', key), ('对_起', lo), ('对_止', hi)):
         bk.name(k, f'对账单!{a}')
     ws['A1'].value = f'=公司名&"　"&{SD("应收账款对账单", "应付账款对账单")}'; say(ws, 'D3', f'=IF($B$3="","← 先选对方单位（可以直接打名字）；日期空着＝今年 1 月 1 日到选的月底",IF({dx}=0,"※ 对方没登记在【基础资料】","共 "&{cnt}&" 笔"&IF({cnt}>{n},"　※ 只列前 {n} 笔（合计是全部的），要看后面的请缩短日期","")))', size=9)
-    put(ws, 'A2', f'=IF({key}<0,"",$B$3&"："&TEXT({hi},"yyyy年m月d日")&"止，"&{SD("你方欠我方 ", "我方欠你方 ")}&{cy}&" "&TEXT({ed},"#,##0.00")&"（大写："&{cy}&{dg[-1]}&"）")', bold=True, size=11, color=CUR, box=False); ws.row_dimensions[2].height = 26
+    put(ws, 'A2', f'=IF({key}<0,"",$B$3&"："&YEAR({hi})&"年"&MONTH({hi})&"月"&DAY({hi})&"日"&"止，"&{SD("你方欠我方 ", "我方欠你方 ")}&{cy}&" "&FIXED({ed},2)&"（大写："&{cy}&{dg[-1]}&"）")', bold=True, size=11, color=CUR, box=False); ws.row_dimensions[2].height = 26
     for i, h in enumerate(['序', '日期', '摘要'] + [x[0] for x in mid] + [f'={SD("应收增加", "应付增加")}', f'={SD("收款", "付款")}', '余额', HB('这一笔折'), '备注'], 1):
         head(ws, (5, i), h, GREEN)
     ws.row_dimensions[5].height = 17 * max(1, *(x[0].count('\n') + 1 for x in mid)) + 6
@@ -555,7 +555,7 @@ def chart(ws, at, title, cats, bars=(), lines=(), w=24, h=7.5, colors=('1F4E79',
 def home(bk, kpi=(), cards=(), checks=(), note='先选年份、月份，所有报表一起变。录入本存好盘之后，点「数据 → 编辑链接 → 更新值」就是最新的数。', extra=None, years=None):
     """kpi：[(名称, 本月公式, 上月公式或 None, 本年公式, 格式)]；cards：[(名称, 月底公式, 年初公式或 None, 格式)]；checks：[(查什么, 公式, 怎么办)]；extra(ws, r)→下一行：行业自己加的一段"""
     ws = sheet(bk.wb, '首页', f'{TITLE_}财务 · 报表本', note, [3, 18] + [14.5] * 10, '1F3864', home=False); W, Z = 12, 'L'; P = bk.pl_row; y0 = P_['启用'][2].year; lab(ws, 'B4', '看哪一年'); choose(ws, 'C4', None, '"' + ','.join(map(str, years or range(y0, y0 + 12))) + '"', '0'); lab(ws, 'B5', '看哪个月'); choose(ws, 'C5', None, '"1,2,3,4,5,6,7,8,9,10,11,12"', '0')
-    put(ws, 'B3', '=公司名', bold=True, size=11, box=False); put(ws, 'D4', '="现在看："&年度&" 年 "&看月&" 月"', bold=True, size=13, color=CUR, box=False); put(ws, 'D5', '=IF(末录日<=启用日,"录入本还没有资料（或只录到启用那一天）","空着＝最近一次录的月份；录入本最后一笔是 "&TEXT(末录日,"yyyy年m月d日"))', size=9, color='8B5E00', box=False)
+    put(ws, 'B3', '=公司名', bold=True, size=11, box=False); put(ws, 'D4', '="现在看："&年度&" 年 "&看月&" 月"', bold=True, size=13, color=CUR, box=False); put(ws, 'D5', '=IF(末录日<=启用日,"录入本还没有资料（或只录到启用那一天）","空着＝最近一次录的月份；录入本最后一笔是 "&YEAR(末录日)&"年"&MONTH(末录日)&"月"&DAY(末录日)&"日")', size=9, color='8B5E00', box=False)
     v = VIEWS[1:]; per = 11; r = 6
     for i, t in enumerate(v):
         c = link(ws, f'{CL(2 + i % per)}{r + i // per}', t, t); c.fill = LINK; c.border = BOX; c.alignment = al('center')
@@ -591,9 +591,9 @@ def home(bk, kpi=(), cards=(), checks=(), note='先选年份、月份，所有�
     if getattr(bk, 'obj_ok', None):
         BASE.append((f'每个{OBJ}加起来等于公司', f'={bk.obj_ok}', f'看【{OBJV}】公共的那一行。'))
     if STOCK:
-        neg = f'SUMIFS(进_qx,{END("进")})'; BASE += [('材料库存跟总账', f'=IF({bk.stk_ok}<0.01,"✔ 一致","※ 差 "&TEXT({bk.stk_ok},"#,##0.00"))', '多半是业务表里有货品、仓库没登记的行，看录入本的「核对」栏。'), ('库存够不够', f'=IF({neg}+{bk.stk["neg"]}=0,"✔ 够","※ 有 "&({neg}+{bk.stk["neg"]})&" 处变负数")', '到【进销存】看期末数量是红字的：多半是进货漏录、日期晚了，或名称选错。补录以后成本自动重算。'), ('要不要补货', f'=IF({bk.stk["low"]}=0,"✔ 不用","△ 有 "&{bk.stk["low"]}&" 种低于最低库存")', '到【进销存】看「该补货了」的。最低库存在录入本【基础资料】填。')]
+        neg = f'SUMIFS(进_qx,{END("进")})'; BASE += [('材料库存跟总账', f'=IF({bk.stk_ok}<0.01,"✔ 一致","※ 差 "&FIXED({bk.stk_ok},2))', '多半是业务表里有货品、仓库没登记的行，看录入本的「核对」栏。'), ('库存够不够', f'=IF({neg}+{bk.stk["neg"]}=0,"✔ 够","※ 有 "&({neg}+{bk.stk["neg"]})&" 处变负数")', '到【进销存】看期末数量是红字的：多半是进货漏录、日期晚了，或名称选错。补录以后成本自动重算。'), ('要不要补货', f'=IF({bk.stk["low"]}=0,"✔ 不用","△ 有 "&{bk.stk["low"]}&" 种低于最低库存")', '到【进销存】看「该补货了」的。最低库存在录入本【基础资料】填。')]
     BASE += [('资金汇总跟总账', f'=IF(AND(LEFT({bk.fund_ok},1)="✔",LEFT({bk.fund_ok2},1)="✔"),"✔ 一致","※ 不一致")', '看【资金汇总】第 3 行和最下面。多半是取数错位，重新打开再更新链接。')]
-    last_ = [('账户余额有没有负数', '=IF(COUNTIF(账_末,"<-0.004")=0,"✔ 没有","※ 有 "&COUNTIF(账_末,"<-0.004")&" 个账户是负数")', '到【资金汇总】看是哪个账户，多半是漏录收款、期初没填，或选错账户。')]; f0 = r + 1
+    last_ = [('账户余额有没有负数', '=IF(COUNTIF(账_末,"<"&-0.004)=0,"✔ 没有","※ 有 "&COUNTIF(账_末,"<"&-0.004)&" 个账户是负数")', '到【资金汇总】看是哪个账户，多半是漏录收款、期初没填，或选错账户。')]; f0 = r + 1
     for t, f, h in BASE + list(checks) + last_:
         r += 1; put(ws, f'B{r}', t, bold=True); put(ws, f'D{r}', f, bold=True, color='30561E'); put(ws, f'G{r}', h, size=9, wrap=True, color='8B5E00')
         for c in range(2, W + 1):

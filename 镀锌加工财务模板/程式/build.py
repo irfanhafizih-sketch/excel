@@ -6,6 +6,9 @@ here = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(1, here)
 from openpyxl import Workbook, load_workbook
 from openpyxl.packaging.relationship import Relationship
 from openpyxl.workbook.external_link.external import ExternalBook, ExternalLink, ExternalSheetNames
+from openpyxl.formatting.rule import Rule
+from openpyxl.styles.differential import DifferentialStyle
+from openpyxl.styles.numbers import NumberFormat
 import biz
 from kit_e import build_entry
 from extlink import write_cache
@@ -40,6 +43,25 @@ def order(wb, front=()):
             v.tabSelected = ws.title == o[0]
 
 
+def nodot(wb):
+    """小数位可有可无的格式（#,##0.##）遇到整数，Excel、WPS 会显示成「162.」。整数的格用条件格式换成没有小数点的格式"""
+    for ws in wb:
+        if ws.sheet_state != 'visible':
+            continue
+        G = {}
+        for (r, c), x in ws._cells.items():
+            f = x.number_format
+            if '.#' in f:
+                G.setdefault((c, f), []).append(r)
+        for (c, f), R in sorted(G.items()):
+            R.sort(); L = CL(c); n = len(re.search(r'\.(#+)', f)[1]); code = re.sub(r'\.#+', '', f); wb._number_formats.add(code); pc = '*100' if f.endswith('%') else ''
+            st = DifferentialStyle(numFmt=NumberFormat(numFmtId=164 + wb._number_formats.index(code), formatCode=code)); a = b = R[0]
+            for r in R[1:] + [None]:
+                if r != b + 1 if r else True:
+                    ws.conditional_formatting.add(f'{L}{a}:{L}{b}', Rule(type='expression', formula=[f'MOD(ROUND({L}{a}{pc},{n}),1)=0'], dxf=st)); a = r
+                b = r
+
+
 def calcset(wb, full):
     wb.calculation.calcId = 191029; wb.calculation.fullCalcOnLoad = full
 
@@ -64,7 +86,7 @@ def _entry(e, fill, laid):
     wb = Workbook(); wb.remove(wb.active)
     build_entry(wb, biz, laid)
     fill and fill(wb)
-    calcset(wb, False); wb.active = 0
+    nodot(wb); calcset(wb, False); wb.active = 0
     wb.save(e)
 
 
@@ -75,7 +97,7 @@ def _report(p, pick, caps):
     el = ExternalLink(externalBook=ExternalBook(sheetNames=ExternalSheetNames(sheetName=list(ENTRY_SHEETS)), id='rId1'))
     el.file_link = Relationship(Type='http://schemas.openxmlformats.org/officeDocument/2006/relationships/externalLinkPath', Target=ENTRY_FILE, TargetMode='External', Id='rId1')
     wb._external_links.append(el)
-    calcset(wb, False)
+    nodot(wb); calcset(wb, False)
     wb.save(p)
 
 

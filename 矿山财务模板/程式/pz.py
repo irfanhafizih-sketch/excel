@@ -93,7 +93,7 @@ def trial(bk):
         if k in cut:
             for c in range(1, 11):
                 ws.cell(r, c).border = Border(left=BOX.left, right=BOX.right, bottom=BOX.bottom, top=Side(style='medium', color='FF1F4E79'))
-    r += 1; lab(ws, f'A{r}', '合计'); put(ws, f'B{r}', None, bg=SUB); total(ws, r, 'CDEFGHIJ', 6, r - 1); bk.tb_tot = r; ok = lambda a, b, t: f'IF(ABS({a}{r}-{b}{r})<0.01,"","※ {t}借贷差 "&TEXT({a}{r}-{b}{r},"#,##0.00")&"　")'
+    r += 1; lab(ws, f'A{r}', '合计'); put(ws, f'B{r}', None, bg=SUB); total(ws, r, 'CDEFGHIJ', 6, r - 1); bk.tb_tot = r; ok = lambda a, b, t: f'IF(ABS({a}{r}-{b}{r})<0.01,"","※ {t}借贷差 "&FIXED({a}{r}-{b}{r},2)&"　")'
     say(ws, f'A{r + 1}', f'=IF(AND(ABS(C{r}-D{r})<0.01,ABS(E{r}-F{r})<0.01,ABS(G{r}-H{r})<0.01,ABS(I{r}-J{r})<0.01),"✔ 月初、本月、本年、月底，借方都等于贷方",{ok("C", "D", "月初")}&{ok("E", "F", "本月")}&{ok("G", "H", "本年")}&{ok("I", "J", "月底")})', color='30561E')
     put(ws, f'A{r + 2}', '往来科目这里是净额；【资产负债表】把客户多付的放预收、我们多付的放预付。每个账户、每个单位的明细看【资金汇总】【应收应付】。', size=9, color='8B5E00', box=False); ws.freeze_panes = 'C6'; ws.print_title_rows = '3:5'
     return f'$A$1:$J${r + 2}'
@@ -113,7 +113,7 @@ def vouchers(bk):
     nr, nl, nv_ = aux(ws, 'P', [('逐笔几张', '=_凭证!$B$3'), ('一共几行', f'=2*_凭证!$B$3+MAX(_汇总凭证!$H$5:$H${4 + ns})'), ('一共几张', f'=_凭证!$B$3+COUNTIF(_汇总凭证!$M$5:$M${4 + bk.nkind},">0")')]); bk.name('凭_行数', f'记账凭证!{nl}'); bk.name('凭_张数', f'记账凭证!{nv_}'); bk.name('凭_逐笔', f'记账凭证!{nr}')
     say(ws, 'A3', f'=公司名&"　"&{UNIT}&"　共 "&{nv_}&" 张凭证、"&{nl}&" 行"'); say(ws, 'G3', f'=IF(_凭证!$B$2>{n},"※ 逐笔的有 "&_凭证!$B$2&" 张，只列得下 {n} 张","")')
     a, z = 6, 5 + NL; tot = lambda c: f'=SUM({bk.tcol(c)})'; lab(ws, 'F4', '本月合计（科目余额表）'); num(ws, 'G4', tot('G'), bold=True, bg=SUB, color=CUR); num(ws, 'H4', tot('H'), bold=True, bg=SUB, color=CUR)
-    say(ws, 'A4', f'=IF(AND(ABS(SUM(G{a}:G{z})-G4)<0.01,ABS(SUM(H{a}:H{z})-H4)<0.01,ABS(G4-H4)<0.01),"✔ 凭证加起来等于科目余额表的本月发生额，借贷相等","※ 凭证借方 "&TEXT(SUM(G{a}:G{z}),"#,##0.00")&"、贷方 "&TEXT(SUM(H{a}:H{z}),"#,##0.00")&"，跟右边对不上")', color='30561E'); bk.pz_ok = '记账凭证!$A$4'
+    say(ws, 'A4', f'=IF(AND(ABS(SUM(G{a}:G{z})-G4)<0.01,ABS(SUM(H{a}:H{z})-H4)<0.01,ABS(G4-H4)<0.01),"✔ 凭证加起来等于科目余额表的本月发生额，借贷相等","※ 凭证借方 "&FIXED(SUM(G{a}:G{z}),2)&"、贷方 "&FIXED(SUM(H{a}:H{z}),2)&"，跟右边对不上")', color='30561E'); bk.pz_ok = '记账凭证!$A$4'
     for i, t in enumerate(['日期', '凭证号', '摘要', '科目编码', '科目名称', '明细（账户、单位等）', '借方', '贷方', '从哪里来'], 1):
         head(ws, (5, i), t)
     ws.row_dimensions[5].height = 24; st = Stamp(ws); H = lambda c, i: f'INDEX(_汇总凭证!${c}$5:${c}${4 + ns},{i})'; G = lambda c, i: f'INDEX(_凭证!${c}$5:${c}${4 + n},{i})'; KD = lambda c, i: f'INDEX(_汇总凭证!${c}$5:${c}${4 + bk.nkind},{i})'
