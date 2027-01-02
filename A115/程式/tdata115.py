@@ -9,7 +9,7 @@ import tdata115o as O
 
 D = dt.date
 OPEN = D(2025, 10, 1)
-CO_NAME = '示范充电站（假资料）'
+CO_NAME = '示范充电站'
 WILD = '名称里不能有 * ? ~（Excel 当通配符，会算错；可以用 × 代替 *）'
 
 M_DATE = '日期不对（要填真的日期，例如 2026-10-8）'
