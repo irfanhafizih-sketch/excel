@@ -5,7 +5,9 @@ least three reads), and compare every cell of every visible report sheet (首页
 with the merged-copy recalculation (cells empty in the merged copy must be empty too), count the formula cells of every sheet (hidden 底稿 too)
 that show an error value, then set other 首页 年份、月份 and show a few figures; each time the 资产负债表 check (月末、年初、开账) must be 0,
 the 科目余额表 must say 借贷平衡 and the 结转损益核对 on 首页 must be 0.
-usage: linkcheck115.py [--nolink] <report.xlsx> <merged recalculated copy.xlsx> [年 月 ...]   (- = 空着)"""
+--open-first opens the other two books first, so the report reads the open documents: LibreOffice sometimes does not load the big order
+book at all when two tests run at the same time (首页 B9 售电量 stays 0, two reads agree, and it looks like an error of the book).
+usage: linkcheck115.py [--nolink] [--open-first] <report.xlsx> <merged recalculated copy.xlsx> [年 月 ...]   (- = 空着)"""
 import datetime as dt
 import os
 import sys
@@ -16,8 +18,8 @@ from linktest import Office, cell, refresh
 import report115
 from rbase115 import ROWS, VISIBLE, HOME, SM, ZCB as ZC, KMB
 
-nolink = '--nolink' in sys.argv
-argv = [a for a in sys.argv if a != '--nolink']
+nolink, first = '--nolink' in sys.argv, '--open-first' in sys.argv
+argv = [a for a in sys.argv if a not in ('--nolink', '--open-first')]
 report, merged = argv[1], argv[2]
 views = [argv[i:i + 2] for i in range(3, len(argv), 2)]
 wb_ = Workbook()
@@ -89,6 +91,8 @@ def show(x):
 
 try:
     t0 = time.time()
+    here = os.path.dirname(os.path.abspath(report))
+    pre = [o.open(os.path.join(here, f), update=False) for f in ('A115-1_平台充电订单.xlsx', 'A115-2_录入本.xlsx')] if first else []
     d = o.open(report, update=not nolink)
     if not nolink:
         d.calculateAll()
@@ -120,6 +124,9 @@ try:
             empty += mv == ''
             if not ok and bad <= 30:
                 print('XX', s, f'{chr(64 + c) if c <= 26 else c}{r}', '| linked:', repr(lv), '| merged:', repr(mv))
+    hm = {(r, c): (mv, lv) for (r, c, mv), lv in zip(want[HOME][1], live[HOME])}.get((9, 2))
+    if hm and hm[0] and not hm[1]:
+        print('!! 首页 B9 读成 0：LibreOffice 没把订单本载入，加 --open-first 单独重跑，不要当成表错')
     print(f'compared {n - empty} filled cells on {len(want)} sheets ({nonzero} numbers not zero) and {empty} empty ones;',
           'linked values different from merged copy:', bad)
     errs = error_cells(d)
